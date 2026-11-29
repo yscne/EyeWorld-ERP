@@ -265,6 +265,8 @@ def referral_reward(rid: int, user=Depends(auth.require_user),
     ref = db.get(Referral, rid)
     if not ref:
         raise HTTPException(404)
+    if ref.status != "pending":
+        return redirect("/referrals")
     ref.status = "rewarded"
     rc = db.get(Customer, ref.referrer_id)
     if rc:
@@ -416,9 +418,10 @@ async def message_send(request: Request, user=Depends(auth.require_user),
     tmpl = db.execute(select(MessageTemplate).where(MessageTemplate.code == tcode)).scalar_one_or_none()
     if not cust or not tmpl:
         raise HTTPException(404, "customer/template not found")
-    body = tmpl.body.format(name=cust.name, shop=config.app_identity()["name"],
-                            number=getattr(cust, "phone", "") or "",
-                            total="")
+    body = (tmpl.body or "")
+    for _k, _v in (("{name}", cust.name or ""), ("{shop}", config.app_identity()["name"]),
+                   ("{number}", getattr(cust, "phone", "") or ""), ("{total}", "")):
+        body = body.replace(_k, str(_v))
     ml = MessageLog(customer_id=cust.id, template_code=tmpl.code,
                     channel=cust.preferred_channel or "sms", body=body,
                     status="sent", shop_id=1)
@@ -677,6 +680,8 @@ def audit_page(request: Request, q: str = "", entity: str = "",
 @router.get("/backup")
 def backup_download(user=Depends(auth.require_user)):
     """Download a snapshot of the current SQLite database."""
+    if user.role != "admin":
+        raise HTTPException(403, "Admin only")
     src = get_engine("main").url.database
     if not src or not shutil:
         raise HTTPException(404, "backup not available")

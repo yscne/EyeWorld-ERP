@@ -120,14 +120,17 @@ async def settings_save(request: Request, user=Depends(_require_admin)):
         updates["app"]["tagline"] = str(form.get("app_tagline", "") or "").strip()
     # report layouts: only audiences actually submitted (checkboxes absent
     # from the form are left untouched, so partial posts stay safe)
+    _KEY_ALIASES = {"note": "header_note", "footer": "footer_note", "sign": "signature_line"}
     for aud in company_svc.AUDIENCES:
         prefix = f"lay_{aud}_"
         present = [k for k in keys if k.startswith(prefix)]
         if not present:
             continue
         lay = updates["report_layouts"].setdefault(aud, {})
+        for bk in company_svc.BOOL_KEYS:
+            lay[bk] = False
         for k in present:
-            sub = k[len(prefix):]
+            sub = _KEY_ALIASES.get(k[len(prefix):], k[len(prefix):])
             if sub in company_svc.BOOL_KEYS:
                 lay[sub] = form.get(k) == "on"
             else:

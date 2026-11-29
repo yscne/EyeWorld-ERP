@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import auth, config
 from ..db import get_main_session
 from ..models import ChangeLog, Shop, SyncState
 from ..services import merge
@@ -62,6 +62,7 @@ async def pull(
     body = await _json_body(request)
     since_seq = int(body.get("since", 0))
     if config.mode() == "hq":
+        _shop_from_token(db, x_shop_token)
         stmt = (
             select(ChangeLog)
             .where(ChangeLog.seq > since_seq,
@@ -82,7 +83,13 @@ async def pull(
 
 
 @router.post("/register")
-async def register(request: Request, db: Session = Depends(get_main_session)):
+async def register(
+    request: Request,
+    user=Depends(auth.require_user),
+    db: Session = Depends(get_main_session),
+):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
     if config.mode() != "hq":
         raise HTTPException(status_code=400, detail="HQ only")
     payload = await _json_body(request)
@@ -91,7 +98,7 @@ async def register(request: Request, db: Session = Depends(get_main_session)):
         raise HTTPException(status_code=400, detail="code required")
     existing = db.execute(select(Shop).where(Shop.code == code)).scalar_one_or_none()
     if existing:
-        return {"code": existing.code, "token": existing.token, "existing": True}
+        return {"code": existing.code, "existing": True}
     shop = Shop(code=code, name=payload.get("name", code))
     shop.token = _uuid.uuid4().hex
     db.add(shop)

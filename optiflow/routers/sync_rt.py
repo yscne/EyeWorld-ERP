@@ -18,7 +18,10 @@ router = APIRouter()
 
 @router.get("/sync")
 def sync_console(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    pending = db.execute(select(func.count(ChangeLog.seq))).scalar() or 0
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Only admin/manager can access the Sync Console")
+    pushed_seq = int(get_cursor(db, "pushed_seq") or 0)
+    pending = db.execute(select(func.count(ChangeLog.seq)).where(ChangeLog.seq > pushed_seq)).scalar() or 0
     merges = db.execute(select(MergeLog).order_by(MergeLog.id.desc()).limit(50)).scalars().all()
     shops = db.execute(select(Shop)).scalars().all()
     cursors = db.execute(select(SyncState)).scalars().all()
@@ -31,8 +34,10 @@ def sync_console(request: Request, user=Depends(auth.require_user), db: Session 
 
 @router.post("/sync/run")
 def sync_run(user=Depends(auth.require_user)):
-    pushed = sync_client.push_to_hq()
-    pulled = sync_client.pull_from_hq()
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Only admin/manager can trigger sync")
+    sync_client.push_to_hq()
+    sync_client.pull_from_hq()
     return redirect("/sync")
 
 

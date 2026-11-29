@@ -52,11 +52,14 @@ def capture(session: Session, instance, op: str = "insert", txn: str | None = No
     ))
 
 
-_TXN_STACK: list[str] = []
+from contextvars import ContextVar
+
+_TXN_STACK: ContextVar[tuple[str, ...]] = ContextVar("optiflow_txn_stack", default=())
 
 
 def _current_txn() -> str:
-    return _TXN_STACK[-1] if _TXN_STACK else "adhoc"
+    st = _TXN_STACK.get()
+    return st[-1] if st else "adhoc"
 
 
 class txn:
@@ -64,13 +67,16 @@ class txn:
 
     def __init__(self, name: str | None = None) -> None:
         self.name = name or f"t-{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}"
+        self._tok = None
 
     def __enter__(self) -> str:
-        _TXN_STACK.append(self.name)
+        st = _TXN_STACK.get()
+        self._tok = _TXN_STACK.set(st + (self.name,))
         return self.name
 
     def __exit__(self, *exc) -> None:
-        _TXN_STACK.pop()
+        if self._tok is not None:
+            _TXN_STACK.reset(self._tok)
 
 
 def _branch_id() -> str:

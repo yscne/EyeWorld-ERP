@@ -12,7 +12,7 @@
       <div class="field"><label>Customer *</label>
         <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>Doctor</label>
-        <select name="doctor_id"><option value="">—</option>{% for d in doctors %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+        <select name="doctor_id"><option value="">—</option>{% for d in doctors_list %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>Slot *</label><input type="datetime-local" name="slot" required></div>
       <div class="field"><label>Purpose</label>
         <select name="purpose"><option>exam</option><option>fitting</option><option>consult</option><option>fieldtest</option><option>pickup</option></select></div>
@@ -27,7 +27,7 @@
 <tr>
   <td class="mono">{{ a.slot.strftime('%a %d %b %H:%M') }}</td>
   <td><a href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else a.customer_id }}</a></td>
-  <td>{{ doctors_map[a.doctor_id].name if a.doctor_id in doctors_map else '—' }}</td>
+  <td>{{ doctors[a.doctor_id].name if a.doctor_id in doctors else '—' }}</td>
   <td>{{ a.purpose }}</td>
   <td><span class="badge info">{{ a.reminder_channel }}</span></td>
   <td><span class="badge {{ 'ok' if a.status == 'completed' else ('info' if a.status == 'booked' else 'danger') }}">{{ a.status }}</span></td>

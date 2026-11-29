@@ -109,7 +109,7 @@ def recommend_products(session: Session, customer_id: int | None,
             continue
         s = 0.0
         why: list[str] = []
-        name_l = p.description.lower() or p.name.lower()
+        name_l = f"{p.name or ''} {p.description or ''}".lower()
         if p.kind == "lens":
             if age and age >= 40 and "progressive" in name_l:
                 s += 4.0; why.append("age 40+ progressive benefit")
@@ -163,15 +163,22 @@ def find_duplicate_customers(session: Session) -> list[dict]:
         digits = "".join(ch for ch in c.phone if ch.isdigit())
         by_prefix.setdefault(digits[:6], []).append(c) if len(digits) >= 6 else None
     import difflib
-    seen = {(c.id for c in g) for k, g in by_phone.items() if len(g) > 1}
+    seen: set[frozenset[int]] = set()
+    for _k, g in by_phone.items():
+        if len(g) > 1:
+            for i in range(len(g)):
+                for j in range(i + 1, len(g)):
+                    seen.add(frozenset((g[i].id, g[j].id)))
     for prefix, group in by_prefix.items():
         if len(group) < 2:
             continue
         for i in range(len(group)):
             for j in range(i + 1, len(group)):
                 a, b = group[i], group[j]
-                if difflib.SequenceMatcher(None, a.name.lower(), b.name.lower()).ratio() > 0.87 \
-                        and a.id != b.id and {a.id, b.id} not in seen:
+                pair = frozenset((a.id, b.id))
+                if difflib.SequenceMatcher(None, (a.name or "").lower(), (b.name or "").lower()).ratio() > 0.87 \
+                        and a.id != b.id and pair not in seen:
+                    seen.add(pair)
                     out.append({"key": f"name≈ + phone {prefix}…", "group": [a, b]})
     return out
 
@@ -199,7 +206,7 @@ def franchise_royalty(session: Session, year: int, month: int) -> list[dict]:
 # ----------------------------------------------------------------- supplier scorecard
 def supplier_scorecard(session: Session, months: int = 6) -> list[dict]:
     """Order value, PO volume and delivery pace per supplier from PO history."""
-    from ..models import PurchaseOrder, StockMove, Supplier
+    from ..models import GRN, PurchaseOrder, Supplier
     since = datetime.utcnow() - timedelta(days=30 * months)
     out = []
     for sup in session.execute(select(Supplier).order_by(Supplier.name)).scalars().all():
@@ -207,15 +214,13 @@ def supplier_scorecard(session: Session, months: int = 6) -> list[dict]:
             PurchaseOrder.supplier_id == sup.id, PurchaseOrder.created_at >= since)).scalars().all()
         if not pos:
             continue
-        po_ids = [po.id for po in pos]
-        moves = session.execute(select(StockMove).where(
-            StockMove.reason == "grn", StockMove.ref_id.in_(po_ids))).scalars().all()
-        lead_days = [max((m.moved_at - po.created_at).days, 0)
-                     for m in moves
-                     for po in pos if po.id == m.ref_id]
+        po_by_id = {po.id: po for po in pos}
+        grns = session.execute(select(GRN).where(GRN.po_id.in_(list(po_by_id.keys())))).scalars().all()
+        lead_days = [max((g.received_date - po_by_id[g.po_id].created_at).days, 0)
+                     for g in grns if g.po_id in po_by_id and g.received_date and po_by_id[g.po_id].created_at]
         lead = round(sum(lead_days) / len(lead_days), 1) if lead_days else 0.0
         value = sum(po.total for po in pos)
-        out.append({"supplier": sup, "orders": len(pos), "receipts": len(moves),
+        out.append({"supplier": sup, "orders": len(pos), "receipts": len(grns),
                     "lead_days": lead, "value": round(value, 2)})
     return sorted(out, key=lambda r: -r["value"])
 

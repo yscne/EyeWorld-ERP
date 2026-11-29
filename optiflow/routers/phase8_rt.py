@@ -191,35 +191,34 @@ async def quotation_status(qid: int, request: Request, user=Depends(auth.require
 @router.post("/quotations/{qid}/convert")
 def quotation_convert(qid: int, user=Depends(auth.require_user),
                       db: Session = Depends(get_main_session)):
-    """Convert quotation to a completed Sale (payment on account)."""
-    from ..models import Quotation, QuotationLine, Sale, SaleLine, Shop, StockMove
+    """Convert quotation to a completed credit Sale via sales.create_sale() (full GL, AR, COGS, stock)."""
+    from ..models import Quotation, QuotationLine
+    from ..services import sales as sales_svc
     q = db.get(Quotation, qid)
-    if not q or q.sale_id:
-        raise HTTPException(404, "quotation not found or already converted")
+    if not q or q.sale_id or q.order_id or q.status == "lost":
+        raise HTTPException(404, "quotation not found, lost, or already converted")
     lines = db.execute(select(QuotationLine).where(
         QuotationLine.quotation_id == q.id)).scalars().all()
-    sale = Sale(shop_id=q.shop_id, cashier_id=user.id, customer_id=q.customer_id,
-                prescription_id=q.prescription_id, seller_id=q.seller_id,
-                status="completed", subtotal=q.subtotal, discount=q.discount,
-                tax=q.tax, total=q.total, payment_method="credit")
-    db.add(sale)
-    db.flush()
-    shop = db.get(Shop, q.shop_id)
-    sale.number = f"{shop.code if shop else 'SH'}-{sale.id:06d}"
-    for ln in lines:
-        sl = SaleLine(sale_id=sale.id, product_id=ln.product_id or 0,
-                      qty=ln.qty, unit_price=ln.price,
-                      discount=ln.discount, tax_rate=ln.tax_rate,
-                      note=ln.description[:160])
-        db.add(sl)
-        if ln.product_id:
-            db.add(StockMove(product_id=ln.product_id, shop_id=q.shop_id,
-                             qty=-ln.qty, unit_cost=0.0, reason="sale",
-                             ref_type="sale", ref_id=sale.id, ref_uuid=sale.uuid))
+    items = [
+        {"product_id": ln.product_id, "qty": ln.qty, "unit_price": ln.price,
+         "discount": ln.discount or 0.0, "tax_rate": ln.tax_rate,
+         "note": (ln.description or "")[:160],
+         "rx": {"eye": ln.rx_eye, "sph": ln.rx_sph, "cyl": ln.rx_cyl,
+                "axis": ln.rx_axis, "add": ln.rx_add, "dia": ln.rx_dia,
+                "bc": ln.rx_bc} if ln.rx_eye else None}
+        for ln in lines if ln.product_id and ln.qty > 0
+    ]
+    if not items:
+        raise HTTPException(400, "quotation has no product lines to convert")
+    sale = sales_svc.create_sale(
+        db, shop_id=q.shop_id, cashier_id=user.id, items=items,
+        payments=[], customer_id=q.customer_id,
+        prescription_id=q.prescription_id, discount=q.discount or 0.0,
+        seller_id=q.seller_id,
+    )
     q.status = "won"
     q.sale_id = sale.id
     db.flush()
-    capture(db, sale, "insert")
     capture(db, q, "update")
     db.commit()
     from fastapi.responses import RedirectResponse
@@ -337,21 +336,31 @@ async def credit_note_create(request: Request, user=Depends(auth.require_user),
     amount = float(form.get("total", 0) or 0)
     if amount <= 0:
         raise HTTPException(400, "Refund amount must be greater than zero.")
-    if amount > sale.total + 0.01:
-        raise HTTPException(400, f"Refund amount cannot exceed the sale total ({sale.total:.2f}).")
+    prior_cn = db.execute(
+        select(func.coalesce(func.sum(CreditNote.total), 0.0)).where(CreditNote.sale_id == sale.id)
+    ).scalar() or 0.0
+    if prior_cn + amount > sale.total + 0.01:
+        rem = max(sale.total - prior_cn, 0.0)
+        raise HTTPException(400, f"Refund amount exceeds remaining refundable balance ({rem:.2f}).")
     tax_part = round(amount * sale.tax / sale.total, 2) if sale.total else 0.0
+    rmethod = str(form.get("refund_method", "cash") or "cash")
     cn = CreditNote(shop_id=sale.shop_id, sale_id=sale.id, customer_id=sale.customer_id,
                     reason=reason, subtotal=round(amount - tax_part, 2),
                     tax=tax_part, total=round(amount, 2),
-                    refund_method=str(form.get("refund_method", "cash")),
+                    refund_method=rmethod,
                     created_by=user.id)
     db.add(cn)
     db.flush()
     shop = db.get(Shop, sale.shop_id)
     cn.number = f"CN-{shop.code if shop else 'SH'}-{cn.id:06d}"
+    cr_acc = {"cash": "1100", "bank": "1120", "transfer": "1120", "card": "1110", "upi": "1110", "credit": "1200"}.get(rmethod, "1100")
+    je_lines = [("4050", cn.subtotal, 0)]
+    if cn.tax > 0.009:
+        je_lines.append(("2200", cn.tax, 0))
+    je_lines.append((cr_acc, 0, cn.total))
     accounting.post(db, f"Credit note {cn.number} for sale {sale.number or sale.id}",
-                    [("4050", amount, 0), ("1100", 0, amount)],
-                    source="credit_note", user_id=user.id)
+                    je_lines, source="credit_note", ref_type="credit_note",
+                    ref_id=cn.id, ref_uuid=cn.uuid, shop_id=sale.shop_id, user_id=user.id)
     capture(db, cn)
     db.commit()
     from fastapi.responses import RedirectResponse
@@ -414,11 +423,19 @@ async def approval_request_create(request: Request, user=Depends(auth.require_us
 async def approval_decide(rid: int, request: Request, user=Depends(auth.require_user),
                           db: Session = Depends(get_main_session)):
     from ..models import ApprovalRequest
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Only admin or manager can decide approvals")
     form = await request.form()
     ar = db.get(ApprovalRequest, rid)
     if not ar:
         raise HTTPException(404)
+    if ar.status != "pending":
+        raise HTTPException(409, "Approval request already decided")
+    if ar.requested_by == user.id and user.role != "admin":
+        raise HTTPException(403, "Requesters cannot approve their own request")
     decision = str(form.get("decision", "approved"))
+    if decision not in ("approved", "rejected"):
+        raise HTTPException(400, "Invalid decision")
     ar.status = decision
     ar.decided_by = user.id
     ar.decided_at = datetime.utcnow()
@@ -552,16 +569,17 @@ async def corporate_save(request: Request, user=Depends(auth.require_user),
 @router.get("/camps")
 def camps_page(request: Request, user=Depends(auth.require_user),
                db: Session = Depends(get_main_session)):
-    from ..models import Camp, CampLead, CorporateAccount, Shop
+    from ..models import Camp, CampLead, CorporateAccount
     rows = db.execute(select(Camp).order_by(Camp.start_date.desc())).scalars().all()
     leads = db.execute(select(CampLead).order_by(CampLead.created_at.desc())
                        .limit(300)).scalars().all()
     corps = db.execute(select(CorporateAccount)).scalars().all()
-    shops = db.execute(select(Shop)).scalars().all()
     stats = {}
     for camp in rows:
         cl = [x for x in leads if x.camp_id == camp.id]
         stats[camp.id] = {"leads": len(cl), "converted": sum(1 for x in cl if x.converted)}
+    from ..models import Shop
+    shops = db.execute(select(Shop).order_by(Shop.code)).scalars().all()
     return render(request, "camps.html", {
         "user": user, "rows": rows, "leads": leads, "corps": corps, "stats": stats,
         "shops": shops, "page_title": "Eye Camps"})
@@ -820,7 +838,8 @@ async def calibration_save(request: Request, user=Depends(auth.require_user),
         errs.append('"next due" date is required')
     if cost < 0:
         errs.append("cost cannot be negative")
-    if ld and nd and nd < ld:
+    from ..web import parse_date as _pdate
+    if ld and nd and _pdate(nd) < _pdate(ld):
         errs.append('"next due" must be on or after "last done"')
     cert = str(form.get("certificate_no", "") or "").strip()
     if note:
@@ -924,7 +943,7 @@ def gst_page(request: Request, month: str = "",
              user=Depends(auth.require_user),
              db: Session = Depends(get_main_session)):
     """GSTR-1 style summary for a month (B2C default)."""
-    from ..models import Sale, Shop
+    from ..models import Customer, Sale, Shop
     now = datetime.utcnow()
     year, mon = (int(month[:4]), int(month[5:7])) if len(month) == 7 else (now.year, now.month)
     start = datetime(year, mon, 1)
@@ -933,19 +952,22 @@ def gst_page(request: Request, month: str = "",
         Sale.created_at >= start, Sale.created_at < end,
         Sale.status == "completed")).scalars().all()
     shops = {s.id: s for s in db.execute(select(Shop)).scalars().all()}
+    cids = {s.customer_id for s in sales if s.customer_id}
+    cust_states = {c.id: (getattr(c, "state", "") or "") for c in db.execute(select(Customer).where(Customer.id.in_(cids))).scalars()} if cids else {}
     per_shop = {}
     total_taxable = total_tax = 0.0
     for s in sales:
-        taxable = round(s.subtotal - s.discount, 2)
+        taxable = round(s.subtotal, 2)
         shop = shops.get(s.shop_id)
+        seller_state = getattr(shop, "state", "Kerala") or "Kerala"
+        buyer_state = cust_states.get(s.customer_id) or seller_state
         row = per_shop.setdefault(s.shop_id, {
             "shop": shop, "invoices": 0, "taxable": 0.0, "tax": 0.0,
             "cgst": 0.0, "sgst": 0.0, "igst": 0.0})
         row["invoices"] += 1
         row["taxable"] = round(row["taxable"] + taxable, 2)
         row["tax"] = round(row["tax"] + s.tax, 2)
-        split = india.split_gst(s.tax, getattr(shop, "state", "Kerala"),
-                                getattr(shop, "state", "Kerala"))
+        split = india.split_gst(s.tax, seller_state, buyer_state)
         row["cgst"] = round(row["cgst"] + split["cgst"], 2)
         row["sgst"] = round(row["sgst"] + split["sgst"], 2)
         row["igst"] = round(row["igst"] + split["igst"], 2)

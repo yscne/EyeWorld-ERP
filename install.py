@@ -334,12 +334,15 @@ def free_port(port: int) -> bool:
             return False
 
 
-def write_launchers(port: int) -> None:
+def write_launchers(port: int, mode: str = "hq") -> None:
+    db_line_win = 'set "OPTIFLOW_DB=%~dp0data\\shop.db"\n' if mode == "shop" else ""
+    db_line_sh = 'export OPTIFLOW_DB="$(pwd)/data/shop.db"\n' if mode == "shop" else ""
     if os.name == "nt":
         (HERE / "start-optiflow.bat").write_text(f"""@echo off
 title {APP}
 cd /d "%~dp0"
-set "PY="
+set "OPTIFLOW_CONFIG=%~dp0data\\config.yaml"
+{db_line_win}set "PY="
 if exist "runtime\\python.exe" set "PY=%~dp0runtime\\python.exe"
 if not defined PY if exist "runtime\\venv\\Scripts\\python.exe" set "PY=%~dp0runtime\\venv\\Scripts\\python.exe"
 if not defined PY set "PY=python"
@@ -354,7 +357,8 @@ echo Stopped any OptiFlow window.
         sh = HERE / "start-optiflow.sh"
         sh.write_text(f"""#!/usr/bin/env sh
 cd "$(dirname "$0")"
-PY=runtime/venv/bin/python
+export OPTIFLOW_CONFIG="$(pwd)/data/config.yaml"
+{db_line_sh}PY=runtime/venv/bin/python
 [ -x "$PY" ] || PY=runtime/bin/python3
 [ -x "$PY" ] || PY=python3
 echo "Starting {APP} on http://127.0.0.1:{port}/"
@@ -411,7 +415,7 @@ def main() -> None:
     say("[4/5] Data folder & launchers")
     db = HERE / "data" / ("optiflow_hq.db" if mode == "hq" else "shop.db")
     (HERE / "data").mkdir(exist_ok=True)
-    write_launchers(args.port)
+    write_launchers(args.port, mode)
     (HERE / "data" / "runtime-env.json").write_text(json.dumps({
         "mode": mode, "port": args.port, "db": str(db), "config": str(cfg),
         "python": py, "central_url": args.central_url or "",

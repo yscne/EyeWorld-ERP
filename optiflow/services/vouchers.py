@@ -29,7 +29,7 @@ def counter_accounts(session: Session) -> list[Account]:
     """Accounts a voucher can use on the side opposite the cash movement."""
     codes = ["1200", "1205",                      # AR
              "2100", "2140",                      # AP, deposits
-             "1300", "1310",                      # GST input/output
+             "1450", "2200",                      # GST input/output
              "1250", "1255",                      # staff/supplier advances
              "4100", "4200", "4300", "4400", "4500",  # income
              "5100", "5200", "5300", "5400", "5500",  # opex blocks

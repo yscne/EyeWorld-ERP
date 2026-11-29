@@ -170,12 +170,13 @@ async def depreciate(request: Request, user=Depends(auth.require_user),
                 a.accumulated = round(a.accumulated + m, 2)
                 dep += m
             dep = min(round(dep, 2), max(remaining, 0.0))
-            total += dep
+            if dep > 0:
+                total += dep
+                capture(db, a, "update", t)
         if total > 0:
             accounting.post(db, f"Depreciation run ({months}m)",
-                            [("6300", round(total, 2), 0), ("1550", 0, round(total, 2))],
+                            [("6300", round(total, 2), 0), ("1511", 0, round(total, 2))],
                             source="depreciation", user_id=user.id)
-        capture(db, _synthetic("depreciation", total), "insert", t)
     db.commit()
     return redirect("/assets")
 
@@ -187,19 +188,24 @@ async def dispose(aid: int, request: Request, user=Depends(auth.require_user),
     a = db.get(Asset, aid)
     if not a:
         raise HTTPException(404)
+    if a.status == "disposed":
+        raise HTTPException(400, "asset already disposed")
     value = float(form.get("value", 0) or 0)
-    a.status = "disposed"
-    a.disposed_on = datetime.utcnow()
-    a.disposed_value = value
-    nbv = a.cost - a.accumulated
-    lines = [("1110", value, 0), ("1550", a.accumulated, 0), ("1500", 0, a.cost)]
-    loss = nbv - value
-    if loss > 0:
-        lines.append(("6300", loss, 0))
-    elif loss < 0:
-        lines.append(("4100", 0, -loss))
-    accounting.post(db, f"Asset disposal {a.tag}", lines, source="asset",
-                    ref_id=a.id, user_id=user.id)
+    with txn() as t:
+        a.status = "disposed"
+        a.disposed_on = datetime.utcnow()
+        a.disposed_value = value
+        nbv = round(a.cost - a.accumulated, 2)
+        lines = [("1110", value, 0), ("1511", a.accumulated, 0), ("1500", 0, a.cost)]
+        loss = round(nbv - value, 2)
+        if loss > 0.009:
+            lines.append(("6700", loss, 0))
+        elif loss < -0.009:
+            lines.append(("4200", 0, -loss))
+        accounting.post(db, f"Asset disposal {a.tag}", lines, source="asset",
+                        ref_type="asset", ref_id=a.id, ref_uuid=a.uuid,
+                        shop_id=a.shop_id, user_id=user.id)
+        capture(db, a, "update", t)
     db.commit()
     return redirect("/assets")
 

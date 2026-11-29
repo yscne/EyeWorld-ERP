@@ -1,0 +1,20 @@
+OptiFlow Windows Standalone EXE — Quick Setup
+=============================================
+
+1. Extract this ZIP into a permanent folder (e.g., C:\OptiFlow).
+   Your database will be saved inside C:\OptiFlow\data\ — NEVER delete that folder.
+
+2. Main Shop (HQ PC):
+   - Double-click start-hq.bat to test (opens on http://127.0.0.1:8001).
+   - To keep it running 24/7 even after reboots, right-click
+     register-startup-hq.bat -> "Run as administrator".
+
+3. Branch Shops (Shop 2 & Shop 3):
+   - Edit config-shop.yaml: set central_url to the HQ PC's Tailscale IP
+     (e.g., http://100.x.y.z:8001) and paste the shop token from HQ's /sync page.
+   - Double-click start-shop.bat to test (opens on http://127.0.0.1:8002).
+   - Right-click register-startup-shop.bat -> "Run as administrator" for 24/7 boot startup.
+
+4. Upgrading later:
+   - Stop the running OptiFlow.exe, back up C:\OptiFlow\data\, replace ONLY
+     OptiFlow.exe with the new version from GitHub Releases, and start it again.

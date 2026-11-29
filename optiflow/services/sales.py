@@ -86,38 +86,43 @@ def create_sale(
                 float(it.get("unit_cost", 0.0)) or _move_cost(session, p, shop_id, qty))
             line_cost = 0.0 if is_service else unit_cost * qty
 
-            session.add(SaleLine(
+            _sl = SaleLine(
                 sale_id=sale.id, product_id=p.id, qty=qty,
                 unit_price=price, discount=line_disc,
                 tax_rate=rate, unit_cost=unit_cost,
                 serial_id=it.get("serial_id"),
                 note=str(it.get("note", "") or "")[:160],
                 **_rx_fields(it.get("rx")),
-            ))
+            )
+            session.add(_sl)
             session.flush()
-            _last_line = session.execute(
-                select(SaleLine).where(SaleLine.sale_id == sale.id)
-                .order_by(SaleLine.id.desc()).limit(1)).scalars().first()
+            capture(session, _sl, "insert", t)
+            _last_line = _sl
             if ref_sale_id is None and not is_service:
-                session.add(StockMove(
+                _sm = StockMove(
                     product_id=p.id, shop_id=shop_id, qty=-qty,
                     unit_cost=unit_cost, reason="sale",
                     ref_type="sale", ref_id=sale.id, ref_uuid=sale.uuid,
                     moved_at=when or datetime.utcnow(),
-                ))
+                )
+                session.add(_sm)
+                session.flush()
+                capture(session, _sm, "insert", t)
                 if it.get("serial_id"):
                     s = session.get(Serial, it["serial_id"])
                     if s:
                         s.status = "sold"
                         s.sale_id = sale.id
+                        capture(session, s, "update", t)
                 # over-sold at POS ('sell anyway / backorder' path): record
                 # the shortfall so procurement can raise POs for it
                 session.flush()  # the -qty move must be visible to stock_on_hand
                 on_hand = stock_on_hand(session, p.id, shop_id)
                 if on_hand < -0.009 and not it.get("skip_backorder"):
                     from . import backorders as bo_svc
+                    shortfall = min(qty, -on_hand)
                     bo_svc.record_backorders(session, sale, _last_line, shop_id,
-                                             -on_hand)
+                                             shortfall)
             if is_service:
                 svc_subtotal += line_sub
             else:
@@ -126,7 +131,9 @@ def create_sale(
             tax_total += line_tax
             cost_total += line_cost
 
-        subtotal -= discount
+        gross_subtotal = subtotal
+        sale.discount = round(discount, 2)
+        subtotal = max(gross_subtotal - discount, 0.0)
         sale.subtotal = round(subtotal, 2)
         sale.tax = round(tax_total, 2)
         sale.total = round(sale.subtotal + sale.tax, 2)
@@ -162,10 +169,21 @@ def create_sale(
             norm_pays = [(m, a) for m, a in norm_pays if a > 0.009]
             paid = round(sum(a for _, a in norm_pays), 2)
         for method, amt in norm_pays:
-            session.add(Payment(sale_id=sale.id, method=method, amount=amt))
+            _pay = Payment(sale_id=sale.id, method=method, amount=amt)
+            session.add(_pay)
+            session.flush()
+            capture(session, _pay, "insert", t)
         if credit_tender > 0.009:
-            session.add(Payment(sale_id=sale.id, method="credit",
-                                amount=round(credit_tender, 2)))
+            _cpay = Payment(sale_id=sale.id, method="credit",
+                            amount=round(credit_tender, 2))
+            session.add(_cpay)
+            session.flush()
+            capture(session, _cpay, "insert", t)
+        methods_used = list(dict.fromkeys([m for m, _ in norm_pays] + (["credit"] if (credit_tender > 0.009 or sale.total - paid > 0.009) else [])))
+        if len(methods_used) == 1:
+            sale.payment_method = methods_used[0]
+        elif len(methods_used) > 1:
+            sale.payment_method = "mixed" 
 
         # ---------------- accounting
         cash = round(sum(a for m, a in norm_pays if m == "cash"), 2)
@@ -178,7 +196,8 @@ def create_sale(
         shop_cc = cc_map.get(f"CC-SH{shop_id}")
         clinic_cc = cc_map.get("CC-CL")
         # goods revenue -> 4000, service revenue -> 4100
-        goods_share = round(goods_subtotal * (sale.subtotal / subtotal if subtotal else 1), 2)
+        goods_share = round(goods_subtotal * (sale.subtotal / gross_subtotal if gross_subtotal else 1), 2)
+        goods_share = min(goods_share, sale.subtotal)
         svc_share = round(sale.subtotal - goods_share, 2)
         lines = []
         if cash > 0:
@@ -187,24 +206,22 @@ def create_sale(
             lines.append(("1110", card, 0))
         if credit > 0.009:
             lines.append(("1200", credit, 0))
-            session.add(Receivable(
+            _rec = Receivable(
                 customer_id=customer_id or 0, sale_id=sale.id,
                 number=sale.number, amount=credit,
                 status="open",
-            ))
+            )
+            session.add(_rec)
+            session.flush()
+            capture(session, _rec, "insert", t)
         if goods_share > 0.009:
             lines.append(("4000", 0, goods_share, shop_cc, None))
         if svc_share > 0.009:
             lines.append(("4100", 0, svc_share, clinic_cc, None))
         lines.append(("2200", 0, sale.tax))
         if sale.cost_total > 0.009:
-            # COGS follows revenue: goods COGS share -> shop, service COGS -> clinic
-            svc_cogs_share = round(cost_total and (cost_total * (svc_share / subtotal if subtotal else 0)), 2)
-            goods_cogs_share = round(sale.cost_total - svc_cogs_share, 2)
-            if goods_cogs_share > 0.009:
-                lines.append(("5000", goods_cogs_share, 0, shop_cc, None))
-            if svc_cogs_share > 0.009:
-                lines.append(("5000", svc_cogs_share, 0, clinic_cc, None))
+            # Service lines have 0 unit_cost, so all COGS belongs to the shop cost center
+            lines.append(("5000", sale.cost_total, 0, shop_cc, None))
             lines.append(("1300", 0, sale.cost_total))
         accounting.post(
             session, f"Sale {sale.number}", lines, source="sale",
@@ -292,31 +309,95 @@ def _maybe_commission(session: Session, sale: Sale) -> None:
 
 def refund_sale(session: Session, sale_id: int, cashier_id: int,
                 items: list[dict] | None = None) -> Sale:
-    """Full or partial refund: negative sale referencing original."""
+    """Full or partial refund: reverses revenue, GST, COGS, stock, serials, and cash."""
     orig = session.get(Sale, sale_id)
     if not orig:
         raise ValueError("sale not found")
+    if orig.status == "refunded":
+        raise ValueError("sale already refunded")
     if items is None:
         items = [
             {"product_id": l.product_id, "qty": l.qty, "unit_price": l.unit_price,
-             "discount": l.discount, "unit_cost": l.unit_cost, "serial_id": l.serial_id}
+             "discount": l.discount, "tax_rate": l.tax_rate,
+             "unit_cost": l.unit_cost, "serial_id": l.serial_id}
             for l in session.execute(
                 select(SaleLine).where(SaleLine.sale_id == sale_id)
             ).scalars()
         ]
-    refund = create_sale(
-        session, shop_id=orig.shop_id, cashier_id=cashier_id,
-        items=items, payments=[{"method": "cash", "amount": 0}],
-        customer_id=orig.customer_id, ref_sale_id=orig.id,
-    )
-    refund.status = "refunded"
-    orig.status = "refunded"
-    for it in items:
-        session.add(StockMove(
-            product_id=it["product_id"], shop_id=orig.shop_id,
-            qty=abs(it["qty"]), unit_cost=it.get("unit_cost", 0.0),
-            reason="refund", ref_type="sale", ref_id=refund.id,
-        ))
+    with txn() as t:
+        refund = Sale(
+            shop_id=orig.shop_id, cashier_id=cashier_id, customer_id=orig.customer_id,
+            prescription_id=orig.prescription_id, ref_sale_id=orig.id,
+            payment_method="cash", status="refunded",
+            created_at=datetime.utcnow(),
+            number=next_number(session, Sale, _branch_code(session).upper()),
+        )
+        session.add(refund)
+        session.flush()
+
+        subtotal = tax_total = cost_total = 0.0
+        for it in items:
+            p = session.get(Product, it["product_id"])
+            if not p:
+                continue
+            qty = abs(float(it.get("qty", 1)))
+            price = float(it.get("unit_price", p.price))
+            line_disc = float(it.get("discount", 0.0))
+            line_sub = max(qty * price - line_disc, 0.0)
+            rate = float(it["tax_rate"]) if it.get("tax_rate") is not None else p.tax_rate
+            line_tax = line_sub * rate
+            is_service = p.kind == "service"
+            unit_cost = 0.0 if is_service else float(it.get("unit_cost", 0.0) or p.cost)
+            line_cost = 0.0 if is_service else unit_cost * qty
+            session.add(SaleLine(
+                sale_id=refund.id, product_id=p.id, qty=qty,
+                unit_price=price, discount=line_disc, tax_rate=rate,
+                unit_cost=unit_cost, serial_id=it.get("serial_id"),
+            ))
+            if not is_service:
+                session.add(StockMove(
+                    product_id=p.id, shop_id=orig.shop_id,
+                    qty=qty, unit_cost=unit_cost,
+                    reason="refund", ref_type="sale", ref_id=refund.id, ref_uuid=refund.uuid,
+                ))
+                if it.get("serial_id"):
+                    ser = session.get(Serial, it["serial_id"])
+                    if ser:
+                        ser.status = "in_stock"
+                        ser.sale_id = None
+            subtotal += line_sub
+            tax_total += line_tax
+            cost_total += line_cost
+
+        # Account for header discount proportionally on full refunds
+        if orig.discount and subtotal > 0:
+            subtotal = max(subtotal - orig.discount, 0.0)
+        refund.subtotal = round(subtotal, 2)
+        refund.tax = round(tax_total, 2)
+        refund.total = round(refund.subtotal + refund.tax, 2)
+        refund.cost_total = round(cost_total, 2)
+        orig.status = "refunded"
+
+        if refund.total > 0.009:
+            session.add(Payment(sale_id=refund.id, method="cash", amount=refund.total))
+            from ..models import CostCenter
+            cc_map = {c.code: c.id for c in session.execute(select(CostCenter)).scalars()}
+            shop_cc = cc_map.get(f"CC-SH{orig.shop_id}")
+            je_lines = [("4050", refund.subtotal, 0, shop_cc, None)]
+            if refund.tax > 0.009:
+                je_lines.append(("2200", refund.tax, 0))
+            je_lines.append(("1100", 0, refund.total))
+            if refund.cost_total > 0.009:
+                je_lines.append(("1300", refund.cost_total, 0))
+                je_lines.append(("5000", 0, refund.cost_total, shop_cc, None))
+            accounting.post(
+                session, f"Refund {refund.number} for {orig.number}", je_lines,
+                source="refund", ref_type="sale", ref_id=refund.id, ref_uuid=refund.uuid,
+                shop_id=orig.shop_id, user_id=cashier_id,
+            )
+        session.flush()
+        capture(session, refund, "insert", t)
+        capture(session, orig, "update", t)
     return refund
 
 

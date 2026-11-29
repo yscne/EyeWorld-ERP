@@ -2,7 +2,7 @@
 # Build:  docker build -t optiflow:hq .
 # Run HQ:   docker run -p 8001:8001 -v optiflow_hq:/app/data optiflow:hq
 # Run shop: docker run -p 8002:8002 -v optiflow_shop:/app/data \
-#             -e OPTIFLOW_MODE=shop -e OPTIFLOW_CONFIG=/app/config.shop.yaml optiflow:hq
+#             -e OPTIFLOW_MODE=shop -e OPTIFLOW_CONFIG=/app/config-shop.yaml optiflow:hq
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,7 +15,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY optiflow/ ./optiflow/
-COPY config.yaml .
+COPY config.yaml config-shop.yaml .
 
 RUN mkdir -p /app/data
 

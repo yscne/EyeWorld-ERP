@@ -287,121 +287,121 @@ def create_purchase_invoice(
             g = session.get(GRN, grn_id)
             po_id = g.po_id if g else None
         inv = PurchaseInvoice(
-        number=next_number(session, PurchaseInvoice, "PI"),
-        supplier_id=supplier_id, shop_id=shop_id,
-        po_id=po_id, grn_id=grn_id,
-        purchase_mode=purchase_mode if purchase_mode in ("cash", "credit") else "credit",
-        supplier_inv_no=supplier_inv_no,
-        supplier_inv_date=supplier_inv_date or when,
-        due_date=due_date, discount=round(discount, 2),
-        charges=round(charges, 2), note=note,
-        created_by=user_id, created_at=when,
-    )
-    goods_total = tax_total = 0.0
-    ilines: list[PurchaseInvoiceLine] = []
-    for ln in lines:
-        p = session.get(Product, ln["product_id"])
-        qty = float(ln["qty"])
-        cost = float(ln.get("unit_cost", 0.0))
-        disc = float(ln.get("discount", 0.0))
-        rate = float(ln.get("tax_rate", 0.0))
-        hsn = ln.get("hsn_code", "") or (p.hsn_code if p else "")
-        gross = qty * cost
-        net = gross * (1 - disc / 100.0)
-        tax_amt = net * rate / 100.0
-        line_total = round(net + tax_amt, 2)
-        _f = lambda k: float(ln.get(k) or 0)  # noqa: E731
-        row = PurchaseInvoiceLine(
-            invoice_id=0,
-            product_id=ln["product_id"], qty=qty, unit_cost=cost,
-            sales_rate=_f("sales_rate"),
-            particulars=str(ln.get("particulars", "") or "")[:200],
-            brand=str(ln.get("brand", "") or "")[:60],
-            model=str(ln.get("model", "") or "")[:60],
-            colour=str(ln.get("colour", "") or "")[:40],
-            size=str(ln.get("size", "") or "")[:20],
-            barcode=str(ln.get("barcode", "") or "")[:40],
-            rx_eye=str(ln.get("rx_eye", "") or "")[:4],
-            rx_sph=_f("rx_sph") or None, rx_cyl=_f("rx_cyl") or None,
-            rx_axis=_f("rx_axis") or None, rx_add=_f("rx_add") or None,
-            discount=disc, tax_rate=rate, hsn_code=hsn,
-            line_total=line_total,
+            number=next_number(session, PurchaseInvoice, "PI"),
+            supplier_id=supplier_id, shop_id=shop_id,
+            po_id=po_id, grn_id=grn_id,
+            purchase_mode=purchase_mode if purchase_mode in ("cash", "credit") else "credit",
+            supplier_inv_no=supplier_inv_no,
+            supplier_inv_date=supplier_inv_date or when,
+            due_date=due_date, discount=round(discount, 2),
+            charges=round(charges, 2), note=note,
+            created_by=user_id, created_at=when,
         )
-        ilines.append(row)
-        session.add(row)
-        goods_total += gross
-        tax_total += tax_amt
-    # header discount is an absolute amount (see form label), applied once
-    total = round(goods_total - inv.discount + tax_total + charges, 2)
-    inv.goods_total = round(goods_total, 2)
-    inv.tax_amount = round(tax_total, 2)
-    inv.total = total
-    if grn_id:
-        grn = session.get(GRN, grn_id)
-        if grn:
-            # payable born at GRN = grn.total + landed (VAT is embedded);
-            # that is the baseline the supplier bill reconciles against.
-            inv.grn_total = round(grn.total + grn.landed_cost, 2)
-    elif po_id:
-        po = session.get(PurchaseOrder, po_id)
-        if po:
-            inv.grn_total = round(po.total, 2)
-    session.add(inv)
-    session.flush()
-    for row in ilines:
-        row.invoice_id = inv.id
-    inv.match_status = _match_status(session, inv, ilines)
+        goods_total = tax_total = 0.0
+        ilines: list[PurchaseInvoiceLine] = []
+        for ln in lines:
+            p = session.get(Product, ln["product_id"])
+            qty = float(ln["qty"])
+            cost = float(ln.get("unit_cost", 0.0))
+            disc = float(ln.get("discount", 0.0))
+            rate = float(ln.get("tax_rate", 0.0))
+            hsn = ln.get("hsn_code", "") or (p.hsn_code if p else "")
+            gross = qty * cost
+            net = gross * (1 - disc / 100.0)
+            tax_amt = net * rate / 100.0
+            line_total = round(net + tax_amt, 2)
+            _f = lambda k: float(ln.get(k) or 0)  # noqa: E731
+            row = PurchaseInvoiceLine(
+                invoice_id=0,
+                product_id=ln["product_id"], qty=qty, unit_cost=cost,
+                sales_rate=_f("sales_rate"),
+                particulars=str(ln.get("particulars", "") or "")[:200],
+                brand=str(ln.get("brand", "") or "")[:60],
+                model=str(ln.get("model", "") or "")[:60],
+                colour=str(ln.get("colour", "") or "")[:40],
+                size=str(ln.get("size", "") or "")[:20],
+                barcode=str(ln.get("barcode", "") or "")[:40],
+                rx_eye=str(ln.get("rx_eye", "") or "")[:4],
+                rx_sph=_f("rx_sph") or None, rx_cyl=_f("rx_cyl") or None,
+                rx_axis=_f("rx_axis") or None, rx_add=_f("rx_add") or None,
+                discount=disc, tax_rate=rate, hsn_code=hsn,
+                line_total=line_total,
+            )
+            ilines.append(row)
+            session.add(row)
+            goods_total += net
+            tax_total += tax_amt
+        # header discount is an absolute amount (see form label), applied once
+        total = round(goods_total - inv.discount + tax_total + charges, 2)
+        inv.goods_total = round(goods_total, 2)
+        inv.tax_amount = round(tax_total, 2)
+        inv.total = total
+        if grn_id:
+            grn = session.get(GRN, grn_id)
+            if grn:
+                # payable born at GRN = grn.total + landed (VAT is embedded);
+                # that is the baseline the supplier bill reconciles against.
+                inv.grn_total = round(grn.total + grn.landed_cost, 2)
+        elif po_id:
+            po = session.get(PurchaseOrder, po_id)
+            if po:
+                inv.grn_total = round(po.total, 2)
+        session.add(inv)
+        session.flush()
+        for row in ilines:
+            row.invoice_id = inv.id
+        inv.match_status = _match_status(session, inv, ilines)
 
-    # AP treatment:
-    #  - payable exists (born at GRN): book only the variance so the AP
-    #    subledger ends at the supplier bill total.
-    #  - no payable (invoice without receipt — pure expense buy): book the
-    #    full bill as expense and create the payable.
-    payable = None
-    if grn_id:
-        payable = session.execute(
-            select(Payable).where(Payable.grn_id == grn_id).limit(1)
-        ).scalars().first()
-    ref = supplier_inv_no or inv.number
-    if payable is None:
-        accounting.post(
-            session, f"PI {inv.number} ({ref})",
-            [(VARIANCE_EXPENSE, total, 0), ("2100", 0, total)],
-            source="purchase_invoice", ref_type="purchase_invoice",
-            ref_id=inv.id, ref_uuid=inv.uuid, shop_id=shop_id, date=when,
-        )
-        payable = Payable(
-            supplier_id=supplier_id, grn_id=None, invoice_id=inv.id,
-            number=f"{inv.number} / {ref}" if supplier_inv_no else inv.number,
-            amount=total, status="open", due_date=due_date or when,
-            created_at=when,
-        )
-        session.add(payable)
-    else:
-        variance = round(total - inv.grn_total, 2)
-        if abs(variance) > 0.01:
-            if variance > 0:
-                accounting.post(
-                    session, f"PI {inv.number} variance ({ref})",
-                    [(VARIANCE_EXPENSE, variance, 0), ("2100", 0, variance)],
-                    source="purchase_invoice", ref_type="purchase_invoice",
-                    ref_id=inv.id, ref_uuid=inv.uuid, shop_id=shop_id, date=when,
-                )
-            else:
-                accounting.post(
-                    session, f"PI {inv.number} variance ({ref})",
-                    [("2100", -variance, 0), (VARIANCE_INCOME, 0, -variance)],
-                    source="purchase_invoice", ref_type="purchase_invoice",
-                    ref_id=inv.id, ref_uuid=inv.uuid, shop_id=shop_id, date=when,
-                )
-            payable.amount = round(payable.amount + variance, 2)
-        payable.invoice_id = inv.id
-        if due_date:
-            payable.due_date = due_date
-    if supplier_inv_no:
-        payable.number = f"{inv.number} / {supplier_inv_no}"
-    session.flush()
-    capture(session, inv, "insert", t)
+        # AP treatment:
+        #  - payable exists (born at GRN): book only the variance so the AP
+        #    subledger ends at the supplier bill total.
+        #  - no payable (invoice without receipt — pure expense buy): book the
+        #    full bill as expense and create the payable.
+        payable = None
+        if grn_id:
+            payable = session.execute(
+                select(Payable).where(Payable.grn_id == grn_id).limit(1)
+            ).scalars().first()
+        ref = supplier_inv_no or inv.number
+        if payable is None:
+            accounting.post(
+                session, f"PI {inv.number} ({ref})",
+                [(VARIANCE_EXPENSE, total, 0), ("2100", 0, total)],
+                source="purchase_invoice", ref_type="purchase_invoice",
+                ref_id=inv.id, ref_uuid=inv.uuid, shop_id=shop_id, date=when,
+            )
+            payable = Payable(
+                supplier_id=supplier_id, grn_id=None, invoice_id=inv.id,
+                number=f"{inv.number} / {ref}" if supplier_inv_no else inv.number,
+                amount=total, status="open", due_date=due_date or when,
+                created_at=when,
+            )
+            session.add(payable)
+        else:
+            variance = round(total - inv.grn_total, 2)
+            if abs(variance) > 0.01:
+                if variance > 0:
+                    accounting.post(
+                        session, f"PI {inv.number} variance ({ref})",
+                        [(VARIANCE_EXPENSE, variance, 0), ("2100", 0, variance)],
+                        source="purchase_invoice", ref_type="purchase_invoice",
+                        ref_id=inv.id, ref_uuid=inv.uuid, shop_id=shop_id, date=when,
+                    )
+                else:
+                    accounting.post(
+                        session, f"PI {inv.number} variance ({ref})",
+                        [("2100", -variance, 0), (VARIANCE_INCOME, 0, -variance)],
+                        source="purchase_invoice", ref_type="purchase_invoice",
+                        ref_id=inv.id, ref_uuid=inv.uuid, shop_id=shop_id, date=when,
+                    )
+                payable.amount = round(payable.amount + variance, 2)
+            payable.invoice_id = inv.id
+            if due_date:
+                payable.due_date = due_date
+        if supplier_inv_no:
+            payable.number = f"{inv.number} / {supplier_inv_no}"
+        session.flush()
+        capture(session, inv, "insert", t)
     return inv
 
 
@@ -414,9 +414,14 @@ def pay_purchase_invoice(session: Session, inv_id: int, amount: float,
         raise ValueError("invoice not found")
     if inv.status == "cancelled":
         raise ValueError("invoice is cancelled")
+    if inv.status == "paid":
+        raise ValueError("invoice is already paid")
     amount = round(float(amount), 2)
     if amount <= 0:
         raise ValueError("payment must be positive")
+    remaining = round(inv.total - inv.amount_paid, 2)
+    if amount > remaining + 0.01:
+        raise ValueError(f"payment exceeds remaining balance ({remaining:.2f})")
     when = when or datetime.utcnow()
     cash_code = "1100" if method == "cash" else "1120"
     with txn() as t:
@@ -452,35 +457,44 @@ def cancel_purchase_invoice(session: Session, inv_id: int,
     if inv.amount_paid > 0:
         raise ValueError("invoice has payments — refund via credit note instead")
     with txn() as t:
-        variance = round(inv.total - inv.grn_total, 2) if inv.grn_total else 0.0
         payable = session.execute(
             select(Payable).where(Payable.invoice_id == inv.id).limit(1)
         ).scalars().first()
-        if abs(variance) > 0.01:
-            if variance > 0:   # was: expense dr, AP cr → reverse
+        if not inv.grn_id:
+            if inv.total > 0.01:
                 accounting.post(
                     session, f"PI {inv.number} cancellation",
-                    [("2100", variance, 0), (VARIANCE_EXPENSE, 0, variance)],
-                    source="purchase_invoice", ref_type="purchase_invoice",
-                    ref_id=inv.id, ref_uuid=inv.uuid, shop_id=inv.shop_id,
-                    user_id=user_id or 0,
-                )
-            else:
-                accounting.post(
-                    session, f"PI {inv.number} cancellation",
-                    [(VARIANCE_INCOME, -variance, 0), ("2100", 0, -variance)],
+                    [("2100", inv.total, 0), (VARIANCE_EXPENSE, 0, inv.total)],
                     source="purchase_invoice", ref_type="purchase_invoice",
                     ref_id=inv.id, ref_uuid=inv.uuid, shop_id=inv.shop_id,
                     user_id=user_id or 0,
                 )
             if payable:
-                payable.amount = round(payable.amount - variance, 2)
-        if payable and inv.grn_total < 0.01:
-            # invoice without GRN carried the whole payable — remove it
-            session.delete(payable)
-        elif payable:
-            payable.invoice_id = None
-            payable.number = payable.number.split(" / ")[0]
+                session.delete(payable)
+        else:
+            variance = round(inv.total - inv.grn_total, 2)
+            if abs(variance) > 0.01:
+                if variance > 0:   # was: expense dr, AP cr → reverse
+                    accounting.post(
+                        session, f"PI {inv.number} cancellation",
+                        [("2100", variance, 0), (VARIANCE_EXPENSE, 0, variance)],
+                        source="purchase_invoice", ref_type="purchase_invoice",
+                        ref_id=inv.id, ref_uuid=inv.uuid, shop_id=inv.shop_id,
+                        user_id=user_id or 0,
+                    )
+                else:
+                    accounting.post(
+                        session, f"PI {inv.number} cancellation",
+                        [(VARIANCE_INCOME, -variance, 0), ("2100", 0, -variance)],
+                        source="purchase_invoice", ref_type="purchase_invoice",
+                        ref_id=inv.id, ref_uuid=inv.uuid, shop_id=inv.shop_id,
+                        user_id=user_id or 0,
+                    )
+                if payable:
+                    payable.amount = round(payable.amount - variance, 2)
+            if payable:
+                payable.invoice_id = None
+                payable.number = payable.number.split(" / ")[0]
         inv.status = "cancelled"
         session.flush()
         capture(session, inv, "update", t)

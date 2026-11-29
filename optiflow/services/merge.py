@@ -174,13 +174,14 @@ def apply_changeset(db: Session, shop_code: str, changes: list[dict], direction:
                     if existing:
                         if payload.get("id") is not None:
                             _remember_id(db, shop_code, entity, payload["id"], existing.id)
-                        for k, v in _coerce(model_cls, payload, skip_id=True).items():
+                        remapped = _remap(db, shop_code, model_cls, payload)
+                        for k, v in _coerce(model_cls, remapped, skip_id=True).items():
                             setattr(existing, k, v)
                         stats["applied"] += 1
                         _log(db, shop_code, ch, "applied", "natural-key match")
                         continue
                 # Update for a row we never saw -> insert it.
-                payload_ins = {k: v for k, v in payload.items() if k != "id"}
+                payload_ins = _remap(db, shop_code, model_cls, {k: v for k, v in payload.items() if k != "id"})
                 if hasattr(model_cls, "uuid") and not payload_ins.get("uuid"):
                     payload_ins["uuid"] = row_uuid
                 row = model_cls(**_coerce(model_cls, payload_ins))
@@ -213,7 +214,8 @@ def apply_changeset(db: Session, shop_code: str, changes: list[dict], direction:
                     stats["skipped"] += 1
                     _log(db, shop_code, ch, "applied", "LWW: older update ignored")
                     continue
-            for k, v in _coerce(model_cls, payload, skip_id=True).items():
+            remapped = _remap(db, shop_code, model_cls, payload)
+            for k, v in _coerce(model_cls, remapped, skip_id=True).items():
                 setattr(existing, k, v)
             if entity in LWW and payload.get("_captured_at"):
                 stored = _parse_ts(payload["_captured_at"])
@@ -222,9 +224,10 @@ def apply_changeset(db: Session, shop_code: str, changes: list[dict], direction:
             stats["applied"] += 1
             _log(db, shop_code, ch, "applied", "")
         elif op == "delete":
-            if entity in APPEND_ONLY:
+            if entity in APPEND_ONLY or (direction == "up" and entity in HQ_OWNED):
                 stats["rejected"] += 1
-                _log(db, shop_code, ch, "rejected", "append-only delete not allowed")
+                reason = "append-only delete not allowed" if entity in APPEND_ONLY else f"{entity} is HQ-owned"
+                _log(db, shop_code, ch, "rejected", reason)
                 continue
             if existing:
                 db.delete(existing)
@@ -235,7 +238,7 @@ def apply_changeset(db: Session, shop_code: str, changes: list[dict], direction:
 
 
 def _remember_id(db: Session, shop_code: str, entity: str, remote_id, local_id) -> None:
-    if remote_id is None or local_id is None or remote_id == local_id:
+    if remote_id is None or local_id is None:
         return
     found = db.execute(
         select(SyncIdMap).where(SyncIdMap.shop_code == shop_code,

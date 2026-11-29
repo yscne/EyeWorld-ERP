@@ -21,9 +21,10 @@
           {% if r.active %}
           <details class="inline-details">
             <summary class="btn small ghost">Reset password</summary>
-            <form method="post" action="/users/{{ r.id }}/reset-password" data-prehash class="inline-form">
-              <input type="password" name="password" placeholder="new password" required>
+            <form method="post" action="/users/{{ r.id }}/reset-password" data-prehash data-policy="enforce" class="inline-form">
+              <input type="password" name="password" placeholder="new password" required minlength="10">
               <button class="btn small" type="submit">Set</button>
+              <div class="policy-error"></div>
             </form>
           </details>
           <form method="post" action="/users/{{ r.id }}/delete" class="inline-form"
@@ -57,4 +58,5 @@
   </form>
   <p class="hint">New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
 </div>
+<script src="/static/secutil.js" defer></script>
 {% endblock %}

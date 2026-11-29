@@ -154,6 +154,10 @@ def create_app() -> FastAPI:
                     _u = _auth.current_user(request, _db)
                 finally:
                     _db.close()
+                if _u is not None and getattr(_u, "must_change_password", False):
+                    p_norm = request.url.path.rstrip("/") or "/"
+                    if p_norm not in ("/password", "/logout", "/login"):
+                        return RedirectResponse("/password", status_code=303)
                 if _u is not None and _u.role != "admin":
                     from .services import access as _acc
                     p = request.url.path.rstrip("/") or "/"
@@ -197,12 +201,24 @@ def create_app() -> FastAPI:
                 db.close()
         except Exception:
             user = None
+        if user is None:
+            import html as _html
+            t_esc = _html.escape(titles.get(status_code, "Something went wrong"))
+            m_esc = _html.escape(str(message or ""))
+            return HTMLResponse(
+                f"<!doctype html><html><head><meta charset='utf-8'><title>{status_code} {t_esc}</title>"
+                f"<style>body{{font-family:system-ui,sans-serif;max-width:520px;margin:80px auto;padding:24px;color:#111}}"
+                f"a{{color:#1d4ed8}}</style></head><body><h1>{status_code} — {t_esc}</h1>"
+                f"<p>{m_esc}</p><p><a href='/login'>Return to login</a></p></body></html>",
+                status_code=status_code,
+            )
         from .web import nav_context
         ctx = {"status_code": status_code,
                "title": titles.get(status_code, "Something went wrong"),
                "message": message, "user": user,
                "active_nav": "", "help_tip": "", "page_title": "Error",
-               "printed_at": "", "printed_by": ""}
+               "printed_at": "", "printed_by": "",
+               "nav_items": [], "sidebar": [], "sidebar_json": "[]"}
         try:
             base = nav_context(user)
             ctx.update(nav_items=base["nav_items"], sidebar=base["sidebar"],
@@ -267,10 +283,27 @@ def create_app() -> FastAPI:
     from .seed import seed_if_empty
     seed_if_empty()
 
+    # Background sync timer on shop nodes when sync.interval_sec > 0
+    if config.is_shop():
+        _interval = int(config.sync_config().get("interval_sec") or 0)
+        if _interval > 0:
+            import threading as _thr, time as _time, logging as _log
+            from .services import sync_client as _sc
+            def _sync_loop():
+                _time.sleep(min(_interval, 15))
+                while True:
+                    try:
+                        _sc.push_to_hq()
+                        _sc.pull_from_hq()
+                    except Exception:
+                        _log.getLogger("optiflow").exception("background sync tick failed")
+                    _time.sleep(_interval)
+            _thr.Thread(target=_sync_loop, name="optiflow-sync", daemon=True).start()
+
     from .services import training_doc
     training_doc.init(Path(__file__).parent / "templates")
 
-    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+    app.mount("/static", StaticFiles(directory=str(config.BUNDLE_DIR / "optiflow" / "static")), name="static")
 
     # ------------------------------------------------------------- routes
     @app.get("/", response_class=HTMLResponse)

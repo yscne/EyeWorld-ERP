@@ -118,8 +118,10 @@ def hsn_or_sac(product_kind: str) -> str:
 
 # ------------------------------------------------------------------ fiscal year
 def fy_start(year: int | None = None) -> date:
-    """Indian FY starts April 1."""
-    d = date.today() if year is None else date(year, 1, 1)
+    """Indian FY starts April 1. Passing year=2026 returns FY 2026-27 (2026-04-01)."""
+    if year is not None:
+        return date(year, 4, 1)
+    d = date.today()
     y = d.year if d.month >= 4 else d.year - 1
     return date(y, 4, 1)
 

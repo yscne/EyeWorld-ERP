@@ -26,7 +26,8 @@ SHRINKAGE_ACC = "5170"
 
 
 def inventory_account(product: Product) -> str:
-    return INVENTORY_ACC.get(product.kind or "", DEFAULT_INVENTORY_ACC)
+    # GRNs, sales, and stock counts all post inventory to 1300
+    return "1300"
 
 
 def register(db: Session, shop_id: int | None = None, limit: int = 200):
@@ -41,6 +42,7 @@ def reason_totals(db: Session) -> dict[str, float]:
     rows = db.execute(
         select(Damage.reason,
                func.coalesce(func.sum(Damage.qty * Damage.unit_cost), 0))
+        .where(Damage.status != "recovered")
         .group_by(Damage.reason)).all()
     return {r: round(float(v), 2) for r, v in rows}
 
@@ -78,6 +80,7 @@ def record(db: Session, *, product_id: int, qty: float, reason: str = "damaged",
             note=f"{dmg.number}: {reason}",
         )
         db.add(move)
+        db.flush()
         capture(db, move, "insert", t)
 
         if total_cost > 0:
@@ -102,6 +105,7 @@ def write_off(db: Session, damage_id: int, user_id: int | None = None) -> Damage
         dmg.status = "written_off"
         dmg.closed_by = user_id
         dmg.closed_at = datetime.utcnow()
+        db.flush()
         capture(db, dmg, "update", t)
     return dmg
 
@@ -123,6 +127,7 @@ def recover(db: Session, damage_id: int, user_id: int | None = None) -> Damage:
             note=f"{dmg.number} recovered",
         )
         db.add(move)
+        db.flush()
         capture(db, move, "insert", t)
         if total_cost > 0 and product:
             accounting.post(
@@ -135,6 +140,7 @@ def recover(db: Session, damage_id: int, user_id: int | None = None) -> Damage:
         dmg.status = "recovered"
         dmg.closed_by = user_id
         dmg.closed_at = datetime.utcnow()
+        db.flush()
         capture(db, dmg, "update", t)
     return dmg
 

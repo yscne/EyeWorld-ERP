@@ -66,21 +66,19 @@
 
 <div class="card">
 <h3>Attendance <span class="muted small">(latest days)</span></h3>
-<form method="post" action="/hr/attendance" class="form-row">
+<form method="post" action="/hr/attendance">
+<div class="form-row">
   <div class="field"><label>Day</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}"></div>
   <div class="field"><label>&nbsp;</label><button class="btn sm">Save marks below</button></div>
-</form>
+</div>
 <table class="tbl"><thead><tr><th>Employee</th><th>Mark for {{ today_iso }}</th></tr></thead><tbody>
 {% for st in staff_all %}
 <tr><td>{{ st.name }}</td>
-    <td><select name="status_{{ st.id }}" form="attform-{{ st.id }}" disabled>
+    <td><select name="status_{{ st.id }}">
       <option value="present">present</option><option value="absent">absent</option>
       <option value="leave">leave</option><option value="half">half day</option></select></td></tr>
 {% endfor %}
 </tbody></table>
-<p class="muted small">Use the quick form: select a day and save default &ldquo;present&rdquo; for everyone, then edit exceptions.</p>
-<form id="attform-{{ staff_all[0].id if staff_all else 0 }}" method="post" action="/hr/attendance">
-  <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}" hidden>
 </form>
 </div>
 </div>

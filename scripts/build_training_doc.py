@@ -512,5 +512,6 @@ table(["Document", "Debit", "Credit"],
        ["Depreciation", "Depreciation expense", "Accumulated depreciation"],
        ["Payroll", "Salary expense", "Bank · loans/advances · deductions"]])
 
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
 doc.save(OUT)
 print("saved:", OUT, os.path.getsize(OUT), "bytes")

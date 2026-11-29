@@ -24,7 +24,8 @@ class _Identity:
 
 def _product_img(sku: str, kind: str = "") -> str:
     """Static image for a product SKU; falls back to a kind-based image."""
-    base = Path(__file__).parent / "static" / "img" / "product"
+    from . import config as _cfg
+    base = _cfg.BUNDLE_DIR / "optiflow" / "static" / "img" / "product"
     for name in (f"{sku}.jpeg", f"{sku}.jpg", f"{sku}.png"):
         if (base / name).exists():
             return f"/static/img/product/{name}"
@@ -34,7 +35,8 @@ def _product_img(sku: str, kind: str = "") -> str:
     return f"/static/img/product/{by_kind.get(kind, 'ACC-Case.jpeg')}"
 
 
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+from . import config as _cfg_web
+templates = Jinja2Templates(directory=str(_cfg_web.BUNDLE_DIR / "optiflow" / "templates"))
 
 
 def _jinja_report_layout(audience, report_title=""):

@@ -52,7 +52,9 @@ def main() -> int:
         rep = sample_import.run(db)
         db.commit()
         print("import report:")
-        for k, v in rep["created"].items():
+        if rep.get("noop"):
+            print("  already imported (noop)")
+        for k, v in rep.get("created", {}).items():
             print(f"  {k}: {v}")
         if rep.get("warnings"):
             print(f"warnings ({len(rep['warnings'])}):")

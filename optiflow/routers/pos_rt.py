@@ -81,26 +81,30 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
                 db.add(cust)
                 db.flush()
                 customer_id = cust.id
+    shop_id = int(payload.get("shop_id", 1))
+    disc_amt = float(payload.get("discount", 0) or 0)
+    redeem_pts = int(payload.get("redeem_points", 0) or 0)
+    redeem_used = 0
+    if redeem_pts > 0 and customer_id:
+        c_obj = db.get(Customer, customer_id)
+        avail = int(getattr(c_obj, "loyalty_points", 0) or 0) if c_obj else 0
+        redeem_used = min(redeem_pts, avail)
+        disc_amt = round(disc_amt + redeem_used * 0.01, 2)
     sale = sales_svc.create_sale(
         db,
-        shop_id=int(payload.get("shop_id", 1)),
+        shop_id=shop_id,
         cashier_id=user.id,
         items=items,
         payments=payments,
         customer_id=customer_id,
         prescription_id=payload.get("prescription_id") or None,
-        discount=float(payload.get("discount", 0)),
+        discount=disc_amt,
         seller_id=payload.get("seller_id") or None,
         freelancer_id=payload.get("freelancer_id") or None,
     )
-    # loyalty redemption (points → discount off this sale, capped at balance)
-    redeem_pts = int(payload.get("redeem_points", 0) or 0)
-    if redeem_pts > 0 and sale.customer_id:
+    if redeem_used > 0 and sale.customer_id:
         from ..services.clinical import redeem_loyalty
-        used = redeem_loyalty(db, sale.customer_id, redeem_pts, sale=sale,
-                              shop_id=sale.shop_id)
-        if used:
-            sale.total = round(max(sale.total - used * 0.01, 0), 2)
+        redeem_loyalty(db, sale.customer_id, redeem_used, sale=sale, shop_id=sale.shop_id)
     shift = db.execute(select(Shift).where(Shift.status == "open").order_by(Shift.id.desc()).limit(1)).scalar_one_or_none()
     sales_svc.attach_shift(db, sale, shift.id if shift else None)
     db.commit()
@@ -118,9 +122,10 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     orig_sale = db.get(Sale, sale.ref_sale_id) if sale.ref_sale_id else None
     from ..services.india import words_inr as number_to_words
+    pname_map = {p.id: p.name for p in db.execute(select(Product)).scalars()}
     return render(request, "receipt.html", {
         "user": user, "sale": sale, "lines": lines, "payments": pays,
-        "customer": customer, "orig_sale": orig_sale,
+        "customer": customer, "orig_sale": orig_sale, "pname_map": pname_map,
         "total_words": "Rupees " + number_to_words(sale.total) + " Only",
         "page_title": f"Receipt {sale.number}",
     })
@@ -148,7 +153,7 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
     return render(request, "sale_invoice_print.html", {
         "user": user, "sale": sale, "rows": rows, "payments": pays,
         "customer": customer,
-        "paid_amount": round(sum(p.amount for p in pays), 2),
+        "paid_amount": round(sum(p.amount for p in pays if p.method != "credit"), 2),
         "total_words": "Rupees " + number_to_words(sale.total) + " Only",
         "page_title": f"Tax Invoice {sale.number}",
     })
@@ -166,6 +171,8 @@ def refund(sale_id: int, user=Depends(auth.require_user), db: Session = Depends(
 # ---------------------------------------------------------------- shifts
 @router.post("/pos/shift/open")
 async def shift_open(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    if not auth.has_perm(user, "pos"):
+        raise HTTPException(403)
     form = await request.form()
     sh = sales_svc.open_shift(db, shop_id=1, cashier_id=user.id, opening_float=float(form.get("float", 0) or 0))
     db.commit()
@@ -174,6 +181,8 @@ async def shift_open(request: Request, user=Depends(auth.require_user), db: Sess
 
 @router.post("/pos/shift/close")
 async def shift_close(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    if not auth.has_perm(user, "pos"):
+        raise HTTPException(403)
     form = await request.form()
     sh = db.execute(select(Shift).where(Shift.status == "open").order_by(Shift.id.desc()).limit(1)).scalar_one_or_none()
     if sh:
@@ -184,7 +193,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
 
 # ---------------------------------------------------------------- search api
 @router.get("/api/products/search")
-def product_search(q: str = "", db: Session = Depends(get_main_session)):
+def product_search(q: str = "", user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     stmt = select(Product).where(Product.active == True)  # noqa: E712
     if q:
         like = f"%{q}%"
@@ -200,7 +209,7 @@ def product_search(q: str = "", db: Session = Depends(get_main_session)):
         stock = round(qty.get(p.id, 0.0), 2)
         promo = best_promotion_for(db, p, 1)
         out.append({"id": p.id, "sku": p.sku, "name": p.name, "price": p.price,
-                    "kind": p.kind, "barcode": p.barcode,
+                    "tax_rate": p.tax_rate, "kind": p.kind, "barcode": p.barcode,
                     "stock": stock, "unit": p.unit,
                     "track_serial": bool(p.track_serial),
                     "promo_off": promo["off"] if promo else 0.0,

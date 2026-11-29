@@ -40,7 +40,9 @@ def post(
     cost_center_id: int | None = None,
     cost_element_id: int | None = None,
 ) -> JournalEntry:
-    if abs(sum(l[1] for l in lines) - sum(l[2] for l in lines)) > 1e-6:
+    r_dr = round(sum(round(float(l[1]), 2) for l in lines), 2)
+    r_cr = round(sum(round(float(l[2]), 2) for l in lines), 2)
+    if abs(r_dr - r_cr) > 1e-6:
         raise ValueError("journal entry not balanced")
     from .fiscal import ensure_open
     ensure_open(session, date or datetime.utcnow())
@@ -106,6 +108,38 @@ def trial_balance(session: Session, shop_id: int | None = None,
                                   "debit": 0.0, "credit": 0.0})
         r["debit"] += debit or 0.0
         r["credit"] += credit or 0.0
+    # Fold in OpeningBalance rows for the active/matching financial year (company-wide)
+    if shop_id is None:
+        from ..models import FinancialYear, OpeningBalance
+        fy_q = select(FinancialYear)
+        if since is not None:
+            fy_q = fy_q.where(FinancialYear.start <= since, FinancialYear.end >= since)
+        else:
+            fy_q = fy_q.order_by(FinancialYear.start.asc())
+        fy = session.execute(fy_q.limit(1)).scalar_one_or_none()
+    else:
+        fy = None
+    if fy:
+        ob_q = (
+            session.query(Account.code, Account.name, Account.type, OpeningBalance.amount)
+            .join(OpeningBalance, OpeningBalance.account_id == Account.id)
+            .filter(OpeningBalance.fy_id == fy.id)
+        )
+        for code, name, type_, amt in ob_q.all():
+            if not amt:
+                continue
+            r = agg.setdefault(code, {"code": code, "name": name, "type": type_,
+                                      "debit": 0.0, "credit": 0.0})
+            if amt > 0:
+                if type_ in ("asset", "expense"):
+                    r["debit"] += amt
+                else:
+                    r["credit"] += amt
+            else:
+                if type_ in ("asset", "expense"):
+                    r["credit"] += -amt
+                else:
+                    r["debit"] += -amt
     out = []
     for r in agg.values():
         bal = r["debit"] - r["credit"]
@@ -119,16 +153,16 @@ def trial_balance(session: Session, shop_id: int | None = None,
 def pnl(session: Session, shop_id: int | None = None,
         since: datetime | None = None, until: datetime | None = None) -> dict:
     tb = trial_balance(session, shop_id, since=since, until=until)
-    goods = next((r["balance"] for r in tb if r["code"] == "4000"), 0.0)
-    services = next((r["balance"] for r in tb if r["code"] == "4100"), 0.0)
+    goods = sum(r["balance"] for r in tb if r["type"] == "income" and r["code"].startswith("40"))
+    services = sum(r["balance"] for r in tb if r["type"] == "income" and r["code"].startswith("41"))
     other = sum(r["balance"] for r in tb if r["type"] == "income"
-                and r["code"] not in ("4000", "4100"))
+                and not (r["code"].startswith("40") or r["code"].startswith("41")))
     income = sum(r["balance"] for r in tb if r["type"] == "income")
-    cogs = next((r["balance"] for r in tb if r["code"] == "5000"), 0.0)
-    lab_fees = next((r["balance"] for r in tb if r["code"] == "5100"), 0.0)
+    cogs = sum(r["balance"] for r in tb if r["type"] == "expense" and r["code"].startswith("50"))
+    lab_fees = sum(r["balance"] for r in tb if r["type"] == "expense" and r["code"].startswith("51"))
     direct_cost = cogs + lab_fees
     opex_rows = [r for r in tb if r["type"] == "expense"
-                 and r["code"] not in ("5000", "5100")]
+                 and not (r["code"].startswith("50") or r["code"].startswith("51"))]
     expense = sum(r["balance"] for r in tb if r["type"] == "expense")
     payroll_total = sum(r["balance"] for r in tb
                         if r["code"] in ("6000", "6050", "6400"))
@@ -173,9 +207,9 @@ def balance_sheet(session: Session, shop_id: int | None = None,
         return [r for r in tb if r["code"].startswith(tuple(prefixes))]
 
     current_assets = [r for r in tb if r["type"] == "asset"
-                      and r["code"] not in ("1500", "1550")]
+                      and not r["code"].startswith("15")]
     fixed_assets = [r for r in tb if r["type"] == "asset"
-                    and r["code"] in ("1500", "1550")]
+                    and r["code"].startswith("15")]
     assets = sum(r["balance"] for r in tb if r["type"] == "asset")
     liabilities_rows = [r for r in tb if r["type"] == "liability"]
     equity_rows = [r for r in tb if r["type"] == "equity"]

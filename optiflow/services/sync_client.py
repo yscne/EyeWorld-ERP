@@ -22,30 +22,38 @@ def push_to_hq() -> dict:
     token = cfg.get("token", "")
     if not url or not token:
         return {"ok": False, "detail": "sync not configured"}
-    with session_scope() as db:
-        last = get_cursor(db, "pushed_seq")
-        rows = db.execute(
-            select(ChangeLog).where(ChangeLog.seq > last).order_by(ChangeLog.seq).limit(500)
-        ).scalars().all()
-        if not rows:
-            return {"ok": True, "pushed": 0}
-        changes = [
-            {"seq": r.seq, "txn": r.txn, "entity": r.entity, "op": r.op,
-             "row_uuid": r.row_uuid, "payload": r.payload}
-            for r in rows
-        ]
-    try:
-        resp = httpx.post(
-            f"{url}/sync/push", json={"changes": changes},
-            headers={"X-Shop-Token": token}, timeout=15,
-        )
-        resp.raise_for_status()
-        stats = resp.json()
-    except Exception as exc:  # network down -> retry next tick
-        return {"ok": False, "detail": str(exc)}
-    with session_scope() as db:
-        mark_pushed(db, "pushed_seq", str(rows[-1].seq))
-    return {"ok": True, **stats}
+    total_pushed = 0
+    last_stats: dict = {}
+    while True:
+        with session_scope() as db:
+            last = get_cursor(db, "pushed_seq")
+            pulled_seq = get_cursor(db, "hqlast_seq")
+            rows = db.execute(
+                select(ChangeLog).where(ChangeLog.seq > last).order_by(ChangeLog.seq).limit(500)
+            ).scalars().all()
+            if not rows:
+                break
+            changes = [
+                {"seq": r.seq, "txn": r.txn, "entity": r.entity, "op": r.op,
+                 "row_uuid": r.row_uuid, "payload": r.payload}
+                for r in rows
+            ]
+        try:
+            resp = httpx.post(
+                f"{url}/sync/push",
+                json={"changes": changes, "last_pulled_seq": pulled_seq},
+                headers={"X-Shop-Token": token}, timeout=15,
+            )
+            resp.raise_for_status()
+            last_stats = resp.json()
+        except Exception as exc:  # network down -> retry next tick
+            return {"ok": False, "pushed": total_pushed, "detail": str(exc)}
+        with session_scope() as db:
+            mark_pushed(db, "pushed_seq", str(rows[-1].seq))
+        total_pushed += len(rows)
+        if len(rows) < 500:
+            break
+    return {"ok": True, "pushed": total_pushed, **last_stats}
 
 
 def pull_from_hq() -> dict:
@@ -56,24 +64,32 @@ def pull_from_hq() -> dict:
     token = cfg.get("token", "")
     if not url or not token:
         return {"ok": False, "detail": "sync not configured"}
-    with session_scope() as db:
-        last = get_cursor(db, "hqlast_seq")
-    try:
-        resp = httpx.post(
-            f"{url}/sync/pull", json={"since": last},
-            headers={"X-Shop-Token": token}, timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as exc:
-        return {"ok": False, "detail": str(exc)}
-    changes = data.get("changes", [])
-    if changes:
-        from ..services import merge
+    total_pulled = 0
+    last_stats: dict = {}
+    while True:
         with session_scope() as db:
-            stats = merge.apply_changeset(db, "hq", changes, direction="down")
-            mark_pushed(db, "hqlast_seq", str(data.get("latest", last)))
-        return {"ok": True, "pulled": len(changes), **stats}
-    with session_scope() as db:
-        mark_pushed(db, "hqlast_seq", str(data.get("latest", last)))
-    return {"ok": True, "pulled": 0}
+            last = get_cursor(db, "hqlast_seq")
+        try:
+            resp = httpx.post(
+                f"{url}/sync/pull", json={"since": last},
+                headers={"X-Shop-Token": token}, timeout=15,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:
+            return {"ok": False, "pulled": total_pulled, "detail": str(exc)}
+        changes = data.get("changes", [])
+        latest = data.get("latest", last)
+        if changes:
+            from ..services import merge
+            with session_scope() as db:
+                last_stats = merge.apply_changeset(db, "hq", changes, direction="down")
+                mark_pushed(db, "hqlast_seq", str(latest))
+            total_pulled += len(changes)
+        else:
+            with session_scope() as db:
+                mark_pushed(db, "hqlast_seq", str(latest))
+            break
+        if len(changes) < 1000:
+            break
+    return {"ok": True, "pulled": total_pulled, **last_stats}

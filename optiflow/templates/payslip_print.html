@@ -41,8 +41,8 @@
   <h2>Deductions</h2>
   <table>
     <tr><th>EPF (employee share)</th><td class="num">{{ slip.gosi|money }}</td></tr>
-    <tr><th>Loan / advance installment</th><td class="num">{{ [slip.deductions - slip.gosi, 0]|max|money }}</td></tr>
-    <tr class="total"><th>Total deductions</th><td class="num">{{ slip.deductions|money }}</td></tr>
+    <tr><th>Loan / advance installment</th><td class="num">{{ ((slip.deductions or 0) - (slip.gosi or 0))|money }}</td></tr>
+    <tr class="total"><th>Total deductions</th><td class="num">{{ (slip.deductions or 0)|money }}</td></tr>
   </table>
   <table style="margin-top:10px">
     <tr class="net"><th>NET PAY</th><td class="num">{{ slip.net|money }}</td></tr>

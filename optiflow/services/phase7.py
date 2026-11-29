@@ -51,7 +51,7 @@ def post_eosb_accrual(session: Session, user_id: int = 0,
     rows = session.execute(select(Staff).where(Staff.active == True)).scalars().all()  # noqa: E712
     accrued = round(sum(eosb_for_staff(session, s) for s in rows), 2)
     posted = session.execute(
-        select(func.coalesce(func.sum(JournalLine.debit), 0.0))
+        select(func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), 0.0))
         .select_from(JournalLine)
         .join(JournalEntry, JournalLine.entry_id == JournalEntry.id)
         .join(accounting.Account, JournalLine.account_id == accounting.Account.id)
@@ -68,7 +68,6 @@ def post_eosb_accrual(session: Session, user_id: int = 0,
                          lines, source="eosb", date=when or datetime.utcnow(),
                          user_id=user_id)
     session.flush()
-    capture(session, je, "insert")
     return {"posted": True, "accrued": accrued, "delta": delta, "je_id": je.id}
 
 
@@ -89,6 +88,7 @@ def leave_taken_days(session: Session, staff_id: int, year: int) -> float:
     from ..models import LeaveRequest
     rows = session.execute(select(LeaveRequest).where(
         LeaveRequest.staff_id == staff_id,
+        LeaveRequest.kind == "annual",
         LeaveRequest.status == "approved",  # noqa: E712
         LeaveRequest.start_date >= datetime(year, 1, 1),
         LeaveRequest.start_date < datetime(year + 1, 1, 1))).scalars().all()
@@ -250,7 +250,7 @@ def best_promotion_for(session: Session, product, shop_id: int | None) -> dict |
         if p.brand_id is not None and product.brand_id != p.brand_id:
             continue
         if p.kind == "percent":
-            off = round(product.price * p.value / 100, 2)
+            off = round(product.price * (p.value / 100.0), 2)
         else:
             off = p.value
         off = min(off, product.price)

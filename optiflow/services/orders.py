@@ -302,8 +302,9 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
                 continue
             if q > round(ln.qty - ln.delivered_qty, 2) + 1e-6:
                 raise ValueError(f"cannot deliver more than ordered on line {ln.id}")
+            pro_disc = round((ln.discount or 0.0) * (q / ln.qty), 2) if ln.qty else 0.0
             items.append({"product_id": ln.product_id, "qty": q,
-                          "unit_price": ln.unit_price, "discount": ln.discount,
+                          "unit_price": ln.unit_price, "discount": pro_disc,
                           "tax_rate": ln.tax_rate,
                           "rx": {"eye": ln.rx_eye, "sph": ln.rx_sph,
                                  "cyl": ln.rx_cyl, "axis": ln.rx_axis,

@@ -10,11 +10,18 @@ runtime/include/
 
 # Local databases & runtime state
 data/*.db
+data/*.db-*
 data/*.db-wal
 data/*.db-shm
 data/*.sqlite*
 data/runtime-env.json
 data/config.yaml
+
+# Build & release artifacts
+dist/
+build/
+release_bundle/
+*.zip
 
 # Generated launchers
 start-optiflow.sh

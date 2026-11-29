@@ -31,7 +31,7 @@ ACCOUNT_HINTS = {
     "repairs": "6650", "bank": "6670", "misc": "6700", "insurance": "6800",
     "professional": "6600", "lab": "5100", "commissions": "6400",
 }
-PAY_ACCOUNTS = {"cash": "1100", "card": "1110", "bank": "1110", "petty": "1150"}
+PAY_ACCOUNTS = {"cash": "1100", "card": "1110", "upi": "1110", "bank": "1120", "petty": "1150"}
 CREDIT_ACCOUNT = "2110"   # accrued expenses when paid on credit
 
 
@@ -52,7 +52,7 @@ def create_expense(
         raise ValueError("amount must be positive")
     exp_acc = accounting.account_by_code(
         session, ACCOUNT_HINTS.get(category, "6700"))
-    vat = round(amount * vat_rate, 2) if vat_rate and vat_rate > 0 else 0.0
+    vat = round(amount * vat_rate / (1.0 + vat_rate), 2) if vat_rate and vat_rate > 0 else 0.0
     net = round(amount - vat, 2)
     voucher = Expense(
         number=next_number(session, Expense, "EXP"),
@@ -171,6 +171,11 @@ def run_payroll(
     simple: advance recovery reduces net and debits 2300 less — handled by
     including advance_balance in deductions and crediting 1250.
     """
+    existing_run = session.execute(select(PayrollRun).where(
+        PayrollRun.month == month, PayrollRun.shop_id == (shop_id or 0)
+    )).scalars().first()
+    if existing_run:
+        raise ValueError(f"payroll already run for {month} ({existing_run.number})")
     q = session.execute(select(Staff).where(Staff.active == True)).scalars().all()  # noqa: E712
     staff_rows = [s for s in q if shop_id is None or s.shop_id == shop_id]
     if not staff_rows:
@@ -210,7 +215,7 @@ def run_payroll(
         net_total += net
 
     run.gross_total = round(gross_total, 2)
-    run.deduction_total = round(gosi_employee_total + gosi_employer_total + advance_total, 2)
+    run.deduction_total = round(gosi_employee_total + advance_total, 2)
     run.net_total = round(net_total, 2)
 
     if post:

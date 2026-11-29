@@ -4,7 +4,9 @@
 #   Shop: http://localhost:8002
 services:
   hq:
-    build: .
+    build:
+      context: ..
+      dockerfile: docker/Containerfile
     container_name: optiflow-hq
     ports: ["8001:8001"]
     volumes:
@@ -14,7 +16,9 @@ services:
     restart: unless-stopped
 
   shop-a:
-    build: .
+    build:
+      context: ..
+      dockerfile: docker/Containerfile
     container_name: optiflow-shop-a
     ports: ["8002:8001"]
     volumes:

@@ -197,7 +197,7 @@ def datewise_stock(db: Session, shop_id: int | None, since, until,
         if m.reason in PUR_IN:
             r["purchase"] += m.qty
         elif m.reason == "sale":
-            r["sales"] += m.qty
+            r["sales"] += abs(m.qty)
         elif m.reason == "refund":
             r["sales_return"] += m.qty
         else:  # adjust | transfer_out | transfer_in | damage_reversal | dispose

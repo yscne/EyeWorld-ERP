@@ -6,7 +6,7 @@
   <form method="post" action="/camps" class="grid2">
     <label>Camp name <input name="name" required></label>
     <label>Type <select name="kind"><option>community</option><option>school</option><option>corporate</option></select></label>
-    <label>Host branch <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+    <label>Host branch <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></label>
     <label>Corporate (if any) <select name="corporate_id"><option value="0">—</option>{% for ca in corps %}<option value="{{ ca.id }}">{{ ca.name }}</option>{% endfor %}</select></label>
     <label>Start <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="start_date" required></label>
     <label>End <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="end_date"></label>
@@ -33,7 +33,7 @@
 <script src="/static/vendor/ag-grid-community.min.js"></script>
 <link rel="stylesheet" href="/static/vendor/ag-grid.css"><link rel="stylesheet" href="/static/vendor/ag-theme-quartz.min.css">
 <script>
-const leads = [{% for l in leads %}{ id: {{ l.id }}, camp: {{ l.camp_id }}, name: "{{ l.name }}", phone: "{{ l.phone }}", age: {{ l.age or 0 }}, note: "{{ l.vision_note }}", converted: {{ 'true' if l.converted else 'false' }} },{% endfor %}];
+const leads = [{% for l in leads %}{ id: {{ l.id }}, camp: {{ l.camp_id }}, name: {{ (l.name or '')|tojson }}, phone: {{ (l.phone or '')|tojson }}, age: {{ l.age or 0 }}, note: {{ (l.vision_note or '')|tojson }}, converted: {{ 'true' if l.converted else 'false' }} },{% endfor %}];
 agGrid.createGrid(document.querySelector('#leadgrid'), {
   rowData: leads,
   columnDefs: [

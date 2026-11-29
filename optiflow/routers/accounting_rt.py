@@ -563,8 +563,10 @@ def export_pnl(fmt: str, request: Request, shop: int = 0,
     if d["other_income"]:
         main.append(["Other income", round(d["other_income"], 2)])
     main += [["Total revenue", round(d["income"], 2)],
-             ["Cost of Goods Sold", round(-d["cogs"], 2)],
-             ["Gross Profit", round(d["gross_profit"], 2)]]
+             ["Cost of Goods Sold", round(-d["cogs"], 2)]]
+    if d.get("lab_fees"):
+        main.append(["Lab & Surfacing Fees", round(-d["lab_fees"], 2)])
+    main.append(["Gross Profit", round(d["gross_profit"], 2)])
     for r in d["opex_rows"]:
         main.append([f"{r['code']} {r['name']}", round(-r["balance"], 2)])
     main += [["Total operating expenses", round(-d["expense"], 2)],
@@ -575,7 +577,8 @@ def export_pnl(fmt: str, request: Request, shop: int = 0,
     if branches:
         sheets["Branch P&L"] = (
             ["Shop", "Revenue", "COGS", "Gross profit", "Expenses", "Net profit"],
-            [[b.get("shop"), round(b.get("revenue", 0), 2), round(b.get("cogs", 0), 2),
+            [[(f"{b['shop'].code} — {b['shop'].name}" if hasattr(b.get("shop"), "code") else str(b.get("shop") or "")),
+              round(b.get("income", 0), 2), round(b.get("cogs", 0), 2),
               round(b.get("gross_profit", 0), 2), round(b.get("expense", 0), 2),
               round(b.get("net_profit", 0), 2)] for b in branches])
     return _file_response(fmt, "Profit & Loss", period, user, sheets, "pnl")

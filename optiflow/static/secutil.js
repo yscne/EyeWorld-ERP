@@ -42,20 +42,35 @@
   function wireForms() {
     document.querySelectorAll("form[data-prehash]").forEach(function (form) {
       form.addEventListener("submit", function (ev) {
-        var pw = form.querySelector("input[type=password]");
-        var err = validate(pw.value);
-        if (err && form.dataset.policy === "enforce") {
-          ev.preventDefault();
-          var box = form.querySelector(".policy-error");
-          if (box) box.textContent = "Password needs: " + err;
-          return;
+        var inputs = Array.prototype.slice.call(form.querySelectorAll("input[type=password]"));
+        if (!inputs.length) return;
+        var target = form.querySelector("input[type=password][name=password]") || inputs[0];
+        var box = form.querySelector(".policy-error");
+        if (box) box.textContent = "";
+        if (form.dataset.policy === "enforce" && target.value.indexOf("sha256:") !== 0) {
+          var err = validate(target.value);
+          if (err) {
+            ev.preventDefault();
+            if (box) box.textContent = "Password needs: " + err;
+            return;
+          }
+          var confirmEl = form.querySelector("input[type=password][name=confirm]");
+          if (confirmEl && confirmEl.value !== target.value) {
+            ev.preventDefault();
+            if (box) box.textContent = "Passwords do not match";
+            return;
+          }
         }
-        if (pw.value.indexOf("sha256:") !== 0) {
+        var toHash = inputs.filter(function (el) {
+          return el.value && el.value.indexOf("sha256:") !== 0;
+        });
+        if (toHash.length) {
           ev.preventDefault();
-          prehash(pw.value).then(function (hashed) {
-            pw.value = hashed;
-            form.submit();
-          });
+          Promise.all(toHash.map(function (el) { return prehash(el.value); }))
+            .then(function (hashes) {
+              toHash.forEach(function (el, i) { el.value = hashes[i]; });
+              form.submit();
+            });
         }
       });
     });

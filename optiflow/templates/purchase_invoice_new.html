@@ -35,7 +35,6 @@
       <div class="field"><label>Freight / Charges</label><input name="charges" type="number" step="0.01" value="0"></div>
       <div class="field grow"><label>Note</label><input name="note"></div>
       <input type="hidden" name="grn_id" value="{{ grn.id if grn else 0 }}">
-      {% if po or grn %}{% else %}<input type="hidden" name="po_id" id="poHidden" value="0">{% endif %}
     </div>
     <h3>Lines</h3>
     <div id="lines"></div>

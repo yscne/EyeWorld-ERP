@@ -1,0 +1,56 @@
+name: CI — Syntax, Templates & Self-Test
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile all Python files
+        run: python -m compileall -q optiflow run_optiflow.py install.py scripts
+
+      - name: Verify Jinja2 templates & 15-step self-test
+        run: |
+          python - << 'EOF'
+          import glob, os, tempfile
+          from jinja2 import Environment, FileSystemLoader
+          env = Environment(loader=FileSystemLoader("optiflow/templates"))
+          for f in sorted(glob.glob("optiflow/templates/*.html")):
+              txt = open(f, encoding="utf-8").read()
+              env.parse(txt)
+              assert r'pattern="\\d{2}/\\d{2}/\\d{4}"' not in txt, f"Bad date pattern in {f}"
+          print(f"[OK] Parsed {len(glob.glob('optiflow/templates/*.html'))} Jinja2 templates")
+
+          with tempfile.TemporaryDirectory() as td:
+              os.environ["OPTIFLOW_DATA_DIR"] = td
+              os.environ["OPTIFLOW_DB"] = os.path.join(td, "ci_test.db")
+              import optiflow.main  # noqa: F401
+              from optiflow.db import session_scope
+              from optiflow.services import accounting, selftest
+              with session_scope() as db:
+                  rep = selftest.run_all(db, user_id=1)
+                  failed = [r for r in rep.results if not r.ok]
+                  assert not failed, f"Selftest failures: {failed}"
+                  tb = accounting.trial_balance(db)
+                  dr = round(sum(r["debit"] for r in tb), 2)
+                  cr = round(sum(r["credit"] for r in tb), 2)
+                  assert abs(dr - cr) < 0.01, f"GL unbalanced: Dr={dr} Cr={cr}"
+                  print(f"[OK] Selftest {len(rep.results)}/{len(rep.results)} passed | GL balanced Dr={dr} == Cr={cr}")
+          EOF

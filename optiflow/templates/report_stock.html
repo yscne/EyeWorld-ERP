@@ -82,7 +82,7 @@
     <tr>
       <td>{{ r.category }}</td><td>{{ r.sub_category }}</td>
       <td class="mono small">{{ r.barcode }}</td>
-      <td><a href="/inventory/{{ r.product.id }}">{{ r.product.sku }} — {{ r.product.name }}</a></td>
+      <td><a href="/products/{{ r.product.id }}/edit">{{ r.product.sku }} — {{ r.product.name }}</a></td>
       <td>{{ r.brand }}</td>
       <td class="num">{{ r.opening|money }}</td>
       <td class="num">{{ r.purchase_rtn|money }}</td>

@@ -39,8 +39,10 @@ def _doc_workbook(title: str, doc, lines, cust) -> "object":
     for c in ws[ws.max_row]:
         c.fill, c.font = head_fill, head_font
     for i, l in enumerate(lines, 1):
-        ws.append([i, l.description, l.qty, l.unit_price, l.tax_rate,
-                   round(l.qty * l.unit_price - getattr(l, "discount", 0) or 0, 2)])
+        unit_p = getattr(l, "unit_price", getattr(l, "price", 0.0)) or 0.0
+        tax_pct = round(l.tax_rate * 100, 2) if (l.tax_rate and l.tax_rate <= 1.0) else (l.tax_rate or 0)
+        ws.append([i, l.description, l.qty, unit_p, tax_pct,
+                   round(l.qty * unit_p - (getattr(l, "discount", 0) or 0), 2)])
     ws.append([])
     ws.append(["", "", "", "", "Subtotal", round(doc.subtotal or 0, 2)])
     ws.append(["", "", "", "", "Tax", round(doc.tax or 0, 2)])
@@ -176,11 +178,14 @@ async def order_create(request: Request, user=Depends(auth.require_user),
     from ..models import Quotation
     if qid and not db.get(Quotation, qid):
         qid = None
+    from ..web import parse_date
+    exp_raw = str(form.get("expected_date") or "").strip()
+    exp_dt = parse_date(exp_raw) if exp_raw else None
     try:
         order = order_svc.create_sales_order(
             db, shop_id=1, customer_id=int(form.get("customer_id", 0) or 0) or None,
             lines=lines, user_id=user.id, quotation_id=qid,
-            expected_date=form.get("expected_date") or None,
+            expected_date=exp_dt,
             discount=float(form.get("discount", 0) or 0),
             note=form.get("note", ""),
         )
@@ -314,9 +319,8 @@ def order_convert(qid: int, user=Depends(auth.require_user),
     lines = [{"product_id": ql.product_id, "description": ql.description,
               "qty": ql.qty, "unit_price": ql.price, "discount": ql.discount,
               "tax_rate": ql.tax_rate,
-              "rx": {"eye": ql.rx_eye, "sph": ql.rx_sph, "cyl": ql.rx_cyl,
-                     "axis": ql.rx_axis, "add": ql.rx_add, "dia": ql.rx_dia,
-                     "bc": ql.rx_bc} if ql.rx_eye else None}
+              "rx_eye": ql.rx_eye, "rx_sph": ql.rx_sph, "rx_cyl": ql.rx_cyl,
+              "rx_axis": ql.rx_axis, "rx_add": ql.rx_add}
              for ql in qlines if ql.qty > 0]
     try:
         order = order_svc.create_sales_order(

@@ -106,13 +106,14 @@ def parse_table(text: str) -> tuple[list[str], list[dict]]:
     text = text.lstrip("\ufeff").strip()
     if not text:
         return [], []
-    best: tuple[int, str, list] | None = None
+    best: tuple[tuple[int, int, int], str, list] | None = None
     for d in _DELIMS:
         parsed = list(csv.reader(io.StringIO(text), delimiter=d))
         widths = {len(r) for r in parsed if r}
-        score = len(widths)
-        if best is None or score < best[0]:
-            best = (score, d, parsed)
+        max_w = max(widths) if widths else 0
+        rank = (0 if max_w > 1 else 1, len(widths), -max_w)
+        if best is None or rank < best[0]:
+            best = (rank, d, parsed)
     _, _, parsed = best
     parsed = [r for r in parsed if any(c.strip() for c in r)]
     if not parsed:

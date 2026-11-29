@@ -99,19 +99,21 @@ function stockPill(stock) {
   return `<span class="stock-pill stock-in">stock ${stock}</span>`;
 }
 
-function addProduct(id, name, price, promoOff, stock) {
+function addProduct(id, name, price, promoOff, stock, taxRate) {
   promoOff = promoOff || 0; stock = (stock === undefined || stock === null) ? null : stock;
+  taxRate = (taxRate === undefined || taxRate === null) ? TAX : parseFloat(taxRate);
   if (stock !== null && stock <= 0.009) {
     OF.confirm('"' + name + '" is out of stock. Add anyway (backorder)?', {title: 'No stock'})
-      .then(ok => { if (ok) { pushLine(id, name, price, promoOff); } });
+      .then(ok => { if (ok) { pushLine(id, name, price, promoOff, taxRate); } });
     return;
   }
-  pushLine(id, name, price, promoOff);
+  pushLine(id, name, price, promoOff, taxRate);
 }
-function pushLine(id, name, price, promoOff) {
+function pushLine(id, name, price, promoOff, taxRate) {
+  taxRate = (taxRate === undefined || taxRate === null) ? TAX : parseFloat(taxRate);
   const ex = cart.find(i => i.id === id);
-  if (ex) { ex.qty += 1; ex.disc = (ex.disc || 0) + promoOff; }
-  else { cart.push({id, name, price, qty: 1, disc: promoOff, promo: promoOff > 0}); }
+  if (ex) { ex.qty += 1; ex.disc = +((ex.unitPromo || 0) * ex.qty).toFixed(2); }
+  else { cart.push({id, name, price, qty: 1, unitPromo: promoOff, disc: promoOff, promo: promoOff > 0, taxRate}); }
   renderCart();
 }
 async function search() {
@@ -123,7 +125,7 @@ async function search() {
   if (!items.length) { box.innerHTML = '<div class="muted">No matches</div>'; return; }
   if (items.length === 1) {
     const p = items[0];
-    addProduct(p.id, p.name.replace(/</g, '&lt;'), p.price, p.promo_off, p.stock);
+    addProduct(p.id, p.name.replace(/</g, '&lt;'), p.price, p.promo_off, p.stock, p.tax_rate);
     document.getElementById('posq').value = '';
     box.innerHTML = '';
     return;
@@ -132,7 +134,7 @@ async function search() {
     const safe = p.name.replace(/</g, '&lt;').replace(/'/g, '');
     const img = p.img ? (window.OF_BASE || '') + p.img : '';
     const eff = p.promo_off > 0 ? (p.price - p.promo_off).toFixed(2) : null;
-    return `<button class="btn secondary search-result" onclick="addProduct(${p.id},'${safe}',${p.price},${p.promo_off || 0},${p.stock ?? 'null'})">` +
+    return `<button class="btn secondary search-result" onclick="addProduct(${p.id},'${safe}',${p.price},${p.promo_off || 0},${p.stock ?? 'null'},${p.tax_rate ?? TAX})">` +
       (img ? `<img src="${img}" alt="">` : '') +
       `<span>${safe}<br><small>${p.sku} · ${p.price.toFixed(2)}${eff ? ' <span class="stock-pill promo-badge">promo ' + eff + '</span>' : ''} · </small>` +
       stockPill(p.stock) + `</span></button>`;
@@ -171,13 +173,18 @@ function renderCart() {
   const disc = parseFloat(document.getElementById('tDisc').value || 0);
   const redeem = Math.min(parseInt(document.getElementById('redeemPts')?.value || 0) * 0.01,
                           parseInt(document.getElementById('ptsBal')?.textContent || 0) * 0.01);
-  const sub = cart.reduce((a, i) => a + i.price * i.qty - i.disc, 0) - disc - redeem;
-  const tax = sub * TAX;
-  document.getElementById('tSub').textContent = (sub + disc + redeem).toFixed(2);
+  const grossSub = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0), 0);
+  const sub = Math.max(grossSub - disc - redeem, 0);
+  const tax = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0) * (i.taxRate ?? TAX), 0);
+  document.getElementById('tSub').textContent = grossSub.toFixed(2);
   document.getElementById('tTax').textContent = tax.toFixed(2);
   document.getElementById('tTotal').textContent = (sub + tax).toFixed(2);
 }
-function setQty(ix, v){ cart[ix].qty = Math.max(1, parseInt(v)||1); renderCart(); }
+function setQty(ix, v){
+  cart[ix].qty = Math.max(1, parseInt(v)||1);
+  cart[ix].disc = +((cart[ix].unitPromo || 0) * cart[ix].qty).toFixed(2);
+  renderCart();
+}
 function delLine(ix){ cart.splice(ix,1); renderCart(); }
 function checkout() {
   if (!cart.length) { alert('Cart is empty'); return; }
@@ -185,8 +192,10 @@ function checkout() {
   const redeemPts = Math.min(parseInt(document.getElementById('redeemPts')?.value || 0),
                              parseInt(document.getElementById('ptsBal')?.textContent || 0));
   const redeem = redeemPts * 0.01;
-  const sub = cart.reduce((a,i)=>a+i.price*i.qty-i.disc,0) - disc - redeem;
-  const total = sub * (1 + TAX);
+  const grossSub = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0), 0);
+  const sub = Math.max(grossSub - disc - redeem, 0);
+  const tax = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0) * (i.taxRate ?? TAX), 0);
+  const total = sub + tax;
   const custSel = document.getElementById('custSel').value;
   document.getElementById('cartField').value = JSON.stringify({
     items: cart.map(i => ({product_id: i.id, qty: i.qty, unit_price: i.price,

@@ -141,16 +141,16 @@ async def transfer_create(request: Request, user=Depends(auth.require_user), db:
         db.add(tr)
         db.flush()
         total = 0.0
-        qty_map = stock_map(db)
+        qty_map = stock_map(db, shop_id=src)
         for ln in lines:
             pid = int(ln["product_id"])
             q = float(ln["qty"])
             have = qty_map.get(pid, 0.0)
             if q <= 0 or q > have:
-                raise HTTPException(400, f"insufficient stock for product {pid}")
+                raise HTTPException(400, f"insufficient stock at source shop for product {pid}")
+            qty_map[pid] = have - q
             p = db.get(Product, pid)
             db.add(TransferLine(transfer_id=tr.id, product_id=pid, qty=q, unit_cost=p.cost))
-            # reservation is implicit: availability checked at receive time too
             total += q * p.cost
         capture(db, tr, "insert", t)
     db.commit()
@@ -163,6 +163,12 @@ def transfer_receive(tid: int, user=Depends(auth.require_user), db: Session = De
     if not tr or tr.status != "in_transit":
         raise HTTPException(400, "not in transit")
     lines = db.execute(select(TransferLine).where(TransferLine.transfer_id == tid)).scalars().all()
+    src_qty = stock_map(db, shop_id=tr.from_shop)
+    for ln in lines:
+        have = src_qty.get(ln.product_id, 0.0)
+        if ln.qty > have + 1e-6:
+            raise HTTPException(409, f"insufficient stock at source shop for product {ln.product_id}")
+        src_qty[ln.product_id] = have - ln.qty
     with txn() as t:
         for ln in lines:
             db.add(StockMove(product_id=ln.product_id, shop_id=tr.from_shop, qty=-ln.qty,
