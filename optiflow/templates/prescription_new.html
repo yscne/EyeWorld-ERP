@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<form method="post" action="/prescriptions/new" id="rx-form">
+<div class="card">
+  <h3>Patient &amp; doctor</h3>
+  <div class="form-row">
+    <div class="field grow"><label>Customer *</label>
+      <select name="customer_id" required>
+        <option value="">— select —</option>
+        {% for c in custs %}<option value="{{ c.id }}" {{ 'selected' if pre_customer == c.id }}>{{ c.name }}{% if c.birth_date %} · {{ c.birth_date|age }}{% endif %}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}
+      </select></div>
+    <div class="field grow"><label>Doctor</label>
+      <select name="doctor_id">
+        <option value="">—</option>
+        {% for d in doctors %}<option value="{{ d.id }}">{{ d.name }} ({{ d.speciality }})</option>{% endfor %}
+      </select></div>
+    {% if pre_exam %}<input type="hidden" name="exam_id" value="{{ pre_exam }}">{% endif %}
+  </div>
+  <div class="form-row">
+    <div class="field grow"><label>Clinical diagnosis</label>
+      <input name="diagnosis" placeholder="e.g. Allergic conjunctivitis"></div>
+  </div>
+</div>
+<div class="card">
+  <h3>Medicines &amp; tests <span class="muted small">— type a new name to add it to the master list automatically</span></h3>
+  <table class="tbl" id="rx-lines">
+    <thead><tr><th style="width:26%">Item</th><th style="width:10%">Type</th><th style="width:14%">Dosage</th>
+      <th style="width:16%">Frequency</th><th style="width:12%">Days</th><th>Instructions</th><th></th></tr></thead>
+    <tbody id="line-rows"></tbody>
+  </table>
+  <datalist id="med-names">
+    {% for m in meds %}<option value="{{ m.name }}">{{ m.kind }}{% if m.strength %} · {{ m.strength }}{% endif %}</option>{% endfor %}
+  </datalist>
+  <div class="actions mt">
+    <button class="btn sm secondary" type="button" id="add-med">+ Medicine</button>
+    <button class="btn sm secondary" type="button" id="add-test">+ Lab / diagnostic test</button>
+  </div>
+</div>
+<div class="card">
+  <div class="form-row">
+    <div class="field grow"><label>Advice / notes</label><input name="notes" placeholder="e.g. Review after 1 week"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Issue prescription</button></div>
+  </div>
+</div>
+</form>
+<script>
+(function () {
+  var rows = document.getElementById("line-rows");
+  var seq = 0;
+  function addRow(kind) {
+    var tr = document.createElement("tr");
+    tr.innerHTML =
+      '<td><input name="item_name" list="med-names" required placeholder="' +
+        (kind === "test" ? "e.g. OCT macula" : "e.g. Timolol 0.5%") + '"></td>' +
+      '<td><select name="item_kind"><option value="medicine"' + (kind === "medicine" ? " selected" : "") + '>medicine</option>' +
+        '<option value="test"' + (kind === "test" ? " selected" : "") + '>test</option></select></td>' +
+      '<td><input name="dosage" placeholder="1 drop"></td>' +
+      '<td><input name="frequency" placeholder="2x daily"></td>' +
+      '<td><input name="duration_days" inputmode="numeric" placeholder="7"></td>' +
+      '<td><input name="instructions" placeholder="after food"></td>' +
+      '<td><button class="btn sm danger" type="button">✕</button></td>';
+    tr.querySelector("button").addEventListener("click", function () { tr.remove(); });
+    rows.appendChild(tr);
+    tr.querySelector("input").focus();
+    seq++;
+  }
+  document.getElementById("add-med").addEventListener("click", function () { addRow("medicine"); });
+  document.getElementById("add-test").addEventListener("click", function () { addRow("test"); });
+  addRow("medicine");
+})();
+</script>
+{% endblock %}

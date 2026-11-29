@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Tasks & Follow-ups</h1>
+<div class="card">
+  <div class="actions" style="margin-bottom:.6rem">
+    {% for st in ['open','done','cancelled'] %}
+    <a class="btn {{ 'primary' if st == status else 'ghost' }}" href="/tasks?status={{ st }}">{{ st|capitalize }}</a>
+    {% endfor %}
+  </div>
+  <table class="tbl"><thead><tr><th>Due</th><th>Title</th><th>Kind</th><th>Priority</th><th>Customer</th><th>Assigned</th>{% if status == 'open' %}<th></th>{% endif %}</tr></thead><tbody>
+  {% for t in rows %}
+  <tr class="{{ 'danger' if t.due_date and t.due_date < now and status == 'open' }}">
+    <td>{{ t.due_date.strftime('%d/%m/%Y') if t.due_date else '—' }}</td>
+    <td>{{ t.title }}{% if t.note %} <span class="muted small">{{ t.note }}</span>{% endif %}</td>
+    <td><span class="badge info">{{ t.kind }}</span></td>
+    <td><span class="badge {{ 'danger' if t.priority=='high' else 'warn' if t.priority=='normal' else '' }}">{{ t.priority }}</span></td>
+    <td>{{ customers[t.customer_id].name if t.customer_id in customers else '—' }}</td>
+    <td>{{ t.assigned_to or '—' }}</td>
+    {% if status == 'open' %}<td><form method="post" action="/tasks/{{ t.id }}/close"><button class="btn sm success">Done</button></form></td>{% endif %}
+  </tr>
+  {% else %}<tr><td colspan="7" class="empty">No {{ status }} tasks.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card form">
+  <h3>New task</h3>
+  <form method="post" action="/tasks" class="grid2">
+    <label>Title <input name="title" required></label>
+    <label>Kind <select name="kind"><option value="call">Call customer</option><option value="dues">Collect dues</option><option value="order_delay">Order delay</option><option value="warranty">Warranty follow-up</option><option value="appointment">Appointment</option><option value="other">Other</option></select></label>
+    <label>Customer <select name="customer_id"><option value="0">—</option>{% for cid, c in customers.items() %}<option value="{{ cid }}">{{ c.name }}</option>{% endfor %}</select></label>
+    <label>Priority <select name="priority"><option>low</option><option selected>normal</option><option>high</option></select></label>
+    <label>Due date <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="due_date"></label>
+    <label>Note <input name="note"></label>
+    <label>&nbsp;<button class="btn primary">Create Task</button></label>
+  </form>
+</div>
+{% endblock %}

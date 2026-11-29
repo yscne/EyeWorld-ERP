@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Create Purchases — {{ order.number }}
+  <a class="btn sm secondary" href="/orders/{{ order.id }}" style="float:right">← Back to order</a>
+</h1>
+
+<div class="card">
+  <p class="muted">Each line below is still owed to the customer and is not yet on an
+  open purchase. Pick a supplier (the last vendor used for that item is pre-selected)
+  and a quantity. Submitting creates <b>one purchase order per supplier</b>, each linked
+  back to this order.</p>
+
+  <form method="post" action="/orders/{{ order.id }}/procure">
+    <table class="tbl">
+      <thead><tr>
+        <th>Item</th><th class="num">Owed</th><th class="num">On open PO</th>
+        <th class="num">In shop stock</th><th class="num">Buy now</th>
+        <th>Supplier</th><th class="num">Unit cost</th><th>Expected</th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>
+            <input type="hidden" name="so_line_id" value="{{ r.line.id }}">
+            <b>{{ r.product.name if r.product else r.line.product_id }}</b>
+            {% if r.line.description %}<div class="muted">{{ r.line.description }}</div>{% endif %}
+            {% if r.line.rx_sph is not none %}
+              <div class="mono muted" style="font-size:12px">Rx: {{ r.line.rx_eye|upper }} {{ r.line.rx_sph }} / {{ r.line.rx_cyl }} x {{ r.line.rx_axis }}{% if r.line.rx_add %} add {{ r.line.rx_add }}{% endif %}</div>
+            {% endif %}
+          </td>
+          <td class="num">{{ r.outstanding }}</td>
+          <td class="num">{{ r.on_order }}</td>
+          <td class="num">{{ "%.0f"|format(r.stock) }}</td>
+          <td class="num"><input name="qty_{{ r.line.id }}" type="number" step="1" min="0" value="{{ r.to_buy|int }}" style="width:80px"></td>
+          <td>
+            <select name="supplier_{{ r.line.id }}">
+              {% for s in r.suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+            </select>
+            {% if not r.suppliers %}<span class="badge warn">no active suppliers</span>{% endif %}
+          </td>
+          <td class="num"><input name="cost_{{ r.line.id }}" type="number" step="0.01" min="0" value="{{ r.last_cost if r.last_cost else '' }}" placeholder="{{ r.product.cost if r.product else '' }}" style="width:90px"></td>
+          <td><input name="expected_{{ r.line.id }}" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="mt">
+      <button class="btn primary" type="submit">Create purchase orders</button>
+      <a class="btn secondary" href="/orders/{{ order.id }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

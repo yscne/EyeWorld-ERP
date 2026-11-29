@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Eye Exams <a class="btn sm" href="/exams/new" style="float:right">+ New Exam</a></h1>
+<div class="card">
+{% if rows %}
+<table class="tbl"><thead><tr><th>Date</th><th>Customer</th><th>Doctor</th><th>Optometrist</th><th>OD (SPH/CYL/AX)</th><th>OS (SPH/CYL/AX)</th><th class="num">IOP R/L</th><th>Recall</th></tr></thead><tbody>
+{% for e in rows %}
+<tr>
+  <td class="muted">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
+  <td><a href="/customers/{{ e.customer_id }}">{{ custs[e.customer_id].name if e.customer_id in custs else e.customer_id }}</a></td>
+  <td>{{ doctors[e.doctor_id].name if e.doctor_id in doctors else '—' }}</td>
+  <td>{{ doctors[e.optometrist_id].name if e.optometrist_id in doctors else '—' }}</td>
+  <td class="mono">{{ e.od_sphere if e.od_sphere is not none else '—' }} / {{ e.od_cylinder if e.od_cylinder is not none else '—' }} / {{ e.od_axis if e.od_axis is not none else '—' }}</td>
+  <td class="mono">{{ e.os_sphere if e.os_sphere is not none else '—' }} / {{ e.os_cylinder if e.os_cylinder is not none else '—' }} / {{ e.os_axis if e.os_axis is not none else '—' }}</td>
+  <td class="num">{{ e.od_iop if e.od_iop is not none else '—' }} / {{ e.os_iop if e.os_iop is not none else '—' }}</td>
+  <td class="muted">{{ e.recall_date.strftime('%d/%m/%Y') if e.recall_date else '—' }}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<div class="empty">No exams recorded yet. <a href="/exams/new">Record the first exam</a>.</div>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+  <details><summary class="muted">+ Add asset type</summary>
+    <form method="post" action="/asset-types" class="form-row mt">
+      <div class="field"><label>Name *</label><input name="name" required placeholder="e.g. Lens Edger"></div>
+      <div class="field"><label>Default life (months)</label><input name="life_months" type="number" value="60"></div>
+      <div class="field"><label>Default method</label>
+        <select name="method"><option value="straight_line">straight line</option><option value="reducing_balance">reducing balance</option></select></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+    </form>
+  </details>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>Type</th><th>Default method</th><th class="num">Default life</th><th class="num">Assets of this type</th></tr></thead><tbody>
+{% for t in rows %}
+<tr>
+  <td><b>{{ t.name }}</b></td>
+  <td><span class="badge {{ 'ok' if t.method == 'straight_line' else 'muted' }}">{{ t.method == 'straight_line' and 'Straight line' or 'Reducing balance' }}</span></td>
+  <td class="num">{{ t.life_months }} months</td>
+  <td class="num">{{ usage.get(t.name, 0) }}</td>
+</tr>
+{% else %}<tr><td colspan="4" class="empty">No asset types yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Receipt {{ sale.number }}
+  <span class="badge {{ 'ok' if sale.status == 'completed' else 'bad' }}">{{ sale.status }}</span>
+</h1>
+<div class="card" style="max-width:560px">
+  <div class="muted">{{ sale.created_at.strftime('%d/%m/%Y %H:%M') }} — Shop #{{ sale.shop_id }}</div>
+  <div class="mt small"><b>Customer:</b> {% if customer %}<span class="mono">#{{ customer.id }}</span> {{ customer.name }}{% if customer.phone %} ({{ customer.phone }}){% endif %}{% else %}Walk-in{% endif %}
+    {% if orig_sale %} · <b>Refund of</b> <a href="/pos/receipt/{{ orig_sale.id }}">{{ orig_sale.number or ('#' ~ orig_sale.id) }}</a>{% endif %}</div>
+  <table class="tbl mt">
+    <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Line</th></tr></thead>
+    <tbody>
+      {% for l in lines %}
+      <tr><td>{{ pname_map[l.product_id] if pname_map and l.product_id in pname_map else 'Item #' ~ l.product_id }}</td>
+          <td class="num">{{ l.qty }}</td><td class="num">{{ l.unit_price|inr }}</td>
+          <td class="num">{{ (l.qty * l.unit_price - l.discount)|inr }}</td></tr>
+      {% if l.rx_eye and (l.rx_sph is not none or l.rx_cyl is not none or l.rx_dia is not none) %}
+      <tr><td colspan="4" class="small muted">Rx {{ {'od': 'Right (OD)', 'os': 'Left (OS)', 'ou': 'Both (OU)'}.get(l.rx_eye, l.rx_eye|upper) }}:
+          SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} ·
+          CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} ·
+          AX {{ l.rx_axis if l.rx_axis is not none else '—' }}{% if l.rx_add is not none %} · ADD {{ l.rx_add }}{% endif %}{% if l.rx_dia is not none %} · DIA {{ l.rx_dia }}{% endif %}{% if l.rx_bc is not none %} · BC {{ l.rx_bc }}{% endif %}</td></tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="3">Subtotal</td><td class="num">{{ sale.subtotal|inr }}</td></tr>
+      <tr><td colspan="3">GST</td><td class="num">{{ sale.tax|inr }}</td></tr>
+      <tr><td colspan="3"><b>TOTAL</b></td><td class="num"><b>{{ sale.total|inr }}</b></td></tr>
+    </tfoot>
+  </table>
+  <div class="mt">
+    {% for p in payments %}<span class="badge info">{{ p.method }} {{ p.amount|inr }}</span> {% endfor %}
+  </div>
+  <div class="mt small">{{ total_words }}</div>
+  <div class="actions mt">
+    <button class="btn" onclick="window.print()">Print</button>
+    <a class="btn secondary" href="/pos/invoice/{{ sale.id }}">⎙ Tax Invoice (A4)</a>
+    <a class="btn secondary" href="/pos">New sale</a>
+    {% if sale.status == 'completed' and sale.ref_sale_id == None %}
+    <form method="post" action="/pos/refund/{{ sale.id }}" data-confirm="Refund this sale fully? Stock returns to the ledger and the payment is reversed.">
+      <button class="btn danger">Refund sale</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

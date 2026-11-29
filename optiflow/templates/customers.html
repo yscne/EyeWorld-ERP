@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <a class="btn" href="/customers/new">New Customer</a>
+</h1>
+<div class="card">
+  <form method="get" action="/customers" class="pos-search">
+    <input name="q" value="{{ q }}" placeholder="Search name, phone or code…">
+    <button class="btn">Search</button>
+  </form>
+<table class="tbl"><thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Age</th><th>Phone</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
+{% for c in rows %}
+<tr><td class="mono">#{{ c.id }}</td><td class="mono">{{ c.code or '—' }}</td><td>{{ c.name }}</td><td>{{ c.birth_date|age }}</td><td class="mono">{{ c.phone }}</td><td class="muted">{{ c.email }}</td>
+<td><span class="badge {{ 'ok' if c.active else 'muted' }}">{{ 'active' if c.active else 'inactive' }}</span></td>
+<td class="actions"><a class="btn sm secondary" href="/customers/{{ c.id }}">Open</a>
+<a class="btn sm ghost" href="/customers/{{ c.id }}/edit">Edit</a></td></tr>
+{% else %}<tr><td colspan="8" class="empty">No customers found.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

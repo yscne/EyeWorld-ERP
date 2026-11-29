@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+  <form method="post" action="/purchasing/new" id="poForm">
+    <div class="form-row">
+      <div class="field"><label>Supplier</label>
+        <select name="supplier_id" required>{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Deliver to shop</label>
+        <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+      <div class="field grow"><label>Note</label><input name="note" placeholder="optional — e.g. frame restock for October"></div>
+    </div>
+    <h3>Lines</h3>
+    <div id="lines"></div>
+    <div class="actions mt">
+      <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>
+      <button class="btn primary">Submit PO</button>
+    </div>
+    <input type="hidden" name="lines" id="linesField">
+  </form>
+</div>
+<script>
+let n = 0;
+const PRODS = {{ prods_json | safe }};
+
+function addLine() {
+  n++;
+  const div = document.createElement('div');
+  div.className = 'form-row';
+  div.id = 'ln' + n;
+  div.innerHTML = `
+    <div class="field grow"><label>Product</label>
+      <select id="prod${n}">${PRODS.map(p => `<option value="${p.id}" data-cost="${p.cost}">${p.sku} — ${p.name}</option>`).join('')}</select></div>
+    <div class="field"><label>Qty</label><input id="qty${n}" type="number" min="1" step="1" value="1"></div>
+    <div class="field"><label>Unit cost</label><input id="cost${n}" type="number" step="0.01" min="0"></div>`;
+  document.getElementById('lines').appendChild(div);
+  const sel = div.querySelector('select');
+  const costIn = div.querySelector('input[id^=cost]');
+  sel.onchange = () => { costIn.value = sel.selectedOptions[0].dataset.cost; };
+  costIn.value = sel.selectedOptions[0].dataset.cost;
+}
+function collect() {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const prod = document.getElementById('prod' + i);
+    if (!prod) continue;
+    const qty = +document.getElementById('qty' + i).value;
+    if (!qty || qty <= 0) continue;
+    out.push({product_id: +prod.value, qty: qty,
+              unit_cost: +document.getElementById('cost' + i).value || 0});
+  }
+  return out;
+}
+document.getElementById('poForm').addEventListener('submit', function(e) {
+  const out = collect();
+  if (!out.length) {
+    e.preventDefault();
+    alert('Add at least one product line with a quantity greater than zero before submitting.');
+    return false;
+  }
+  document.getElementById('linesField').value = JSON.stringify(out);
+});
+addLine();
+</script>
+{% endblock %}

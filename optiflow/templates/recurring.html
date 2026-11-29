@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <form method="post" action="/recurring/post-month" class="actions">
+    <input name="month" type="month">
+    <button class="btn warn">Post due for month</button>
+  </form>
+</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Name</th><th>Memo</th><th>Shop</th><th>Lines</th><th>Last posted</th><th>Status</th><th></th></tr></thead><tbody>
+{% for r in rows %}
+<tr>
+  <td><b>{{ r.name }}</b></td><td>{{ r.memo }}</td>
+  <td>{{ r.shop_id or "all" }}</td>
+  <td class="mono small">{{ r.lines_json }}</td>
+  <td>{{ r.last_posted_month or "&mdash;" }}</td>
+  <td><span class="badge {{ 'ok' if r.active else 'muted' }}">{{ 'active' if r.active else 'paused' }}</span></td>
+  <td><form method="post" action="/recurring/{{ r.id }}/toggle"><button class="btn sm ghost">{{ 'Pause' if r.active else 'Resume' }}</button></form></td>
+</tr>
+{% else %}<tr><td colspan="7" class="empty">No recurring templates yet.</td></tr>{% endfor %}
+</tbody></table>
+<h3 class="mt">Add template <span class="muted small">&mdash; journal lines: one per row as account_code,debit,credit</span></h3>
+<form method="post" action="/recurring" class="form-row">
+  <div class="field"><label>Name *</label><input name="name" required placeholder="Monthly rent"></div>
+  <div class="field"><label>Memo</label><input name="memo" placeholder="Rent July"></div>
+  <div class="field"><label>Shop</label><select name="shop_id"><option value="">all shops</option>{% for s in shops %}<option value="{{ s.id }}">{{ s.code }}</option>{% endfor %}</select></div>
+</form>
+<form method="post" action="/recurring">
+  <div class="field"><label>Journal lines</label>
+    <textarea name="lines" rows="4" class="mono" placeholder="6100,8000,0&#10;2110,0,8000"></textarea></div>
+  <button class="btn">Add template</button>
+</form>
+</div>
+{% endblock %}

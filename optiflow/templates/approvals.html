@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Approval Workflow</h1>
+<div class="card">
+  <div class="actions" style="margin-bottom:.6rem">
+    {% for st in ['pending','approved','rejected'] %}
+    <a class="btn {{ 'primary' if st == status else 'ghost' }}" href="/approvals?status={{ st }}">{{ st|capitalize }}</a>
+    {% endfor %}
+  </div>
+  <table class="tbl"><thead><tr><th>Trigger</th><th>Entity</th><th class="num">Amount</th><th>Detail</th><th>Requested by</th><th>Created</th>
+    {% if status == 'pending' %}<th>Decide</th>{% else %}<th>Decision</th>{% endif %}</tr></thead><tbody>
+  {% for r in rows %}
+  <tr><td><span class="badge info">{{ r.trigger }}</span></td>
+      <td>{{ r.entity }} #{{ r.entity_id }}</td>
+      <td class="num">{{ r.amount|inr }}</td>
+      <td>{{ r.detail }}</td>
+      <td>{{ r.requested_by }}</td>
+      <td>{{ r.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+      {% if status == 'pending' %}
+      <td class="actions">
+        <form method="post" action="/approvals/{{ r.id }}/decide"><input type="hidden" name="decision" value="approved"><button class="btn sm success">Approve</button></form>
+        <form method="post" action="/approvals/{{ r.id }}/decide"><input type="hidden" name="decision" value="rejected"><button class="btn sm danger">Reject</button></form>
+      </td>
+      {% else %}<td><span class="badge {{ 'success' if r.status=='approved' else 'danger' }}">{{ r.status }}</span></td>{% endif %}
+  </tr>
+  {% else %}<tr><td colspan="7" class="empty">No {{ status }} requests.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card form">
+  <h3>Approval rules</h3>
+  <table class="tbl"><thead><tr><th>Name</th><th>Trigger</th><th>Comparator</th><th class="num">Threshold</th><th>Approver role</th></tr></thead><tbody>
+    {% for r in rules %}<tr><td>{{ r.name }}</td><td>{{ r.trigger }}</td><td>{{ r.comparator }}</td><td class="num">{{ r.threshold }}</td><td>{{ r.approver_role }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">No rules configured.</td></tr>{% endfor %}
+  </tbody></table>
+  <form method="post" action="/approvals/rules" class="grid2">
+    <label>Rule name <input name="name" required placeholder="Discount > 10%"></label>
+    <label>Trigger <select name="trigger">
+      <option value="discount_pct">Discount %</option>
+      <option value="refund_amount">Refund amount</option>
+      <option value="stock_adj_amount">Stock adjustment value</option>
+      <option value="credit_sale">Credit sale</option></select></label>
+    <label>Comparator <select name="comparator"><option>&gt;</option><option>≥</option></select></label>
+    <label>Threshold <input type="number" step="0.01" name="threshold" required></label>
+    <label>Approver role <select name="approver_role"><option>manager</option><option>admin</option><option>accountant</option></select></label>
+    <label>&nbsp;<button class="btn primary">Add Rule</button></label>
+  </form>
+</div>
+{% endblock %}

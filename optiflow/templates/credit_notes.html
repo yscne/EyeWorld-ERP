@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Credit Notes / Returns</h1>
+<div class="card">
+  <div class="actions" style="margin-bottom:.6rem"><a class="btn primary" href="/credit-notes/new">+ New Credit Note</a></div>
+  <table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Against sale</th><th class="num">Total</th><th>Refund via</th><th>Reason</th><th>Status</th></tr></thead><tbody>
+  {% for r in rows %}<tr><td class="mono">{{ r.number }}</td><td>{{ r.created_at.strftime('%d/%m/%Y') }}</td>
+    <td>{{ custs[r.customer_id].name if r.customer_id in custs else ('Walk-in' if not r.customer_id else '#' ~ r.customer_id) }}
+        {% if r.customer_id in custs %}<span class="badge muted">#{{ r.customer_id }}</span>{% endif %}</td>
+    <td>{% if r.sale_id and r.sale_id in sales %}<a href="/pos/receipt/{{ r.sale_id }}">{{ sales[r.sale_id].number or '#' ~ r.sale_id }}</a>{% else %}—{% endif %}</td>
+    <td class="num">{{ r.total|inr }}</td><td>{{ r.refund_method }}</td><td>{{ r.reason }}</td>
+    <td><span class="badge {{ 'success' if r.status=='posted' else 'warn' }}">{{ r.status }}</span></td></tr>
+  {% else %}<tr><td colspan="8" class="empty">No credit notes yet.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

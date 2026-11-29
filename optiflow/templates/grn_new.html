@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Receive Goods — {{ po.number }}</h1>
+<div class="card">
+  <p class="muted">Supplier order total: {{ po.total|money }} — enter received quantities and costs, plus any landed cost (freight/customs) to allocate.</p>
+  <form method="post" action="/purchasing/grn/{{ po.id }}" id="grnForm">
+    <input type="hidden" name="lines" id="linesField">
+    <table class="tbl"><thead><tr><th>Product</th><th class="num">Ordered</th><th class="num">Already recvd</th><th>Receive qty</th><th>Unit cost</th></tr></thead><tbody>
+    {% for l in lines %}
+    <tr>
+      <td>{{ products[l.product_id].name if l.product_id in products else l.product_id }}</td>
+      <td class="num">{{ l.qty }}</td>
+      <td class="num">{{ l.received_qty }}</td>
+      <td><input name="rq_{{ l.product_id }}" type="number" step="1" min="0" value="0" style="width:90px"></td>
+      <td><input name="rc_{{ l.product_id }}" type="number" step="0.01" value="{{ l.unit_cost }}" style="width:110px"></td>
+    </tr>
+    {% endfor %}
+    </tbody></table>
+    <div class="form-row mt" style="max-width:720px">
+      <div class="field"><label>Landed cost (freight/customs, total)</label><input name="landed" type="number" step="0.01" value="0"></div>
+      <div class="field"><label>Purchaser (earns purchase commission)</label>
+        <select name="purchaser_id"><option value="">— none —</option>
+        {% for pu in purchasers %}<option value="{{ pu.id }}">{{ pu.name }}{% if pu.commission_rate %} ({{ (pu.commission_rate * 100)|round(1) }}%){% endif %}</option>{% endfor %}</select>
+      </div>
+      <div class="field"><label>Note</label><input name="note"></div>
+    </div>
+    <button class="btn">Receive into stock</button>
+  </form>
+</div>
+<script>
+document.getElementById('grnForm').addEventListener('submit', () => {
+  const lines = [];
+  document.querySelectorAll('input[name^="rq_"]').forEach(inp => {
+    const pid = inp.name.slice(3);
+    const rc = document.querySelector('[name="rc_' + pid + '"]');
+    if (+inp.value > 0 && rc) lines.push({product_id: +pid, qty: +inp.value, unit_cost: +rc.value});
+  });
+  document.getElementById('linesField').value = JSON.stringify(lines);
+});
+</script>
+{% endblock %}

@@ -1,0 +1,912 @@
+{% extends "base.html" %}
+{% block head %}
+<style>
+  .tg { max-width: 980px; margin: 0 auto; }
+  .tg h2 { margin-top: 40px; padding-bottom: 6px; border-bottom: 2px solid var(--brand); }
+  .tg h3 { margin-top: 24px; }
+  .tg .toc { columns: 2; gap: 24px; }
+  .tg .toc a { display: block; padding: 2px 0; }
+  .tg .step { margin: 6px 0; }
+  .tg .step b.n { display:inline-block; min-width: 22px; color: var(--brand); }
+  .tg .check { background: var(--brand-softer); border-left: 4px solid var(--brand);
+               padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; }
+  .tg .warn { background: #fdf3e7; border-left: 4px solid #c07f19;
+              padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; }
+  .tg table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  .tg table th, .tg table td { border: 1px solid var(--line, #dde3ea); padding: 6px 10px;
+                               text-align: left; vertical-align: top; font-size: 0.95em; }
+  .tg table th { background: var(--brand-softer); }
+  .tg .kbd { background:#f2f4f7; border:1px solid #ccd2da; border-bottom-width:2px;
+             border-radius:4px; padding:1px 6px; font-family:monospace; font-size:.92em; }
+  .tg .role { display:inline-block; padding:1px 8px; border-radius:10px; font-size:.8em;
+              color:#fff; vertical-align:middle; }
+  .tg .r-admin { background:#0e7490; } .tg .r-mgr { background:#7c3aed; }
+  .tg .r-csh { background:#15803d; } .tg .r-all { background:#64748b; }
+  .tg .flow { font-family: monospace; background:#f7f9fb; border:1px solid #dde3ea;
+              padding: 8px 12px; border-radius: 8px; margin: 8px 0; overflow-x: auto; }
+  .tg figure { margin: 14px 0; padding: 0; }
+  .tg figure img { max-width: 100%; border: 1px solid #ccd5dd; border-radius: 8px;
+                   box-shadow: 0 2px 8px rgba(15,40,60,.08); display:block; }
+  .tg figure.wide img { width: 100%; }
+  .tg figcaption { font-size: .88em; color: #5a6b7a; padding: 6px 2px 0; }
+  .tg figcaption b { color: #33475b; }
+  @media print { .tg .noprint { display:none; } .tg figure img { box-shadow:none; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="tg">
+<h1 class="page-title">OptiFlow Guided Training</h1>
+<p class="muted">A complete hands-on course: from a clean ledger to running every function of an
+optical retail chain — cashier counter, front shop &amp; clinic, purchasing, stock, accounting,
+month-end management accounts, service, insurance, assets, HR, multi-shop sync and the growth tools.
+Work through it in order; every exercise ends with a <b>✓ check</b> showing where to verify the
+numbers in the books.</p>
+
+<div class="check" style="margin:16px 0">
+<b>🗣 How to use this course (narrations everywhere).</b> This page is written to be
+<i>read aloud or pasted into a slide deck</i>: each part opens with the story of <i>why</i>,
+each numbered step says exactly <i>what to click and what you will see</i>, and each ✓ check
+gives the <i>verification narration</i> (“open X — you should see Y”). Sample numbers come from
+the <b>Training Data</b> loader (Part 2), so every figure you are told to expect is really on
+screen. Screenshots with highlighted buttons appear beside the steps they describe; if your
+screen differs, you are on an older build — reload with Ctrl/Cmd+Shift+R. The printable
+document version of this course (with the same chapters and screenshots) is
+<span class="kbd">OptiFlow_Training_Guide.docx</span> in the deployment package.</div>
+
+<div class="card noprint" style="border-left:4px solid var(--brand)">
+  <a class="btn primary" href="/help/training.docx" download>⤓ Download the full training guide as Word (.docx)</a>
+  <span class="muted small">— generated live from this page: same 14 parts + appendices, always up to date.</span>
+</div>
+
+<div class="card noprint">
+  <h3 style="margin-top:0">Contents</h3>
+  <div class="toc">
+    <a href="#p1"><b>Part 1</b> — Orientation: the map of OptiFlow</a>
+    <a href="#p2"><b>Part 2</b> — Clean slate: Training Data (reset &amp; load)</a>
+    <a href="#p3"><b>Part 3</b> — The cashier's day: POS</a>
+    <a href="#p4"><b>Part 4</b> — Front shop &amp; clinic: customers, exams, prescriptions</a>
+    <a href="#p5"><b>Part 5</b> — Selling on order: quotations, orders, deposits, returns</a>
+    <a href="#p6"><b>Part 6</b> — Purchasing &amp; stock: PO → GRN → supplier invoice</a>
+    <a href="#p7"><b>Part 7</b> — Cash, expenses &amp; bank</a>
+    <a href="#p8"><b>Part 8</b> — Month-end &amp; management accounts</a>
+    <a href="#p9"><b>Part 9</b> — Service, warranty, lab &amp; insurance</a>
+    <a href="#p10"><b>Part 10</b> — Assets &amp; people (HR, payroll, commissions)</a>
+    <a href="#p11"><b>Part 11</b> — Multi-shop: transfers, sync, franchise, governance</a>
+    <a href="#p12"><b>Part 12</b> — Growth: camps, campaigns, subscriptions, AI recommendations</a>
+    <a href="#p13"><b>Part 13</b> — Administration: products, users, audit, backup</a>
+    <a href="#p14"><b>Part 14</b> — Configuration, access control &amp; data portability</a>
+    <a href="#roles"><b>Appendix A</b> — Role matrix: who can do what</a>
+    <a href="#flows"><b>Appendix B</b> — Document flows &amp; journal effects</a>
+    <a href="#routes"><b>Appendix C</b> — Full page catalogue (every screen)</a>
+  </div>
+</div>
+
+<!-- ==================================================== PART 1 -->
+<h2 id="p1">Part 1 — Orientation: the map of OptiFlow</h2>
+<p><i>Narration: before touching a single button, get the lay of the land. OptiFlow is two
+apps in one — the head office console and the shop till — sharing one design so staff move
+between branches without relearning anything. This part takes five minutes and saves hours
+later.</i></p>
+
+<h3>1.1 What OptiFlow is</h3>
+<figure class="wide">
+  <img src="/static/img/docs/d1_dashboard.png" alt="OptiFlow HQ dashboard with KPI cards and charts">
+  <figcaption><b>Fig 2.</b> The HQ <b>Dashboard</b> — today's sales, month result, stock value
+  and alerts at a glance. Every section of the sidebar has a hub page like this one.</figcaption>
+</figure>
+<p>OptiFlow is the complete back office for a <b>chain of optical shops</b> (OptiFlow Retail Suite).
+One codebase runs in two shapes:</p>
+<ul>
+  <li><b>HQ node</b> — the central office: consolidates every branch, holds the group chart of
+      accounts, procurement, costing, budgets, HR, assets, the franchise network and the
+      <a href="/sync">sync console</a>.</li>
+  <li><b>Shop node</b> — an identical app per branch: POS, its own stock ledger, customers,
+      exams, orders, day-to-day expenses and staff. Branches trade offline-safe and
+      <a href="/sync">synchronise</a> with HQ.</li>
+</ul>
+
+<h3>1.2 The logins you will practice with</h3>
+<table>
+  <tr><th>Login</th><th>Role</th><th>Sees</th></tr>
+  <tr><td class="kbd">admin / OptiFlow#Admin1</td><td><span class="role r-admin">admin</span></td>
+      <td>Everything — all 9 sidebar sections, user management, sync, audit, training data.</td></tr>
+  <tr><td class="kbd">manager / OptiBoss#22x</td><td><span class="role r-mgr">manager</span></td>
+      <td>The shop floor view: POS, selling, stock, purchasing, clinic, service, HR-lite, reports, growth tools.</td></tr>
+  <tr><td class="kbd">cashier / Counter#Sale7</td><td><span class="role r-csh">cashier</span></td>
+      <td>Just the counter: POS, own sales, customers, try-on tools. Safe for front-line training.</td></tr>
+  <tr><td class="kbd">accountant / Ledger#Pro55</td><td><span class="role r-all">accountant</span></td>
+      <td>The books: general ledger, AP/AR, statements, costing, budgets, payroll, tax — no stock floor or POS.</td></tr>
+  <tr><td class="kbd">hr / People#First9</td><td><span class="role r-all">hr</span></td>
+      <td>People: HR management, leave, attendance, staff files, compliance register.</td></tr>
+  <tr><td class="kbd">optometrist / EyeExam#2026</td><td><span class="role r-all">optometrist</span></td>
+      <td>The clinic: eye exams, quick console, prescriptions, appointments — plus POS for patient sales.</td></tr>
+</table>
+<p>Log out and back in as each one now and notice how the sidebar changes — that is the
+role matrix at <a href="#roles">Appendix A</a>.</p>
+
+<h3>1.3 How to find anything</h3>
+<figure class="wide">
+  <img src="/static/img/docs/crop_topbar.png" alt="OptiFlow top bar with search, pinned links, More menu and user box highlighted">
+  <figcaption><b>Fig 1.</b> The top bar: <b>global search first</b>, the four pinned links,
+  the <b>More ▾</b> menu (modules + account actions), the <b>?</b> help chip and your
+  <b>user box</b> (hover it for role, full name and scope).</figcaption>
+</figure>
+<ul>
+  <li><b>Top bar</b> — the <b>global search box</b> sits first (before the links); it finds any
+      customer, product, invoice, order or supplier (<span class="kbd">⌘/Ctrl + ⏎</span> jumps in).
+      Then the four busiest links — Dashboard, POS, Inventory, Purchasing — then the
+      <b>More ▾</b> button holding the rest (Customers, Accounting, Expenses, Assets, Staff,
+      Freelancers, Shops, Reports, Sync) with the account menu (User accounts, Change password,
+      Logout) at its end. On phones the links collapse into the ☰ drawer, which carries its own
+      search clone at the top.</li>
+  <li><b>User box (right end)</b> — your single identifier chip. Hover it for a tooltip:
+      role, full name and scope (all shops / this branch). The <span class="kbd">?</span> chip
+      next to it opens this guide from anywhere.</li>
+  <li><b>Left sidebar</b> — the full module tree grouped in 9 sections (Operations,
+      Stock &amp; Purchasing, CRM &amp; Clinic, Service &amp; Insurance, Finance &amp; Accounting,
+      Assets &amp; People, Insights &amp; Growth, Governance, System). Hover any item for a
+      one-line explanation. Click a section title to open its <b>hub page</b> — a mini
+      dashboard for that section with KPI cards, function tiles and the flow diagram.</li>
+  <li><b>Blue-printed numbers</b> — every ID (sale no., invoice no., exam no.) is a link to
+      that document; every account or product name on a report drills into its detail page.</li>
+</ul>
+
+<h3>1.4 The documents you will post</h3>
+<table>
+  <tr><th>Document</th><th>Where</th><th>Short name</th></tr>
+  <tr><td>POS sale (till receipt)</td><td><a href="/pos">POS</a></td><td>Sale</td></tr>
+  <tr><td>Quotation</td><td><a href="/quotations">Quotations</a></td><td>QTN</td></tr>
+  <tr><td>Sales order (deposit / to-deliver)</td><td><a href="/orders">Sales Orders</a></td><td>SO</td></tr>
+  <tr><td>Customer invoice from order</td><td>order page → <b>Deliver &amp; invoice</b></td><td>SI</td></tr>
+  <tr><td>Credit note (return / debt note)</td><td><a href="/credit-notes">Credit Notes</a></td><td>CN</td></tr>
+  <tr><td>Purchase order</td><td><a href="/purchasing">Purchase Orders</a></td><td>PO</td></tr>
+  <tr><td>Goods receipt</td><td><a href="/purchasing/grns">Goods Receipts</a></td><td>GRN</td></tr>
+  <tr><td>Supplier invoice (bill)</td><td><a href="/purchasing/invoices">Purchase Invoices</a></td><td>PI</td></tr>
+  <tr><td>Expense claim</td><td><a href="/expenses">Expenses</a></td><td>EXP</td></tr>
+  <tr><td>Petty cash spend / top-up</td><td><a href="/petty">Petty Cash</a></td><td>PC</td></tr>
+  <tr><td>Receipt / payment / contra voucher</td><td><a href="/vouchers">Vouchers</a></td><td>VCH</td></tr>
+  <tr><td>Manual journal</td><td><a href="/accounting/journal">Manual Journal</a></td><td>JE</td></tr>
+</table>
+
+<!-- ==================================================== PART 2 -->
+<h2 id="p2">Part 2 — Clean slate: Training Data (reset &amp; load)</h2>
+<p><i>Narration: every good course needs a sandbox. This part gives you a realistic three-month
+trading history in twenty seconds — and a reset button so mistakes cost nothing. Load it now;
+every later “you should see…” in this course refers to this data.</i></p>
+<p><span class="role r-admin">admin</span> <span class="role r-mgr">manager</span>
+Open <a href="/reports/training">Insights → Training Data</a>. This one page has the two
+levers you will use constantly during training:</p>
+<figure class="wide">
+  <img src="/static/img/docs/h20_training.png" alt="Training Data page with load and reset cards">
+  <figcaption><b>Fig 3.</b> <b>Training Data</b>: top card loads a 3-month sample history
+  (choose months &amp; shops), the red card wipes all transactions (master data survives).</figcaption>
+</figure>
+
+<h3>2.1 Reset — wipe all transactions, keep master data</h3>
+<p class="step"><b class="n">1.</b> Scroll to the red card <b>“Reset data — clear all transactions”</b>.</p>
+<p class="step"><b class="n">2.</b> Type <span class="kbd">RESET</span> in the confirm box and press
+   <b>Reset all transactions</b>. The browser asks a second confirmation.</p>
+<p class="step"><b class="n">3.</b> Read the green result banner: it lists how many rows were cleared
+   per area (sales, purchases, journals, expenses, exams…) — often zero the first time on a fresh node.</p>
+<div class="check">✓ <b>What survives a reset (this is the point!):</b> the
+<a href="/coa">chart of accounts</a>, <a href="/products">products &amp; prices</a>,
+<a href="/customers">customers</a>, <a href="/suppliers">suppliers</a>,
+<a href="/staff">staff</a>, <a href="/shops">shops</a>, <a href="/users">users</a>,
+<a href="/accounting/cost-centers">cost centers &amp; elements</a>,
+<a href="/doctors">doctors</a>, <a href="/insurance">insurance providers</a>,
+<a href="/tax-settings">tax settings</a>. Customer loyalty points zero back to silver.
+Open the <a href="/accounting/trial-balance">trial balance</a> — it must net to 0.00.</div>
+<div class="warn">⚠ A reset cannot be undone. Export anything you want to keep first
+(sales → <a href="/reports/export/sales.xlsx">xlsx</a>, ledger →
+<a href="/accounting/export/gl.xlsx">xlsx</a>, or a full <a href="/backup">backup</a>).</div>
+
+<h3>2.2 Load the sample trading history (3 months in 20 seconds)</h3>
+<p class="step"><b class="n">1.</b> In the top card pick <b>3 months</b> and
+   <b>6 shops (full chain)</b>; tick <b>Reset ledger first</b> when you want a clean reload
+   (it runs the Part-2.1 wipe automatically first).</p>
+<p class="step"><b class="n">2.</b> Press <b>Load trading history</b>. You land on the
+   Dashboard with a “training data loaded” banner.</p>
+<p class="step"><b class="n">3.</b> You now have ~500 sales, purchases for 6 shops, 16 supplier
+   bills, month-end expenses tagged to cost centers, exams, camps, claims, leaves, budgets…</p>
+<div class="check">✓ Open <a href="/accounting/pnl">Profit &amp; Loss</a> — you should see the
+   P&amp;L story: steady month 1 → renovation dip in month 2 → +35% boom in month 3.
+   The <a href="/accounting/trial-balance">trial balance</a> still nets 0.00.</div>
+<p class="muted">Throughout this course you can always come back here:
+<b>Reset</b> → redo an exercise cleanly, or <b>Load</b> → practice management accounts on
+real-looking history.</p>
+
+<!-- ==================================================== PART 3 -->
+<h2 id="p3">Part 3 — The cashier's day: POS</h2>
+<p><span class="role r-csh">cashier</span> <span class="role r-all">all roles can sell</span>
+Log in as <b>cashier</b>. This is the screen the shop lives on.</p>
+<figure class="wide">
+  <img src="/static/img/docs/crop_pos_main.png" alt="POS screen with product tiles and cart">
+  <figcaption><b>Fig 4.</b> The <b>POS</b>: product tiles on the left, the running cart with
+  tax on the right. A sale takes four clicks — pick, pick, tender, complete.</figcaption>
+</figure>
+
+<h3>3.1 Open the shift</h3>
+<p class="step"><b class="n">1.</b> <a href="/pos">POS</a> → <b>Open shift</b> with your
+   opening float (e.g. 200.00). The till is now accountable — every sale, refund and the
+   closing count belong to this shift.</p>
+
+<h3>3.2 A walk-in cash sale</h3>
+<p class="step"><b class="n">1.</b> Leave the customer as <b>Walk-in</b>. Click products to add
+   them — try a frame, a blue-cut lens and an eye-test service. Notice the tax line and total.</p>
+<p class="step"><b class="n">2.</b> Tender <b>Cash</b>, enter the amount received, complete.
+   The receipt appears — print or screenshot it. Stock for the frame and lens has already
+   been deducted and the journal posted.</p>
+<div class="check">✓ Accounting effect of one cash sale (see <a href="/accounting/day-book">Day Book</a>):
+   <span class="flow">Dr Cash · Cr Sales revenue · Cr VAT payable (15%)</span>
+   Cost of goods: <span class="flow">Dr Cost of goods sold · Cr Stock/inventory</span> — visible on the
+   <a href="/accounting/pnl">P&amp;L</a> as revenue + COS, and stock drops on the
+   <a href="/inventory">Stock Levels</a> page.</div>
+
+<h3>3.3 A credit sale to a known customer</h3>
+<p class="step"><b class="n">1.</b> New sale → pick a customer (type 2 letters in the customer box).
+   Add an item, tender <b>Credit</b> → “charge to account”. This is NOT cash: it books
+   <b>accounts receivable</b> — the customer now owes the shop.</p>
+<div class="check">✓ Open <a href="/accounting/receivables">Receivables (AR)</a> — the customer has an
+   open balance. The <a href="/accounting/ageing">Ageing</a> page buckets it by days overdue.</div>
+<p class="step"><b class="n">2.</b> Collect the money: on the AR page press <b>Record receipt</b>,
+   or later from the customer page. Then check the <a href="/accounting/cash-book">Cash Book</a> —
+   the receipt is in.</p>
+
+<h3>3.4 Refunds &amp; loyalty</h3>
+<p class="step"><b class="n">1.</b> <a href="/sales">Sales History</a> → open any sale →
+   <b>Refund</b> (full or per-line). A refund restocks the items and reverses the tax/cash.</p>
+<p class="step"><b class="n">2.</b> Loyalty: every 1.00 spent earns 1 point. At POS a customer
+   with points can redeem (1 pt = 0.01 discount). Tiers: silver → gold (500) → platinum (2000).</p>
+<div class="check">✓ After the refund, the P&amp;L revenue is reduced and the item is back on
+   <a href="/inventory">stock</a>; the <a href="/credit-notes">Credit Notes</a> page lists it.</div>
+
+<h3>3.5 Close the shift</h3>
+<p class="step"><b class="n">1.</b> POS → <b>Close shift</b>: count the drawer and enter the
+   counted cash. OptiFlow compares to expected = float + cash sales − refunds − payouts and
+   books any over/short.</p>
+<div class="check">✓ <a href="/accounting/cash-book">Cash Book</a> shows the day's cash in/out
+   with a running balance; over/short appears as an expense/income line in the
+   <a href="/accounting/day-book">Day Book</a>.</div>
+
+<!-- ==================================================== PART 4 -->
+<h2 id="p4">Part 4 — Front shop &amp; clinic: customers, exams, prescriptions</h2>
+<p><span class="role r-mgr">manager</span> <span class="role r-admin">admin</span>
+Log back in as <b>manager</b>. The clinical side is what makes an optical shop different —
+and it feeds selling: no Rx, no lenses.</p>
+
+<h3>4.1 Customers</h3>
+<figure class="wide">
+  <img src="/static/img/docs/s2_customers.png" alt="Customers list on the shop node">
+  <figcaption><b>Fig 14.</b> <b>Customers</b> on the shop node: search-first table with
+  loyalty tier and phone; the customer page holds history, Rx files and recalls.</figcaption>
+</figure>
+<p class="step"><b class="n">1.</b> <a href="/customers/new">Customers → New Customer</a>:
+   name, phone, birth date (drives <a href="/birthdays">Birthdays</a> and age-based lens
+   recommendations), and notes. Open the customer page: purchase history, loyalty, Rx files,
+   communication log and recalls are all there.</p>
+<p class="step"><b class="n">2.</b> Made a double entry? <a href="/customers-duplicates">Duplicate
+   Customers</a> finds same-phone twins → <b>Merge</b> keeps one record with all history.</p>
+
+<h3>4.2 Appointments</h3>
+<p class="step"><b class="n">1.</b> <a href="/appointments">Appointments</a> → book an eye exam
+   with a doctor (see <a href="/doctors">Doctors</a> for the list). The
+   <a href="/appointments/day">Appointment Diary</a> shows the day's schedule.</p>
+<p class="step"><b class="n">2.</b> When the patient arrives, mark it <b>completed</b> —
+   completed appointments convert into an exam record.</p>
+
+<h3>4.3 The eye exam</h3>
+<figure class="wide">
+  <img src="/static/img/docs/s3_exams.png" alt="Eye exams list on the shop node">
+  <figcaption><b>Fig 15.</b> <b>Eye Exams</b>: each exam keeps full optometry fields per eye
+  and links to the Rx card, the recall and the customer's purchase history.</figcaption>
+</figure>
+<p class="step"><b class="n">1.</b> Fast path: <a href="/clinic/quick">Clinical Quick Console</a>
+   — retinoscopy/refraction readings straight into the customer's file for walk-in reading checks.</p>
+<p class="step"><b class="n">2.</b> Full path: <a href="/exams/new">Eye Exams → New Exam</a> —
+   visual acuity, SPH/CYL/AX/ADD per eye, PD, IOP, colour vision, medical &amp; lifestyle history.
+   Save → print the Rx card from the exam page (its <b>Print Rx card</b> button opens
+   <span class="kbd">/exams/&lt;exam-no&gt;/print</span>).</p>
+<p class="step"><b class="n">3.</b> OptiFlow auto-schedules a <b>recall</b>: 6 months for kids,
+   12 for prescription wearers, 24 otherwise. See who is due on
+   <a href="/crm/recalls">CRM → Recall Due List</a> — call them, that's repeat revenue.</p>
+
+<h3>4.4 Contact-lens fits &amp; medical prescriptions</h3>
+<p class="step"><b class="n">1.</b> After an exam, record a <b>contact-lens fit</b> on the customer
+   (brand, base curve, diameter, power per eye). Fits expire — POS warns if you sell lenses on an
+   expired fit.</p>
+<p class="step"><b class="n">2.</b> Doctor-issued <a href="/prescriptions">medical prescriptions</a>
+   (with medicines/tests master) live separately from the optical Rx — both print.</p>
+<div class="check">✓ The <a href="/funnel">Conversion Funnel</a> counts footfall → exams → sales.
+   After Parts 3–4 you have real numbers on it.</div>
+
+<!-- ==================================================== PART 5 -->
+<h2 id="p5">Part 5 — Selling on order: quotations, orders, deposits, returns</h2>
+<p><span class="role r-mgr">manager</span> The till is for walk-ins; the selling documents
+handle everything that spans time (waiting for lenses, deposits, corporate buyers).</p>
+
+<h3>5.1 Quotation → order</h3>
+<p class="step"><b class="n">1.</b> <a href="/quotations/new">Quotations → New</a>: build the
+   quote for a customer (frames + lenses). Send/track status
+   (draft → sent → accepted/rejected/expired) on <a href="/quotations">the list</a>.</p>
+<p class="step"><b class="n">2.</b> <b>Convert</b> an accepted quote — it becomes a
+   <b>sales order</b>. (You can also start directly: <a href="/orders/new">Orders → New</a>.)</p>
+
+<h3>5.2 Sales orders, deposits &amp; delivery</h3>
+<p class="step"><b class="n">1.</b> Open the order. Take a <b>deposit</b> (customer advance) —
+   money in now, not revenue yet: it sits in <a href="/advances">Customer Advances</a>.</p>
+<p class="step"><b class="n">2.</b> When the lab calls the glasses ready: <b>Deliver &amp; invoice</b>
+   — stock moves out, the invoice (SI) posts, the deposit is applied against the balance.</p>
+<p class="step"><b class="n">3.</b> Collect remaining cash (order page or
+   <a href="/accounting/receivables">AR</a> if invoiced on credit). Wrong order?
+   <b>Cancel</b> (returns any deposit).</p>
+<div class="check">✓ After delivering: P&amp;L shows the revenue; the customer's
+   <a href="/advances">advance balance</a> is used up; <a href="/inventory/movements">Stock
+   Movements</a> shows the out-move. Compare with a <b>quote-only</b> customer — nothing posted,
+   quotations never touch the books.</div>
+
+<h3>5.3 Returns (credit notes / “debt notes”)</h3>
+<p class="step"><b class="n">1.</b> <a href="/credit-notes">Credit Notes</a> → new credit note
+   against a customer: pick the reason (faulty, wrong Rx, goodwill), value and tax.</p>
+<p class="step"><b class="n">2.</b> A credit note reduces what the customer owes (or is refunded
+   in cash). This is the document accountants call a <i>sales return</i> or <i>debt note</i>.</p>
+<div class="check">✓ <a href="/accounting/receivables">AR</a>: the balance shrinks;
+   P&amp;L: returns reduce revenue; <a href="/accounting/day-book">Day Book</a> shows the CN journal.</div>
+
+<!-- ==================================================== PART 6 -->
+<h2 id="p6">Part 6 — Purchasing &amp; stock: PO → GRN → supplier invoice</h2>
+<p><span class="role r-admin">admin</span> <span class="role r-mgr">manager</span>
+<i>Narration: the buying cycle that fills the shelves — and the stock controls that keep it
+honest. Three documents in a fixed order: order it, receive it, bill it. Numbers only ever
+match when all three agree.</i></p>
+<figure class="wide">
+  <img src="/static/img/docs/h2_purchasing.png" alt="Purchase Orders list">
+  <figcaption><b>Fig 5.</b> <b>Purchase Orders</b> hub: status pipeline draft → submitted →
+  partial → received, with reorder suggestions one click away.</figcaption>
+</figure>
+
+<h3>6.1 What to buy</h3>
+<p class="step"><b class="n">1.</b> <a href="/reorder">Reorder Suggestions</a> computes what is
+   below reorder level from sales pace. <a href="/procurement">Procurement Intelligence</a>
+   adds supplier price history and buying analytics.</p>
+
+<h3>6.2 Raise the PO</h3>
+<p class="step"><b class="n">1.</b> <a href="/purchasing/new">New Purchase Order</a>: pick the
+   supplier, add lines (product, qty, unit cost), submit. POs commit nothing — no stock, no books.</p>
+
+<h3>6.3 Receive the goods (GRN)</h3>
+<p class="step"><b class="n">1.</b> <a href="/purchasing/grns">Goods Receipts</a> → receive against
+   the PO (partial receipts allowed; over-receipt is blocked). <b>Costs are VAT-inclusive</b> —
+   OptiFlow extracts the input VAT at posting.</p>
+<p class="step"><b class="n">2.</b> Stock is NOW live on the shelves: check
+   <a href="/inventory">Stock Levels</a> and <a href="/inventory/movements">Movements</a>.</p>
+<div class="check">✓ Journal: <span class="flow">Dr Stock (net) · Dr Input VAT · Cr GRN clearing</span>
+   — see it in the <a href="/accounting/day-book">Day Book</a>. Nothing hit P&amp;L yet — goods
+   are an asset until sold.</div>
+
+<h3>6.4 The supplier's bill (PI) &amp; paying it</h3>
+<figure class="wide">
+  <img src="/static/img/docs/h4_pi_new.png" alt="New purchase invoice form with optical fields">
+  <figcaption><b>Fig 6.</b> <b>New Purchase Invoice</b>: pick the PO and its lines load;
+  optical fields (frame/lens details, HSN) sit beside price and tax for 3-way matching.</figcaption>
+</figure>
+<p class="step"><b class="n">1.</b> <a href="/purchasing/invoices">Purchase Invoices → New</a>:
+   pick the supplier. <b>Select the PO from the dropdown</b> — its lines load automatically
+   (remaining qty, PO cost). Adjust to match the paper bill, post: a 3-way match (PO vs GRN vs bill)
+   flags variances — big mismatches land in the variance account, so always reconcile.</p>
+<p class="step"><b class="n">2.</b> The bill is now a payable. <a href="/accounting/payables">Payables
+   (AP)</a> → <b>Record payment</b> when you pay (cash or bank — pick the account).</p>
+<div class="check">✓ <span class="flow">Dr GRN clearing · Cr Accounts payable</span> at bill time;
+   <span class="flow">Dr Accounts payable · Cr Cash/Bank</span> at payment. Watch
+   <a href="/accounting/ageing">AP ageing</a> and the supplier statement. If the bill ≠ GRN,
+   the difference shows in the <a href="/accounting/trial-balance">trial balance</a> variance line.</div>
+
+<h3>6.5 Keeping stock honest</h3>
+<ul>
+  <li><a href="/inventory/adjust">Stock Adjustment</a> — fix a wrong count (asks reason, posts to shrinkage).</li>
+  <li><a href="/counts">Stock Counts</a> — full physical take: new count session → enter counted
+      qty per bin → post variances in one go.</li>
+  <li><a href="/inventory/damages">Damage Register</a> — scratched frame? Record it (recoverable
+      or write-off to shrinkage).</li>
+  <li><a href="/inventory/serials">Serial Items</a> — track high-value units by serial number;
+      <a href="/inventory/barcodes">Barcode Management</a> — generate/assign EAN-13 codes and
+      print shelf labels.</li>
+  <li><a href="/transfers">Transfers</a> — move stock between shops: create → other shop receives
+      → both ledgers move (in-transit account in between).</li>
+</ul>
+<div class="check">✓ <a href="/reports/stock">Stock Report (date-wise)</a>: opening + purchases −
+   sales − damages = closing, per category — reconcile it against the GL stock account on
+   <a href="/accounting/trial-balance">trial balance</a>.</div>
+
+<!-- ==================================================== PART 7 -->
+<h2 id="p7">Part 7 — Cash, expenses &amp; bank</h2>
+<p><span class="role r-mgr">manager</span> <span class="role r-admin">admin</span>
+Everything that touches cash outside the till.</p>
+
+<h3>7.1 Petty cash</h3>
+<p class="step"><b class="n">1.</b> <a href="/petty">Petty Cash</a> → create a float for the shop
+   (e.g. “Counter cash 500”). <b>Top up</b> from the main cash/bank.</p>
+<p class="step"><b class="n">2.</b> <b>Spend</b>: tea, taxi, a courier — pick expense account +
+   amount. The float's remaining balance shows live; post the top-up when the box is empty.</p>
+<div class="check">✓ <a href="/accounting/cash-book">Cash Book</a>: the top-up and each spend;
+   P&amp;L: the expense lines.</div>
+
+<h3>7.2 Expenses (bills you owe or paid)</h3>
+<p class="step"><b class="n">1.</b> <a href="/expenses">Expenses → New</a>: rent, salaries,
+   electricity, marketing… tag to a <a href="/accounting/cost-centers">cost center</a> and
+   <a href="/accounting/costing">cost element</a> (direct vs indirect) when asked — this is what
+   powers Cost Control later.</p>
+<p class="step"><b class="n">2.</b> Big expenses may need sign-off — they appear in
+   <a href="/approvals">Approvals</a> (manager/admin decides; audit trail kept).</p>
+
+<h3>7.3 Vouchers (formal receipts &amp; payments)</h3>
+<p class="step"><b class="n">1.</b> <a href="/vouchers">Vouchers → New</a>: receipt (money in),
+   payment (money out), or contra (cash ⇄ bank). Print it for the file. Use these when the
+   movement is a bookkeeping entry rather than a sale/purchase.</p>
+
+<h3>7.4 Bank reconciliation &amp; recurring journals</h3>
+<p class="step"><b class="n">1.</b> <a href="/recon">Bank Reconciliation</a>: import the bank
+   statement (CSV) → match lines against ledger payments/receipts → the unmatched remainder is
+   your reconciling items.</p>
+<p class="step"><b class="n">2.</b> <a href="/recurring">Recurring Journals</a>: rent every month,
+   insurance instalments — create the template, press <b>Post month</b> when due.</p>
+<p class="step"><b class="n">3.</b> Anything unusual: <a href="/accounting/journal">Manual
+   Journal</a> (balanced double entry; import many at once via
+   <a href="/accounting/journal/import">CSV import</a>).</p>
+<div class="check">✓ <a href="/accounting/day-book">Day Book</a> lists every journal for the day;
+   <a href="/accounting/trial-balance">trial balance</a> must stay 0.00 after every posting —
+   make a habit of checking it after each part of this course.</div>
+
+<!-- ==================================================== PART 8 -->
+<h2 id="p8">Part 8 — Month-end &amp; management accounts</h2>
+<p><span class="role r-admin">admin</span> <span class="role r-mgr">manager</span>
+<i>Narration: this is where the owner looks. Every part before this fed these statements.
+Month-end is a checklist, not an event — run depreciation, post payroll and rent, reconcile
+the bank, then read the story the numbers tell.</i></p>
+
+<h3>8.1 The core statements</h3>
+<figure class="wide">
+  <img src="/static/img/docs/h6_pnl.png" alt="Profit and Loss report with monthly columns">
+  <figcaption><b>Fig 7.</b> <b>Profit &amp; Loss</b> on the training data: steady month 1,
+  renovation dip in month 2, +35% boom in month 3. Every figure drills into its postings.</figcaption>
+</figure>
+<table>
+  <tr><th>Page</th><th>Question it answers</th></tr>
+  <tr><td><a href="/accounting/pnl">Profit &amp; Loss</a></td><td>Tally-style T-format: expenses/losses left, incomes/gains right, Net Profit balancing into Capital. Click any figure to drill into
+      <a href="/pnl-detail">the account detail</a> (each posting line is traceable to its document).</td></tr>
+  <tr><td><a href="/accounting/balance-sheet">Balance Sheet</a></td><td>Tally-style T-format: liabilities/capital left, assets right — what we own vs owe today.</td></tr>
+  <tr><td><a href="/accounting/trial-balance">Trial Balance</a></td><td>Every account's debit/credit total — must net 0.00. The auditor's first stop.</td></tr>
+  <tr><td><a href="/accounting/day-book">Day Book</a></td><td>All journal activity for one day, with Vch Type, Vch No and narration — Tally-style.</td></tr>
+  <tr><td><a href="/accounting/cash-book">Cash Book</a></td><td>Cash in/out per day with running balance.</td></tr>
+  <tr><td><a href="/accounting/ageing">AR/AP Ageing</a></td><td>Who owes us (and whom we owe) by days overdue — chase the red buckets.</td></tr>
+</table>
+
+<h3>8.2 Costing &amp; budgets</h3>
+<figure class="wide">
+  <img src="/static/img/docs/h8_costing.png" alt="Cost Control report by cost center and element">
+  <figcaption><b>Fig 8.</b> <b>Cost Control</b>: the same expenses sliced by cost center
+  (shop / lab / HQ) and cost element (direct / indirect) — unit cost per eye test at the bottom.</figcaption>
+</figure>
+<p class="step"><b class="n">1.</b> <a href="/accounting/costing">Cost Control</a>: expenses by
+   <b>cost element</b> (direct vs indirect) and <b>cost center</b> (shop vs lab vs HQ) — unit-cost
+   analysis per eye test, per job. This is how you find which branch or activity bleeds.</p>
+<p class="step"><b class="n">2.</b> <a href="/accounting/cost-centers">Cost Centers</a> &amp;
+   <a href="/accounting/costing">elements</a>: create your own dimensions.</p>
+<p class="step"><b class="n">3.</b> <a href="/accounting/budgets">Budgets</a>: enter monthly budget
+   per account → <a href="/reports/budgets">Budget vs Actual</a> shows the variance in red/green.</p>
+
+<h3>8.3 Tax &amp; year-end</h3>
+<p class="step"><b class="n">1.</b> <a href="/gst">GST Summary (GSTR-1)</a>: taxable sales by rate —
+   your VAT return source. Settings in <a href="/tax-settings">Tax Settings</a>; codes in
+   <a href="/taxes">Taxes</a>.</p>
+<p class="step"><b class="n">2.</b> <a href="/accounting/financial-years">Financial Years</a>:
+   open/close the year and carry opening balances.</p>
+<p class="step"><b class="n">3.</b> Depreciation: <a href="/assets">Assets → Run depreciation</a>
+   (Part 10) or a manual journal. Year-end closing entries via
+   <a href="/accounting/journal">Manual Journal</a>.</p>
+
+<h3>8.4 The management reports suite</h3>
+<ul>
+  <li><a href="/reports">Management Reports</a> — the hub: sales trends, top products, margins, exports.</li>
+  <li><a href="/reports/brands">Margins by Brand</a> — which frame brands actually earn.</li>
+  <li><a href="/reports/productivity">Staff Productivity</a> — sales per salesperson (feeds commissions).</li>
+  <li><a href="/reports/budgets">Budget vs Actual</a>, <a href="/reports/stock">Stock date-wise</a>.</li>
+  <li><a href="/reports/builder">Ad-hoc Report Builder</a> — pick a dataset (sales, stock…), filters
+      and columns, run it, export CSV. The escape hatch for “management wants a weird report”.</li>
+  <li>Exports everywhere: <a href="/reports/export/sales.xlsx">sales.xlsx</a>,
+      <a href="/reports/export/inventory.xlsx">inventory.xlsx</a>,
+      <a href="/reports/export/pnl.pdf">pnl.pdf</a>, plus per-report CSV buttons.</li>
+</ul>
+<div class="check">✓ Your month-end checklist: run depreciation → post payroll (Part 10) →
+   recurring journals (rent) → bank recon → then read P&amp;L → Budget vs Actual → Ageing →
+   Balance Sheet → export the pack. On training data, P&amp;L should show the 3-month story with
+   a profit in months 1 and 3.</div>
+
+<!-- ==================================================== PART 9 -->
+<h2 id="p9">Part 9 — Service, warranty, lab &amp; insurance</h2>
+<p><span class="role r-mgr">manager</span> <i>Narration: after-sales is trust — and margin.
+A frame that comes back with a loose hinge is either a cost or a loyalty moment, depending on
+how smoothly the ticket flows.</i></p>
+<figure class="wide">
+  <img src="/static/img/docs/h11_service.png" alt="Service tickets list">
+  <figcaption><b>Fig 16.</b> <b>Service Tickets</b>: received → in-workshop → ready →
+  delivered, free under warranty or paid with parts.</figcaption>
+</figure>
+<ul>
+  <li><b>Service Tickets</b> (<a href="/service/tickets">list</a>) — loose hinge, nose-pad swap:
+      open a ticket (free under <a href="/warranty">warranty</a> or paid), move it
+      received → in-workshop → ready → delivered. Paid tickets post income + parts used.</li>
+  <li><b>Lab Jobs</b> (<a href="/lab/jobs">list</a>) — every surfacing/fitting job traced:
+      surfaced → fitted → ready → delivered, with promised date, so staff can answer
+      “is my glasses ready?”. Progressive orders create one automatically from the sales order.</li>
+  <li><b>Warranties</b> (<a href="/warranty">register</a>) — 12-month frame warranties registered
+      at sale; <b>claim</b> against one when the customer returns; claims approve/reject/replace.</li>
+  <li><b>Calibration &amp; AMC</b> (<a href="/calibrations">list</a>) — annual maintenance
+      contracts for optometry equipment (auto next-due).</li>
+  <li><b>Insurance Claims</b> (<a href="/insurance">list</a>) — bill Bupa / Tawuniya / MedGulf
+      directly: claim per customer/policy → submitted → approved → paid (or rejected), with the
+      patient's share computed from coverage. Receivables track the insurer's balance.</li>
+  <li><b>Corporate Accounts</b> (<a href="/corporate">list</a>) — company/insurance bulk accounts
+      with agreed discounts; their invoices flow to AR like any customer.</li>
+</ul>
+<div class="check">✓ Open a warranty ticket + an insurance claim on training data — then watch
+   the <a href="/accounting/receivables">insurer's receivable</a> and the
+   <a href="/accounting/pnl">service income</a> lines.</div>
+
+<!-- ==================================================== PART 10 -->
+<h2 id="p10">Part 10 — Assets &amp; people (HR, payroll, commissions)</h2>
+<p><span class="role r-admin">admin</span> Assets and people are the fixed side of the shop.</p>
+
+<h3>10.1 Fixed assets</h3>
+<figure class="wide">
+  <img src="/static/img/docs/h13_assets.png" alt="Asset register with depreciation actions">
+  <figcaption><b>Fig 13.</b> The <b>Asset Register</b>: cost, shop, depreciation profile and
+  the three actions — Run depreciation, Maintain, Dispose.</figcaption>
+</figure>
+<p class="step"><b class="n">1.</b> <a href="/asset-types">Asset Types</a>: define categories with
+   depreciation profiles (straight-line %, useful life) — phoropters, edgers, furniture, IT.</p>
+<p class="step"><b class="n">2.</b> <a href="/assets">Asset Register</a> → add asset (type, cost,
+   shop, date). Then: <b>Run depreciation</b> (posts the monthly expense),
+   <b>Maintain</b> (service visit with cost), <b>Dispose</b> (sell/scrap with gain/loss).</p>
+<div class="check">✓ After depreciating: P&amp;L depreciation line grows;
+   <a href="/accounting/balance-sheet">Balance Sheet</a> shows net book value = cost − accumulated.</div>
+
+<h3>10.2 HR core</h3>
+<p class="step"><b class="n">1.</b> <a href="/staff">Staff</a>: employees with role, shop, salary,
+   <b>commission plan</b> (margin % on sales, purchase commission for purchasers) and documents.</p>
+<p class="step"><b class="n">2.</b> <a href="/hr">HR Management</a>: leave requests (staff apply →
+   manager decides; entitlement balances per year), <b>attendance</b> (45-day log on training data),
+   <b>staff loans</b> (EMI tracking), <b>documents</b> (Iqama/passport/certificates with expiry —
+   feeds the <a href="/compliance">Compliance Register</a>), EOSB accrual.</p>
+
+<h3>10.3 Payroll &amp; incentives</h3>
+<p class="step"><b class="n">1.</b> <a href="/payroll">Payroll</a> → <b>Run payroll</b> for the
+   month: salaries + commissions − loans − advances → payslips (printable via
+   <span class="kbd">/payslip/&lt;slip-no&gt;/print</span>) and the journal posts
+   (Dr salary expense · Cr bank · Cr deductions).</p>
+<p class="step"><b class="n">2.</b> <a href="/freelancers">Freelancers</a>: external promoters on
+   sale-value % — <b>Payout</b> settles what you owe them.</p>
+<p class="step"><b class="n">3.</b> <a href="/staff">Staff → Pay commissions</a>: settle earned
+   commissions (from <a href="/reports/productivity">Productivity</a>).</p>
+<div class="check">✓ After a payroll run + commission payout: P&amp;L payroll/commission expense;
+   <a href="/accounting/receivables">advances/loans</a> receivable reduced; trial balance 0.00.</div>
+
+<!-- ==================================================== PART 11 -->
+<h2 id="p11">Part 11 — Multi-shop: transfers, sync, franchise, governance</h2>
+<p><span class="role r-admin">admin</span> Run the chain, not just a shop.</p>
+<ul>
+  <li><b>Shops &amp; Branches</b> (<a href="/shops">list</a>) — every branch with manager,
+      per-shop performance. The <a href="/shops">Shops</a> page is the network dashboard.</li>
+  <li><b>Transfers</b> (<a href="/transfers">list</a>) — HQ sends stock: create transfer →
+      receiving shop confirms → in-transit clears into that shop's stock. (Covered in Part 6.5.)</li>
+  <li><b>Sync Console</b> (<a href="/sync">open</a>) — how shop nodes talk to HQ: each branch
+      registers, pushes its local changes (sales, customers, GRNs…) and pulls the masters
+      (products, prices, accounts). The <b>merge log</b> shows every applied change with conflict
+      handling — the mechanism that later consolidates into the central database.</li>
+</ul>
+
+<h3>11.1 Hands-on with the Sync Console (one-to-one and one-to-many)</h3>
+<figure class="wide">
+  <img src="/static/img/docs/crop_sync_shop.png" alt="Shop sync console with central URL, outbox count and Run sync now button">
+  <figcaption><b>Fig 9.</b> The <b>shop</b> Sync Console: central URL + shop ID, pending
+  outbox count, and the <b>Run sync now (push + pull)</b> button that does one full round-trip.</figcaption>
+</figure>
+<figure class="wide">
+  <img src="/static/img/docs/crop_sync_fanout2.png" alt="HQ fan-out simulator with Run fan-out check button highlighted">
+  <figcaption><b>Fig 10.</b> The <b>HQ</b> Sync Console fan-out simulator: press
+  <b>Run fan-out check</b> and each registered shop lists exactly what its next pull would
+  deliver (and what a fresh shop would bootstrap).</figcaption>
+</figure>
+<p>The sync story has two directions and both are visible on one page:</p>
+<ul>
+  <li><b>Shop → HQ (one-to-one push).</b> On a shop node, the Sync Console shows the central
+      URL and this shop's ID. Make a change (edit a customer, take a sale), press
+      <b>Run sync now</b>, and watch the outbox drain: every change appears in HQ's
+      <b>Recent merge activity</b> as <span class="badge ok">applied</span>. Append-only
+      documents (sales, GRNs, journals, backorders) replay idempotently; edits to shop-owned
+      masters (customers, serials, assets, staff) merge <b>last-writer-wins</b> — the newest
+      write wins, older updates are ignored and logged as
+      <i>“LWW: older update ignored”</i>.</li>
+  <li><b>HQ → shops (one-to-many fan-out).</b> On the HQ node, the Sync Console lists every
+      registered branch with its token and offers a <b>Fan-out simulator</b>: press
+      <b>Run fan-out check</b> to see, per shop, what its next pull would deliver (and what a
+      brand-new shop would bootstrap). Change a price at HQ, run the check — every shop is
+      lined up to receive <span class="badge info">products ×1</span> on its next sync.</li>
+</ul>
+<p class="step"><b class="n">1.</b> On the <b>shop</b> node create a customer
+   (“Sync Demo Patient”), press <b>Run sync now</b>.</p>
+<p class="step"><b class="n">2.</b> On the <b>HQ</b> node open <a href="/sync">Sync Console</a> →
+   the merge log shows <span class="mono">customers / insert / applied</span> for that shop.</p>
+<p class="step"><b class="n">3.</b> At HQ change any product price
+   (<a href="/products">Products &amp; Prices</a>), then on the shop node press
+   <b>Run sync now</b> again — the shop's price now matches HQ.</p>
+<p class="step"><b class="n">4.</b> Try to edit that product's price <b>on the shop</b> and sync:
+   HQ rejects it (HQ-owned master) and logs it for review — one pricing authority for the
+   whole chain.</p>
+<div class="check">✓ Read the <b>What HQ propagates after a shop pushes</b> table on the HQ Sync
+   Console: which cases fan out to all shops, which stay at HQ, and why (transfers vs stock
+   ledgers vs customer ownership). That table IS the sync policy of the company.</div>
+
+<ul>
+  <li><b>Franchise &amp; Royalties</b> (<a href="/franchise">list</a>) — some branches are
+      franchises: royalty % + fixed monthly fee, computed on their sales, billed as a payable.</li>
+  <li><b>Approvals</b> (<a href="/approvals">queue</a>) — the governance heart: approval
+      <i>rules</i> (e.g. expenses over 1,000 need manager) route documents to deciders;
+      approve/reject with reasons. Everything auditable.</li>
+  <li><b>Tasks &amp; Follow-ups</b> (<a href="/tasks">list</a>) — assign, track, close.</li>
+  <li><b>Audit Trail</b> (<a href="/audit">log</a>) — every record change, who and when, plus
+      the <a href="/backup">backup</a> download.</li>
+</ul>
+<div class="check">✓ Create an approval rule (expense &gt; 1,000), post a big expense as
+   cashier-role, decide it as manager — then read the trail on <a href="/audit">audit</a>.</div>
+
+<!-- ==================================================== PART 12 -->
+<h2 id="p12">Part 12 — Growth: camps, campaigns, subscriptions &amp; AI recommendations</h2>
+<p><span class="role r-mgr">manager</span> The marketing &amp; engagement toolbox.</p>
+
+<h3>12.1 Eye camps &amp; leads</h3>
+<p class="step"><b class="n">1.</b> <a href="/camps">Eye Camps</a> → new camp (name, venue, dates,
+   target). <b>Add leads</b> from screening days (name + phone + remark).</p>
+<p class="step"><b class="n">2.</b> <b>Convert</b> a lead when they visit → becomes a customer
+   (linked to the camp, so you can measure camp ROI in the
+   <a href="/funnel">funnel</a> and <a href="/reports">reports</a>).</p>
+
+<h3>12.2 Promotions &amp; campaigns</h3>
+<p class="step"><b class="n">1.</b> <a href="/promotions">Promotions</a> → date-ranged discount
+   campaigns (e.g. “Ramadan 15% on sunglasses”). Apply at POS; <b>End</b> a promo when done.</p>
+<p class="step"><b class="n">2.</b> <a href="/messages">Messages</a>: templates (SMS/WhatsApp),
+   send to customer segments, full message log; <a href="/feedback">Feedback</a> captures
+   ratings; <a href="/referrals">Referrals</a> reward customers who bring friends
+   (reward → loyalty points); <a href="/birthdays">Birthdays</a> lists today's birthday
+   customers for a quick win.</p>
+
+<h3>12.3 Contact-lens subscriptions</h3>
+<p class="step"><b class="n">1.</b> <a href="/subscriptions">CL Subscriptions</a>: sell a
+   6/12-month lens plan (auto-reminder of the next pack); track status active → paused → ended.
+   Predictable revenue + better compliance for the customer.</p>
+
+<h3>12.4 AI Sales Recommendations — what it is and how to use it</h3>
+<div class="check">✓ <b>What it is:</b> a built-in recommender that scores the catalogue for a
+   specific customer and tells your staff <i>what to offer next</i> and <i>why</i>.
+   Open <a href="/recommendations">Growth → AI Recommendations</a>, pick a customer
+   (+ optional budget) and get the top products with human-readable reasons:
+   “age 40+ progressive benefit”, “high prescription → high-index lens”,
+   “screen-use blue filter”, “previous brand affinity”, “within budget”,
+   “platinum tier premium pick”.</div>
+<p class="step"><b class="n">1.</b> Behind the scenes it is a transparent <b>rule + similarity
+   engine</b> (not a black box): it reads the customer's <b>latest eye exam</b> (sphere/cylinder
+   powers), <b>age</b>, <b>past purchases</b> (brand affinity), <b>loyalty tier</b> and the
+   <b>budget</b> you enter, then scores every frame/lens/contact-lens product:</p>
+<ul>
+  <li>age ≥ 40 → progressive lenses score higher (presbyopia signal)</li>
+  <li>strong prescription (|power| ≥ 4) → high-index lenses</li>
+  <li>screen workers / blue-light naming → blue-cut lenses</li>
+  <li>outdoor/naming → photochromic; brand they bought before → +affinity</li>
+  <li>price within (or slightly above) the stated budget → ranked, over-budget penalised</li>
+  <li>platinum customers → premium picks; everything shown with its reasons</li>
+</ul>
+<p class="step"><b class="n">2.</b> Use it at the counter: open the page with the customer picked
+   (or call <span class="kbd">/api/recommendations?customer=ID&amp;budget=1500</span> — the same
+   engine the POS uses) and walk the customer through the top 3. It also integrates with
+   <a href="/tryon">Photo Try-On</a> and the <a href="/try3d">3D Glasses Studio</a>: show the
+   recommended frame on their photo or in 3D before they decide.</p>
+
+<h3>12.5 Virtual try-on &amp; 3D studio</h3>
+<ul>
+  <li><a href="/tryon">Photo Try-On</a> — upload/take a photo, overlay frames from the catalogue,
+      share with the customer.</li>
+  <li><a href="/try3d">3D Glasses Studio</a> — rotate real 3D frame models, lens tint preview.</li>
+  <li><b>Customer self-service portal</b> — the <span class="kbd">/shop</span> public pages:
+      catalogue (<a href="/shop/c/frames">frames kind</a>, <a href="/shop/c/lenses">lenses kind</a> —
+      any product kind), product pages, and
+      <a href="/shop/book">online appointment booking</a> (confirmations appear in
+      <a href="/appointments">Appointments</a>; see <a href="/shop/booked">booked list</a>).</li>
+</ul>
+<div class="check">✓ Run a camp → convert 2 leads → sell one of them using
+   <a href="/recommendations">AI Recommendations</a> + <a href="/tryon">try-on</a> — then see the
+   whole journey on the <a href="/funnel">funnel</a>.</div>
+
+<!-- ==================================================== PART 13 -->
+<h2 id="p13">Part 13 — Administration: products, users, audit, backup</h2>
+<p><span class="role r-admin">admin</span>
+<i>Narration: administration is small but mighty — the product catalogue is the single source
+of truth for prices chain-wide, users define who can do what, and the audit trail answers
+“who changed this?” months later.</i></p>
+<figure class="wide">
+  <img src="/static/img/docs/h17_products.png" alt="Products and Prices admin page">
+  <figcaption><b>Fig 11.</b> <b>Products &amp; Prices</b> — kind, brand, cost, price, tax code
+  and HSN per item; every price change is versioned in the price-change audit trail.</figcaption>
+</figure>
+<figure class="wide">
+  <img src="/static/img/docs/h18_users.png" alt="User accounts admin page with roles">
+  <figcaption><b>Fig 12.</b> <b>User Accounts</b>: create staff logins per role, force
+  first-login password change, deactivate leavers.</figcaption>
+</figure>
+<ul>
+  <li><b>Products &amp; Prices</b> (<a href="/products">catalogue</a>) — create/edit products
+      (kind: frame / sunglass / lens / contact lens / solution / accessory / service; cost, price,
+      tax code, brand, category, HSN, barcode). Every price change is versioned in the
+      <b>price-change audit trail</b>.</li>
+  <li><b>Chart of Accounts</b> (<a href="/coa">list</a> + <a href="/coa/import">CSV import</a>) —
+      the spine every posting lands on. Add accounts here; imports skip existing codes.
+      <span class="role r-all">note:</span> resetting transactions never touches this.</li>
+  <li><b>Taxes</b> (<a href="/taxes">codes</a>, <a href="/tax-settings">settings</a>,
+      <a href="/gst">return</a>).</li>
+  <li><b>Users &amp; Roles</b> (<a href="/users">list</a>) — create staff logins with a role
+      (admin/manager/accountant/optometrist/technician/cashier), reset passwords, deactivate.
+      First login forces a password change; <a href="/password">change your own</a> any time.</li>
+  <li><b>Doctors</b> (<a href="/doctors">list</a>) — consulting optometrists for exams and
+      appointments.</li>
+  <li><b>Suppliers</b> (<a href="/suppliers">list</a>) — vendor master with balances.</li>
+  <li><b>Audit &amp; Backup</b> (<a href="/audit">trail</a>, <a href="/portability">port file</a>) —
+      the SQLite file is downloadable; schedule regular backups. For a portable,
+      version-safe JSON backup see <a href="#p14">Part 14</a>.</li>
+  <li><b>Financial Years</b> (<a href="/accounting/financial-years">list</a>) — year rollover,
+      opening balances.</li>
+</ul>
+
+<!-- ==================================================== PART 14 -->
+<h2 id="p14">Part 14 — Configuration, access control &amp; data portability</h2>
+<p>Everything in this Part lives in <b>System → Administration</b> and is admin-only.
+None of it needs a restart or a code change: the Settings screen writes the same
+<code>config.yaml</code> file you can also edit by hand.</p>
+
+<h3>14.1 Settings &amp; Company — one screen for every configurable value</h3>
+<p class="step"><b class="n">1.</b> Open <a href="/settings">System → Settings &amp; Company</a>.
+The form has four blocks: <b>Company profile</b> (legal &amp; trade name, tagline, address,
+phones, WhatsApp, e-mail, website, GSTIN, PAN, CIN, drug licence, bank details, UPI,
+registered HQ, invoice terms &amp; note), <b>App identity</b> (on-screen name, logo path/URL),
+<b>Print layouts</b> per audience, and <b>Default audience per report</b>.</p>
+<p class="step"><b class="n">2.</b> Set the trade name to <i>Silvan Opticals</i>, GSTIN, the
+Kochi address and the bank line; press <b>Save settings</b>. The file
+<code>config.yaml</code> is rewritten (fully commented — open it and edit freely if you
+prefer files over forms).</p>
+<div class="check">✓ Every report header now prints your trade name, address and GSTIN.
+Open <a href="/accounting/trial-balance">Trial Balance</a> — the banner shows the new
+identity immediately; no restart.</div>
+<h4>Print layouts per audience</h4>
+<p>Every printable page can be printed <i>for an audience</i>: customer, manager, director,
+vendor or auditor. Each audience has its own note line, signature line and element toggles
+(address, GSTIN, contacts, bank, logo, tagline, printed-by, page numbers). The app picks a
+sensible default audience per report family (invoices → customer, P&amp;L → manager,
+balance sheet → director, trial balance/day book → auditor, purchase invoices → vendor).</p>
+<p class="step"><b class="n">3.</b> In Settings → Print layouts, set the <i>customer</i>
+header note to “Thank you for your business!” and the signature line to “Customer
+signature”; un-tick <i>show bank</i> for <i>manager</i>. Save.</p>
+<div class="check">✓ Open <a href="/accounting/balance-sheet?for=customer">Balance Sheet?for=customer</a>
+— customer layout (bank + GSTIN visible, customer signature block at the foot). Now open the
+same page with <code>?for=manager</code>: bank row gone, “Internal — for branch management”
+note instead. A yellow “Printed for: …” banner (screen only, never printed) always tells you
+which layout you are seeing.</div>
+<div class="check">✓ Set <code>defaults</code> in Settings (e.g. Balance Sheet → director).
+From then on plain <a href="/accounting/balance-sheet">/accounting/balance-sheet</a> prints
+the director layout automatically — the <code>?for=</code> URL switch can still override it
+per print.</div>
+
+<h3>14.2 Role Access Matrix — decide who sees what, per role</h3>
+<p class="step"><b class="n">1.</b> Open <a href="/access">System → Role Access Matrix</a>.
+Rows are roles (admin … cashier), columns are screens grouped by sidebar section. Every cell
+is a 3-state switch: <b>Default</b> (follow the built-in policy), <b>On</b>, <b>Off</b>.</p>
+<p class="step"><b class="n">2.</b> Give the cashier the management reports: set
+<i>cashier → Reports</i> to <b>On</b> and save. Log in as the cashier (or check the
+sidebar preview) — <b>Management reports</b> appears in the menu immediately and the page
+opens.</p>
+<div class="check">✓ Set it back to <b>Off</b>: the link disappears from the cashier's
+sidebar <i>and</i> the URL itself now answers 403 — enforced in the middleware, not just
+hidden cosmetics. Built-in roles keep a sane floor (nobody can lose POS as a cashier
+without also losing their job description!).</div>
+
+<h3>14.3 Backup &amp; Restore — version-safe port files</h3>
+<p class="step"><b class="n">1.</b> Open <a href="/portability">System → Backup &amp; Restore</a>
+and press <b>Download port file</b>. You get <code>optiflow-port-YYYYMMDD-HHMM.json</code> —
+every table, uuid-keyed, with a schema fingerprint header.</p>
+<p class="step"><b class="n">2.</b> On another node (a shop, or a newer build) upload the
+file and choose <b>Restore</b> (wipe + snapshot, exactly as exported) or <b>Merge</b>
+(upsert by uuid: existing rows are updated, new rows inserted, unknown columns and missing
+tables are skipped, and cross-references are re-pointed through the uuid bridge — so it
+survives schema differences between versions).</p>
+<div class="check">✓ Export from HQ, merge into a fresh shop database: orphans 0, names and
+balances intact even when internal row ids differ. This is the mechanism the
+<a href="/sync">Sync Console</a> uses for shop→HQ consolidation.</div>
+
+<h3>14.4 Small but mighty: duplicate POs &amp; the training Word file</h3>
+<ul>
+  <li><b>Duplicate a purchase order</b> — open any old <a href="/purchasing">PO</a> and press
+      <b>Duplicate</b>: a fresh PO prefills with the same supplier and lines (edit freely
+      before saving), or use <i>New PO → copy from</i>.</li>
+  <li><b>Training guide as Word</b> — the <a href="/dashboard">Dashboard</a> button
+      <b>⤓ Training guide (Word)</b> (and the one at the top of this page) downloads the
+      complete course — same 14 parts + appendices, screenshots included — generated live
+      from these pages, so it never goes stale. Hand it to new joiners.</li>
+  <li><b>Tally-style statements</b> — <a href="/accounting/pnl">P&amp;L</a> and
+      <a href="/accounting/balance-sheet">Balance Sheet</a> now render the Tally T-format
+      (expenses/losses left, incomes/gains right, Net Profit balancing into the
+      Capital Account), and the <a href="/accounting/day-book">Day Book</a> carries
+      <b>Vch Type</b> and <b>Vch No</b> columns like Tally's Day Book.</li>
+</ul>
+
+<!-- ==================================================== APPENDIX A -->
+<h2 id="roles">Appendix A — Role matrix</h2>
+<table>
+  <tr><th>Area</th><th><span class="role r-admin">admin</span></th><th><span class="role r-mgr">manager</span></th><th><span class="role r-csh">cashier</span></th><th>Accountant / Optometrist / Technician</th></tr>
+  <tr><td>POS &amp; sales</td><td>✓</td><td>✓</td><td>✓ (till only)</td><td>accountant ✗ · optometrist ✓ · technician ✗</td></tr>
+  <tr><td>Customers &amp; clinic</td><td>✓</td><td>✓</td><td>customers only</td><td>optometrist/technician: exams, Rx, quick console</td></tr>
+  <tr><td>Stock &amp; purchasing</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td></tr>
+  <tr><td>Accounting &amp; GL</td><td>✓</td><td>reports only</td><td>✗</td><td>accountant: full GL, AP/AR, statements, payroll</td></tr>
+  <tr><td>HR &amp; payroll</td><td>✓</td><td>staff &amp; HR-lite</td><td>✗</td><td>accountant: payroll</td></tr>
+  <tr><td>Assets, franchise, sync</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
+  <tr><td>Reports &amp; growth tools</td><td>✓</td><td>✓</td><td>try-on/3D only</td><td>accountant: reports &amp; builder</td></tr>
+  <tr><td>Training Data (load/reset)</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td></tr>
+  <tr><td>Users, audit, backup</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
+  <tr><td>Settings, Access Matrix, Portability</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
+</table>
+
+<!-- ==================================================== APPENDIX B -->
+<h2 id="flows">Appendix B — Document flows &amp; journal effects</h2>
+<div class="flow">SELL:  QTN → SO(+deposit) → Deliver&amp;Invoice(SI) → receipt → (CN on return)
+BUY:   Reorder → PO → GRN(stock↑, input VAT) → PI(payable) → payment
+CASH:  shift(float) → sales → close(count, over/short) → cash book
+PETTY: float → top-up → spends → expense lines
+CLINIC: appointment → exam → Rx/recall → (CL fit) → recommendation → sale
+AFTER: warranty → ticket/claim → lab job → delivered</div>
+<table>
+  <tr><th>Document</th><th>Debit</th><th>Credit</th></tr>
+  <tr><td>Cash POS sale</td><td>Cash · COGS</td><td>Sales revenue · VAT · Stock</td></tr>
+  <tr><td>Credit sale (SI)</td><td>Accounts receivable · COGS</td><td>Sales revenue · VAT · Stock</td></tr>
+  <tr><td>Customer deposit</td><td>Cash</td><td>Customer advances (liability)</td></tr>
+  <tr><td>Credit note (return)</td><td>Sales returns · VAT</td><td>AR/Cash · Stock</td></tr>
+  <tr><td>GRN (goods in)</td><td>Stock (net) · Input VAT</td><td>GRN clearing</td></tr>
+  <tr><td>Supplier invoice (PI)</td><td>GRN clearing</td><td>Accounts payable</td></tr>
+  <tr><td>AP payment</td><td>Accounts payable</td><td>Cash/Bank</td></tr>
+  <tr><td>Expense</td><td>Expense account (+cost center)</td><td>Cash/Bank/Payable</td></tr>
+  <tr><td>Depreciation</td><td>Depreciation expense</td><td>Accumulated depreciation</td></tr>
+  <tr><td>Payroll</td><td>Salary expense</td><td>Bank · loans/advances · deductions</td></tr>
+</table>
+
+<!-- ==================================================== APPENDIX C -->
+<h2 id="routes">Appendix C — Full page catalogue</h2>
+<p>Every screen in the app, grouped exactly like the sidebar. admin sees all; other roles
+per <a href="#roles">Appendix A</a>.</p>
+<table>
+  <tr><th>Section</th><th>Pages</th></tr>
+  <tr><td>Overview</td><td><a href="/dashboard">Dashboard</a> (KPIs, charts, alerts, printable) · <a href="/search">Global Search</a> · <a href="/kpi">KPI feed</a></td></tr>
+  <tr><td>Selling</td><td><a href="/pos">POS</a> · <a href="/sales">Sales History</a> · <a href="/orders">Sales Orders</a> · <a href="/quotations">Quotations</a> · <a href="/credit-notes">Credit Notes</a> · <a href="/advances">Customer Advances</a> · printable <a href="/pos/receipt/1">POS receipt</a> &amp; <a href="/pos/invoice/1">tax invoice</a> (any sale number)</td></tr>
+  <tr><td>Inventory</td><td><a href="/inventory">Stock Levels</a> · <a href="/inventory/barcodes">Barcodes</a> · <a href="/inventory/movements">Movements</a> · <a href="/inventory/serials">Serials</a> · <a href="/inventory/adjust">Adjustment</a> · <a href="/inventory/damages">Damages</a> · <a href="/counts">Stock Counts</a> · <a href="/reorder">Reorder</a></td></tr>
+  <tr><td>Supply chain</td><td><a href="/purchasing">Purchase Orders</a> · <a href="/purchasing/new">New PO</a> · <a href="/purchasing/grns">GRNs</a> · <a href="/purchasing/invoices">Purchase Invoices</a> · <a href="/suppliers">Suppliers</a> · <a href="/procurement">Procurement Intelligence</a> · <a href="/transfers">Transfers</a></td></tr>
+  <tr><td>Customers</td><td><a href="/customers">Customers</a> · <a href="/customers/new">New</a> · <a href="/customers-duplicates">Duplicates/Merge</a> · <a href="/crm/recalls">Recalls</a> · <a href="/birthdays">Birthdays</a> · <a href="/referrals">Referrals</a> · <a href="/feedback">Feedback</a></td></tr>
+  <tr><td>Clinic</td><td><a href="/clinic/quick">Quick Console</a> · <a href="/exams">Eye Exams</a> · <a href="/exams/new">New Exam</a> · <a href="/appointments">Appointments</a> · <a href="/appointments/day">Diary</a> · <a href="/doctors">Doctors</a> · <a href="/prescriptions">Medical Prescriptions</a> · <a href="/tryon">Try-On</a> · <a href="/try3d">3D Studio</a></td></tr>
+  <tr><td>After-sales</td><td><a href="/service/tickets">Service Tickets</a> · <a href="/lab/jobs">Lab Jobs</a> · <a href="/warranty">Warranties</a> · <a href="/calibrations">Calibration/AMC</a> · <a href="/insurance">Insurance Claims</a> · <a href="/corporate">Corporate Accounts</a></td></tr>
+  <tr><td>General ledger</td><td><a href="/accounting">GL</a> · <a href="/accounting/journal">Manual Journal</a> · <a href="/accounting/journal/import">Journal CSV import</a> · <a href="/vouchers">Vouchers</a> · <a href="/recurring">Recurring</a> · <a href="/recon">Bank Recon</a> · <a href="/coa">Chart of Accounts</a> · <a href="/coa/import">COA import</a> · <a href="/accounting/financial-years">Financial Years</a></td></tr>
+  <tr><td>AR / AP / cash</td><td><a href="/accounting/receivables">Receivables</a> · <a href="/accounting/payables">Payables</a> · <a href="/expenses">Expenses</a> · <a href="/petty">Petty Cash</a></td></tr>
+  <tr><td>Statements</td><td><a href="/accounting/trial-balance">Trial Balance</a> · <a href="/accounting/pnl">P&amp;L</a> (Tally-style) · <a href="/pnl-detail">P&amp;L detail</a> · <a href="/accounting/balance-sheet">Balance Sheet</a> (Tally-style) · <a href="/accounting/day-book">Day Book</a> (Vch Type/No) · <a href="/accounting/cash-book">Cash Book</a> · <a href="/accounting/ageing">Ageing</a></td></tr>
+  <tr><td>Costing &amp; tax</td><td><a href="/accounting/costing">Cost Control</a> · <a href="/accounting/cost-centers">Cost Centers</a> · <a href="/accounting/budgets">Budgets</a> · <a href="/taxes">Taxes</a> · <a href="/tax-settings">Tax Settings</a> · <a href="/gst">GST/GSTR-1</a></td></tr>
+  <tr><td>Assets &amp; people</td><td><a href="/assets">Asset Register</a> · <a href="/asset-types">Asset Types</a> · <a href="/hr">HR Management</a> · <a href="/staff">Staff &amp; Commissions</a> · <a href="/freelancers">Freelancers</a> · <a href="/payroll">Payroll</a> · <a href="/compliance">Compliance Register</a></td></tr>
+  <tr><td>Network</td><td><a href="/shops">Shops</a> · <a href="/franchise">Franchise &amp; Royalties</a> · <a href="/sync">Sync Console</a></td></tr>
+  <tr><td>Insights</td><td><a href="/funnel">Funnel</a> · <a href="/reports">Management Reports</a> · <a href="/reports/brands">Brand Margins</a> · <a href="/reports/productivity">Productivity</a> · <a href="/reports/budgets">Budget vs Actual</a> · <a href="/reports/builder">Report Builder</a> · <a href="/reports/stock">Stock date-wise</a></td></tr>
+  <tr><td>Growth</td><td><a href="/camps">Eye Camps</a> · <a href="/promotions">Promotions</a> · <a href="/subscriptions">CL Subscriptions</a> · <a href="/recommendations">AI Recommendations</a> · <a href="/messages">Messages</a> · <a href="/shop">Customer Portal</a> · <a href="/shop/book">Book online</a></td></tr>
+  <tr><td>Governance</td><td><a href="/approvals">Approvals</a> · <a href="/tasks">Tasks</a> · <a href="/audit">Audit &amp; Backup</a></td></tr>
+  <tr><td>System</td><td><a href="/products">Products &amp; Prices</a> · <a href="/users">Users</a> · <a href="/settings">Settings &amp; Company</a> · <a href="/access">Role Access Matrix</a> · <a href="/portability">Backup &amp; Restore</a> · <a href="/password">My Password</a> · <a href="/help">User Guide</a> · <a href="/help/training">Guided Training</a> · <a href="/reports/training">Training Data</a> · <a href="/healthz">healthz</a></td></tr>
+</table>
+<p class="muted mt">Print this page (Ctrl/Cmd+P) — it is styled for paper. Sections 1–8 make a
+complete cashier→manager curriculum; 8–14 the management curriculum.</p>
+</div>
+{% endblock %}

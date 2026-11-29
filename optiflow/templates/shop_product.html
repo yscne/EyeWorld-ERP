@@ -1,0 +1,30 @@
+{% extends "shop_base.html" %}
+{% block shopcontent %}
+<div class="grid cols-2">
+  <div>
+    <img class="pimg" src="{{ img }}" alt="{{ p.name }}">
+  </div>
+  <div class="card">
+    <h3>{{ p.name }}</h3>
+    <div class="sku mono muted">{{ p.sku }} · {{ p.kind }}</div>
+    <p class="price">{{ p.price|money }}</p>
+    <p class="muted">{{ meta.blurb if meta else '' }}</p>
+    <p class="muted">Visit any OptiFlow branch — our opticians will confirm fit, lens options and any current promotions.</p>
+    <a class="btn" href="/shop/book">Book a viewing / exam</a>
+    <a class="btn secondary" href="/shop">← Back</a>
+  </div>
+</div>
+
+{% if related %}
+<h3 class="mt">You may also like</h3>
+<div class="grid cols-4">
+  {% for r in related %}
+  <a class="pcard" href="/shop/p/{{ r.id }}" style="color:inherit;text-decoration:none">
+    <img class="pimg" src="{{ pimg(r.sku, r.kind) }}" alt="{{ r.name }}">
+    <h3>{{ r.name }}</h3>
+    <div class="row"><span class="price">{{ r.price|money }}</span></div>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

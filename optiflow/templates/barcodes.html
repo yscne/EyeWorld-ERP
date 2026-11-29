@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mb0">Barcode Management</h1>
+    <p class="muted">In-store EAN-13 codes (200-range) for products without a supplier barcode. Codes are unique and check-digit validated.</p>
+  </div>
+  <form method="post" action="/inventory/barcodes/generate"
+        data-confirm="Generate in-store barcodes for {{ missing }} products without one?">
+    <button class="btn primary">Generate {{ missing }} Missing</button>
+  </form>
+</div>
+
+<table class="grid">
+  <thead><tr><th>SKU</th><th>Product</th><th>Barcode</th><th>Valid</th><th>Set / Fix</th></tr></thead>
+  <tbody>
+  {% for p in rows %}
+    <tr>
+      <td><b>{{ p.sku }}</b></td>
+      <td>{{ p.name }}</td>
+      <td class="mono">{{ p.barcode or '—' }}</td>
+      <td>{% if not p.barcode %}<span class="badge">none</span>
+          {% elif p.barcode[:3] == '200' %}<span class="badge ok">in-store</span>
+          {% else %}<span class="badge info">supplier</span>{% endif %}</td>
+      <td>
+        <form method="post" action="/inventory/barcodes/{{ p.id }}" class="form-row">
+          <input name="barcode" value="{{ p.barcode }}" placeholder="13-digit EAN" style="width:150px">
+          <button class="btn sm">Save</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

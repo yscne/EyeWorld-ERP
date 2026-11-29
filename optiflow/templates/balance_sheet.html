@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% set print_title = "Balance Sheet" %}
+{% set print_period = ('As of ' ~ (to_s or 'Today')) %}
+{% if shop_sel %}{% set print_period = print_period ~ ' · shop SH' ~ ("%02d"|format(shop_sel)) %}{% endif %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">{{ page_title }}
+  <form method="get" action="/accounting/balance-sheet" class="actions no-print">
+    <select name="shop" style="width:auto">
+      <option value="0">Consolidated (all shops)</option>
+      {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }} only</option>{% endfor %}
+    </select>
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}" style="width:auto">
+    <button class="btn sm">Apply</button>
+    {% if to_s or shop_sel %}<a class="btn sm secondary" href="/accounting/balance-sheet">All time</a>{% endif %}
+  </form>
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/balance-sheet.xlsx?shop={{ shop_sel }}&to={{ to_s }}">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/balance-sheet.csv?shop={{ shop_sel }}&to={{ to_s }}">Export CSV</a>
+</h1>
+<p class="muted">The Balance Sheet is a snapshot: <b>what the business owns</b> (assets), <b>what it owes</b> (liabilities), and what's left for the owner (equity). Assets = Liabilities + Equity, always.</p>
+
+<div class="card">
+  <h3>Balance Sheet{% if shop_sel %} — SH{{ "%02d"|format(shop_sel) }}{% endif %} <span class="muted small">(Tally-style T-format)</span></h3>
+  <p class="muted small no-print">Liabilities on the left, assets on the right — the two sides must always match.</p>
+  <table class="tbl t-format">
+    <thead><tr><th>Liabilities</th><th class="num">Amount</th><th>Assets</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td>Capital Account</td><td></td><td>Fixed Assets</td><td></td></tr>
+      {% for r in d.equity_rows %}
+      <tr><td style="padding-left:22px" class="mono">{{ r.code }} {{ r.name }}</td><td class="num">{{ r.balance|money }}</td><td></td><td></td></tr>
+      {% endfor %}
+      {% if d.balance > 0.005 %}
+      <tr><td style="padding-left:22px">Net Profit (current)</td><td class="num">{{ d.balance|money }}</td><td></td><td></td></tr>
+      {% endif %}
+      <tr class="grp"><td>Loans &amp; Current Liabilities</td><td></td><td>Current Assets</td><td></td></tr>
+      {% for r in d.liability_rows %}
+      <tr><td style="padding-left:22px" class="mono">{{ r.code }} {{ r.name }}</td><td class="num">{{ r.balance|money }}</td><td></td><td></td></tr>
+      {% endfor %}
+      {% for r in d.fixed_assets %}
+      <tr><td></td><td></td><td style="padding-left:22px" class="mono">{{ r.code }} {{ r.name }}</td><td class="num">{{ r.balance|money }}</td></tr>
+      {% endfor %}
+      {% for r in d.current_assets %}
+      <tr><td></td><td></td><td style="padding-left:22px" class="mono">{{ r.code }} {{ r.name }}</td><td class="num">{{ r.balance|money }}</td></tr>
+      {% endfor %}
+      {% if d.balance < -0.005 %}
+      <tr class="totals-row"><td></td><td></td><td><b>Net Loss (current)</b></td><td class="num neg"><b>{{ (-d.balance)|money }}</b></td></tr>
+      {% endif %}
+    </tbody>
+    <tfoot><tr><th>Total</th><th class="num">{{ (d.liabilities + d.equity + (d.balance if d.balance > 0 else 0))|money }}</th>
+      <th>Total</th><th class="num">{{ (d.assets + (-d.balance if d.balance < 0 else 0))|money }}</th></tr></tfoot>
+  </table>
+</div>
+    {% if d.balance and d.balance > 0.01 %}
+    <p class="note warn small">Out of balance by {{ d.balance|money }} — retained-earnings roll-forward pending period close.</p>
+    {% endif %}
+{% include "_print_footer.html" %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Margins by Brand
+  <form method="get" action="/reports/brands" class="actions">
+    <select name="months"><option value="1" {{ 'selected' if months == 1 }}>1 month</option>
+      <option value="3" {{ 'selected' if months == 3 }}>3 months</option>
+      <option value="6" {{ 'selected' if months == 6 }}>6 months</option>
+      <option value="12" {{ 'selected' if months == 12 }}>12 months</option></select>
+    <button class="btn sm ghost">Apply</button></form>
+</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Brand</th><th class="num">Revenue</th><th class="num">Cost</th><th class="num">Gross margin</th><th>Margin %</th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td><b>{{ r.brand }}</b></td><td class="num">{{ r.revenue|money }}</td><td class="num">{{ r.cost|money }}</td>
+    <td class="num">{{ (r.revenue - r.cost)|money }}</td>
+    <td><span class="badge {{ 'ok' if r.margin_pct >= 50 else ('warn' if r.margin_pct >= 30 else 'danger') }}">{{ r.margin_pct }}%</span></td></tr>
+{% else %}<tr><td colspan="5" class="empty">No sales in the period.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

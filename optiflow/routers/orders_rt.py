@@ -1,0 +1,424 @@
+"""Sales orders & customer advances (order lifecycle + deposit ledger)."""
+import json
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import auth
+from ..db import get_main_session
+from ..models import (Customer, Product, Quotation, QuotationLine, SalesOrder,
+                      SalesOrderLine, Sale, CustomerAdvance, POLine, Supplier)
+from ..services import orders as order_svc
+from ..web import render, redirect, parse_date
+
+router = APIRouter()
+
+
+# ------------------------------------------------------- print / export
+def _doc_workbook(title: str, doc, lines, cust) -> "object":
+    """Shared openpyxl builder for sales orders and quotations."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    buf = io.BytesIO()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = title
+    head_fill = PatternFill("solid", fgColor="1F3A5F")
+    head_font = Font(color="FFFFFF", bold=True)
+    ws.append([f"{title}: {doc.number or doc.id}"])
+    ws.append([f"Date: {doc.order_date.strftime('%d/%m/%Y') if getattr(doc, 'order_date', None) else doc.created_at.strftime('%d/%m/%Y')}"])
+    ws.append([f"Customer: {(cust.code + ' — ' if cust and cust.code else '') + (cust.name if cust else 'Walk-in')}"])
+    ws.append([f"Customer ID: {cust.id if cust else '-'}"])
+    ws.append([f"Status: {doc.status}"])
+    ws.append([])
+    cols = ["#", "Item", "Qty", "Unit price", "Tax %", "Line total"]
+    ws.append(cols)
+    for c in ws[ws.max_row]:
+        c.fill, c.font = head_fill, head_font
+    for i, l in enumerate(lines, 1):
+        ws.append([i, l.description, l.qty, l.unit_price, l.tax_rate,
+                   round(l.qty * l.unit_price - getattr(l, "discount", 0) or 0, 2)])
+    ws.append([])
+    ws.append(["", "", "", "", "Subtotal", round(doc.subtotal or 0, 2)])
+    ws.append(["", "", "", "", "Tax", round(doc.tax or 0, 2)])
+    ws.append(["", "", "", "", "TOTAL", round(doc.total or 0, 2)])
+    for col, w in zip("ABCDEF", [5, 46, 8, 12, 8, 13]):
+        ws.column_dimensions[col].width = w
+    if getattr(doc, "note", ""):
+        ws.append([])
+        ws.append(["Note:", doc.note])
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+def _xlsx_response(buf, filename: str):
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(
+        buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/orders/{order_id}/print")
+def order_print(order_id: int, request: Request, user=Depends(auth.require_user),
+                db: Session = Depends(get_main_session)):
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    lines = db.execute(select(SalesOrderLine).where(
+        SalesOrderLine.order_id == order_id)).scalars().all()
+    cust = db.get(Customer, order.customer_id) if order.customer_id else None
+    return render(request, "order_print.html", {
+        "user": user, "order": order, "lines": lines, "cust": cust,
+        "page_title": f"Print {order.number}"})
+
+
+@router.get("/orders/{order_id}/export.xlsx")
+def order_export(order_id: int, user=Depends(auth.require_user),
+                 db: Session = Depends(get_main_session)):
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    lines = db.execute(select(SalesOrderLine).where(
+        SalesOrderLine.order_id == order_id)).scalars().all()
+    cust = db.get(Customer, order.customer_id) if order.customer_id else None
+    buf = _doc_workbook("Sales Order", order, lines, cust)
+    return _xlsx_response(buf, f"order-{order.number or order.id}.xlsx")
+
+
+@router.get("/orders")
+def orders_list(request: Request, user=Depends(auth.require_user),
+                db: Session = Depends(get_main_session),
+                status: str = "", customer_id: int = 0,
+                q: str = "", paid: str = ""):
+    from ..models import CustomerAdvance
+    stmt = select(SalesOrder).order_by(SalesOrder.id.desc()).limit(200)
+    if status:
+        stmt = stmt.where(SalesOrder.status == status)
+    if customer_id:
+        stmt = stmt.where(SalesOrder.customer_id == customer_id)
+    rows = db.execute(stmt).scalars().all()
+    if q:
+        needle = q.strip().lower()
+        cust_ids = {c.id for c in db.execute(select(Customer)).scalars()
+                    if needle in (c.name or "").lower()
+                    or needle in (c.phone or "").lower()}
+        rows = [o for o in rows
+                if needle in (o.number or "").lower()
+                or o.customer_id in cust_ids]
+    # advance (partial payment) state per order
+    adv_by_order: dict[int, float] = {}
+    if rows:
+        advs = db.execute(
+            select(CustomerAdvance).where(
+                CustomerAdvance.order_id.in_([o.id for o in rows]))).scalars().all()
+        for a in advs:
+            adv_by_order[a.order_id] = round(
+                adv_by_order.get(a.order_id, 0.0) + a.amount - a.applied - a.refunded, 2)
+    if paid == "yes":
+        rows = [o for o in rows if adv_by_order.get(o.id, 0.0) > 0.009]
+    elif paid == "no":
+        rows = [o for o in rows if adv_by_order.get(o.id, 0.0) <= 0.009]
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    totals = {
+        "open_value": round(sum(o.total for o in rows if o.status in ("open", "partial")), 2),
+        "open_count": sum(1 for o in rows if o.status in ("open", "partial")),
+        "completed": sum(1 for o in rows if o.status == "completed"),
+        "advance_paid": round(sum(v for v in adv_by_order.values() if v > 0), 2),
+        "part_paid": sum(1 for o in rows if adv_by_order.get(o.id, 0.0) > 0.009
+                         and o.status in ("open", "partial")),
+    }
+    return render(request, "orders.html",
+                  {"user": user, "rows": rows, "custs": custs, "totals": totals,
+                   "adv_by_order": adv_by_order,
+                   "f_status": status, "f_customer": customer_id,
+                   "f_q": q, "f_paid": paid,
+                   "page_title": "Sales Orders"})
+
+
+@router.get("/orders/new")
+def order_new(request: Request, user=Depends(auth.require_user),
+              db: Session = Depends(get_main_session),
+              quotation_id: int = 0, customer_id: int = 0):
+    from ..models import QuotationLine
+    products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
+                          .order_by(Product.name)).scalars().all()
+    customers = db.execute(select(Customer).order_by(Customer.name)).scalars().all()
+    prefill, quote = [], None
+    if quotation_id:
+        quote = db.get(Quotation, quotation_id)
+    if quote:
+        qlines = db.execute(select(QuotationLine).where(
+            QuotationLine.quotation_id == quote.id)).scalars().all()
+        prefill = [{"product_id": ql.product_id or 0, "description": ql.description,
+                    "qty": ql.qty, "unit_price": ql.price, "tax_rate": ql.tax_rate}
+                   for ql in qlines]
+    return render(request, "order_new.html",
+                  {"user": user, "products": products, "customers": customers,
+                   "quote": quote, "prefill": prefill, "f_customer": customer_id,
+                   "page_title": "New Sales Order"})
+
+
+@router.post("/orders/new")
+async def order_create(request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    form = await request.form()
+    try:
+        lines = json.loads(form.get("lines") or "[]")
+    except json.JSONDecodeError:
+        lines = []
+    if not isinstance(lines, list):
+        lines = []
+    qid = int(form.get("quotation_id", 0) or 0) or None
+    from ..models import Quotation
+    if qid and not db.get(Quotation, qid):
+        qid = None
+    try:
+        order = order_svc.create_sales_order(
+            db, shop_id=1, customer_id=int(form.get("customer_id", 0) or 0) or None,
+            lines=lines, user_id=user.id, quotation_id=qid,
+            expected_date=form.get("expected_date") or None,
+            discount=float(form.get("discount", 0) or 0),
+            note=form.get("note", ""),
+        )
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order.id}")
+
+
+@router.get("/orders/{order_id}")
+def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
+               db: Session = Depends(get_main_session)):
+    from ..models import CustomerAdvance
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    lines = db.execute(select(SalesOrderLine).where(
+        SalesOrderLine.order_id == order_id)).scalars().all()
+    cust = db.get(Customer, order.customer_id) if order.customer_id else None
+    deliveries = db.execute(select(Sale).where(Sale.order_id == order_id)
+                            .order_by(Sale.id)).scalars().all()
+    balance = order_svc.advance_balance(db, order.customer_id) if order.customer_id else 0.0
+    advances = db.execute(select(CustomerAdvance)
+                          .where(CustomerAdvance.order_id == order_id)
+                          .order_by(CustomerAdvance.id)).scalars().all()
+    collected = round(sum(a.amount for a in advances)
+                      - sum(a.refunded for a in advances), 2)
+    from ..models import Quotation
+    quote = db.get(Quotation, order.quotation_id) if order.quotation_id else None
+    from .. import auth as _auth
+    from ..services import procurement
+    po_links = []
+    for po in procurement.linked_pos(db, order):
+        pls = db.execute(select(POLine).where(POLine.po_id == po.id)).scalars().all()
+        sup = db.get(Supplier, po.supplier_id)
+        po_links.append({
+            "po": po,
+            "supplier": sup.name if sup else f"#{po.supplier_id}",
+            "qty": sum(float(p.qty) for p in pls),
+            "received": sum(float(p.received_qty or 0) for p in pls),
+        })
+    shorts = procurement.short_lines(db, order)
+    return render(request, "order_view.html",
+                  {"user": user, "order": order, "lines": lines, "cust": cust,
+                   "deliveries": deliveries, "adv_balance": balance, "quote": quote,
+                   "advances": advances, "collected": collected,
+                   "remaining": order_svc.order_balance(db, order),
+                   "po_links": po_links, "shorts": shorts,
+                   "promised": procurement.promised_date(db, order),
+                   "can_procure": _auth.has_perm(user, "purchasing"),
+                   "page_title": order.number})
+
+
+# ------------------------------------------------- back-to-back procurement
+@router.get("/orders/{order_id}/procure")
+def procure_form(order_id: int, request: Request,
+                 user=Depends(auth.require_perm("purchasing")),
+                 db: Session = Depends(get_main_session)):
+    """Wizard: pick supplier + qty for each sales-order line that needs
+    buying; one PO per supplier is created on submit."""
+    from ..services import procurement
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    shorts = procurement.short_lines(db, order)
+    rows = []
+    for s in shorts:
+        cands = procurement.supplier_candidates(db, s["product_id"])
+        rows.append({
+            **s,
+            "suppliers": cands,
+            "last_cost": procurement.last_cost(db, s["product_id"]),
+            "product": db.get(Product, s["product_id"]),
+        })
+    if not rows:
+        return redirect(f"/orders/{order_id}")
+    return render(request, "procure.html", {
+        "user": user, "order": order, "rows": rows,
+        "page_title": f"Create Purchases — {order.number}",
+    })
+
+
+@router.post("/orders/{order_id}/procure")
+async def procure_submit(order_id: int, request: Request,
+                         user=Depends(auth.require_perm("purchasing")),
+                         db: Session = Depends(get_main_session)):
+    from ..services import procurement
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    form = await request.form()
+    selections = []
+    for so_line_id in form.getlist("so_line_id"):
+        try:
+            qty = float(form.get(f"qty_{so_line_id}", 0) or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        if qty <= 0:
+            continue
+        supplier = form.get(f"supplier_{so_line_id}", "")
+        if not supplier:
+            raise HTTPException(400, "pick a supplier for every line you buy")
+        cost = form.get(f"cost_{so_line_id}", "")
+        expected_raw = form.get(f"expected_{so_line_id}", "")
+        selections.append({
+            "so_line_id": int(so_line_id),
+            "supplier_id": int(supplier),
+            "qty": qty,
+            "unit_cost": float(cost) if cost else 0.0,
+            "expected": parse_date(expected_raw)
+            if expected_raw else None,
+        })
+    if not selections:
+        raise HTTPException(400, "nothing to buy — enter a quantity on at least one line")
+    procurement.create_purchases_for_order(db, order=order, user_id=user.id,
+                                           selections=selections)
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/convert/{qid}")
+def order_convert(qid: int, user=Depends(auth.require_user),
+                  db: Session = Depends(get_main_session)):
+    """Convert a quotation into a Sales Order (no stock/ledger impact)."""
+    from ..models import Quotation, QuotationLine
+    q = db.get(Quotation, qid)
+    if not q or q.sale_id or q.order_id:
+        raise HTTPException(404, "quotation not found or already converted")
+    qlines = db.execute(select(QuotationLine).where(
+        QuotationLine.quotation_id == q.id)).scalars().all()
+    lines = [{"product_id": ql.product_id, "description": ql.description,
+              "qty": ql.qty, "unit_price": ql.price, "discount": ql.discount,
+              "tax_rate": ql.tax_rate,
+              "rx": {"eye": ql.rx_eye, "sph": ql.rx_sph, "cyl": ql.rx_cyl,
+                     "axis": ql.rx_axis, "add": ql.rx_add, "dia": ql.rx_dia,
+                     "bc": ql.rx_bc} if ql.rx_eye else None}
+             for ql in qlines if ql.qty > 0]
+    try:
+        order = order_svc.create_sales_order(
+            db, shop_id=q.shop_id, customer_id=q.customer_id, lines=lines,
+            user_id=user.id, quotation_id=q.id, discount=q.discount,
+            note=q.note, )
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    q.order_id = order.id
+    db.commit()
+    return redirect(f"/orders/{order.id}")
+
+
+@router.post("/orders/{order_id}/collect")
+async def order_collect(order_id: int, request: Request,
+                        user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    """Collect a part payment (advance) scoped to this sales order.
+
+    Booked as a proper customer advance with a journal entry
+    (dr cash/bank, cr customer deposits); consumed first when the
+    order is delivered/invoiced.
+    """
+    form = await request.form()
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    if not order.customer_id:
+        raise HTTPException(400, "order has no customer — cannot take an advance")
+    try:
+        order_svc.add_advance(
+            db, shop_id=order.shop_id, customer_id=order.customer_id,
+            amount=float(form.get("amount", 0) or 0),
+            method=form.get("method", "cash"),
+            note=str(form.get("note", "") or f"Part payment on {order.number}"),
+            user_id=user.id, order_id=order.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/{order_id}/deliver")
+async def order_deliver(order_id: int, request: Request, user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    form = await request.form()
+    qtys = {}
+    for key, val in form.items():
+        if key.startswith("deliver_"):
+            try:
+                q = float(val or 0)
+            except ValueError:
+                continue
+            if q > 0:
+                qtys[int(key.split("_", 1)[1])] = q
+    try:
+        order_svc.deliver_order(db, order_id, qtys, user_id=user.id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/{order_id}/cancel")
+async def order_cancel(order_id: int, request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    try:
+        order_svc.cancel_order(db, order_id, user_id=user.id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+# ------------------------------------------------------------------ advances
+
+@router.post("/advances/add")
+async def advance_add_v2(request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    """Accounted advance collection (JE: cash/bank vs customer deposits)."""
+    form = await request.form()
+    try:
+        adv = order_svc.add_advance(
+            db, shop_id=int(form.get("shop_id", 1) or 1),
+            customer_id=int(form.get("customer_id", 0) or 0),
+            amount=float(form.get("amount", 0) or 0),
+            method=form.get("method", "cash"),
+            note=form.get("note", ""), user_id=user.id,
+            order_id=int(form["order_id"]) if form.get("order_id") else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    back = form.get("back") or "/advances"
+    return redirect(back)
+
+
+@router.post("/advances/{adv_id}/refund")
+async def advance_refund(adv_id: int, request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    try:
+        order_svc.refund_advance(db, adv_id, user_id=user.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return redirect("/advances")

@@ -1,0 +1,14 @@
+{# Audience-driven report footer: configurable note + signature line (System → Settings → report layouts). Included at the end of printable reports. #}
+{% set _f_layout = optiflow_report_layout(request.query_params.get('for') if request is defined else none, print_title | default('', true)) %}
+{% if _f_layout.footer_note or _f_layout.signature_line %}
+<div class="print-foot" style="margin-top:28px">
+  {% if _f_layout.footer_note %}<div class="muted" style="font-size:12px">{{ _f_layout.footer_note }}</div>{% endif %}
+  {% if _f_layout.signature_line %}
+  <table style="width:100%;margin-top:34px;font-size:12px"><tr>
+    <td style="border-top:1px solid #999;width:40%;padding-top:4px">{{ _f_layout.signature_line }}</td>
+    <td style="width:20%"></td>
+    <td style="border-top:1px solid #999;width:40%;padding-top:4px">Received by</td>
+  </tr></table>
+  {% endif %}
+</div>
+{% endif %}

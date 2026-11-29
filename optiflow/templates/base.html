@@ -1,0 +1,57 @@
+{% extends "base_head.html" %}
+{% block body %}
+<div class="topbar">
+  <button id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation menu"
+          aria-expanded="false" aria-controls="sidebar-nav">☰</button>
+  <img class="logo" src="{{ identity.logo }}" alt="{{ identity.name }}">
+  <span class="brand-lockup">
+    <span class="appname">SILVAN</span>
+    <span class="brand-sub">EYE WORLD</span>
+  </span>
+  <span class="mode-badge">{{ app_mode() }}</span>
+  <span class="spacer"></span>
+  <form class="topsearch" action="/search" method="get">
+    <input type="search" name="q" placeholder="Search… (⏎)" aria-label="Global search">
+  </form>
+  <nav class="topnav" aria-label="Primary">
+    {% for link in nav_items[:4] %}
+    <a class="navlink {{ 'active' if link.path == active_nav }}" href="{{ link.path }}">{{ link.label }}</a>
+    {% endfor %}
+    <div class="nav-more">
+      <button class="navlink nav-more-btn" aria-haspopup="true" aria-expanded="false">More<span class="more-caret">▾</span></button>
+      <div class="nav-more-menu" role="menu">
+        {% for link in nav_items[4:] %}
+        <a role="menuitem" class="{{ 'active' if link.path == active_nav }}" href="{{ link.path }}">{{ link.label }}</a>
+        {% endfor %}
+        <div class="menu-sep" role="separator"></div>
+        {% if user.role == "admin" %}<a role="menuitem" href="/users">👤 User accounts</a>{% endif %}
+        <a role="menuitem" href="/password">🔑 Change password</a>
+        <form action="/logout" method="get"><button type="submit" role="menuitem">⎋ Logout</button></form>
+      </div>
+    </div>
+  </nav>
+  <a class="btn sm secondary help-chip" href="/help" title="{{ help_tip or 'Open the user guide' }}">?</a>
+  <div class="userbox">
+    <span class="who" tabindex="0" aria-label="Signed in as {{ user.username }} ({{ user.role }})">{{ user.username }} <span class="badge info">{{ user.role }}</span>
+      <span class="who-tip" role="tooltip">{{ user.full_name or user.username }} · role: {{ user.role }}{{ " · shop-scoped" if user.shop_id else " · all shops" }}</span>
+    </span>
+    {% if user.role == "admin" %}<a class="btn sm secondary" href="/selftest" title="Use-case self-test">✓ Self-test</a>{% endif %}
+  </div>
+</div>
+<div class="layout">
+  <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+  <aside class="sidebar" id="sidebar-nav">
+    <div id="nav-tree" class="of-tree"></div>
+    <script>
+      OFTree.init(document.getElementById("nav-tree"),
+                  {{ sidebar_json | safe }},
+                  {activePath: {{ active_nav | tojson }},
+                   storageKey: "nav-" + ({{ user.role | tojson }})});
+    </script>
+    <div class="side-foot">{{ identity.name }} · {{ app_mode()|upper }} node<br>OptiFlow Retail Suite</div>
+  </aside>
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>Import complete</h1>
+  <p class="sub">File <b>{{ filename }}</b> imported in <b>{{ mode }}</b> mode —
+  {{ imported }} rows written. Counts below are per table: rows imported from the
+  file (source rows in brackets). Tables marked “not in this version” were skipped,
+  not fatal.</p>
+</div>
+<div class="card" style="max-width:720px">
+<table class="tbl">
+  <thead><tr><th>Table</th><th class="num">Imported</th><th class="num">Source</th><th>Note</th></tr></thead>
+  <tbody>
+  {% for t, r in report.items() %}
+  <tr>
+    <td class="mono">{{ t }}</td>
+    <td class="num">{{ r.imported }}</td>
+    <td class="num">{{ r.source }}</td>
+    <td>{% if r.missing_table %}<span class="badge warn">not in this version</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="hint">Next steps: check the <a href="/dashboard">dashboard</a> totals, then
+run a fresh <a href="/portability">export</a> so your new baseline is safely stored.</p>
+</div>
+{% endblock %}

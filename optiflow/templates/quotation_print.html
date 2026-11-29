@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+{% set print_title = "QUOTATION" %}
+{% include "_print_header.html" with context %}
+<div class="card doc-sheet">
+  <div class="doc-head">
+    <div>
+      <h2 class="mb0">{{ q.number or ('Quote #' ~ q.id) }}</h2>
+      <div class="muted">Status: {{ q.status }} · valid quotation, prices as quoted</div>
+    </div>
+    <table class="tbl mono" style="max-width:340px">
+      <tr><td>Customer</td><td>{% if cust %}#{{ cust.id }} — {{ cust.name }}{% if cust.phone %} ({{ cust.phone }}){% endif %}{% else %}Walk-in{% endif %}</td></tr>
+      <tr><td>Date</td><td>{{ q.created_at.strftime('%d/%m/%Y') if q.created_at else '' }}</td></tr>
+    </table>
+  </div>
+  <table class="tbl mt">
+    <thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th>
+      <th class="num">Tax %</th><th class="num">Line total</th></tr></thead>
+    <tbody>
+      {% for l in lines %}
+      <tr><td>{{ loop.index }}</td><td>{{ l.description }}</td>
+        <td class="num">{{ "%.0f"|format(l.qty) }}</td>
+        <td class="num">{{ "%.2f"|format(l.price) }}</td>
+        <td class="num">{{ l.tax_rate }}</td>
+        <td class="num">{{ "%.2f"|format(l.line_total) }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="5" class="num">Subtotal</td><td class="num">{{ "%.2f"|format(q.subtotal or 0) }}</td></tr>
+      <tr><td colspan="5" class="num">Tax</td><td class="num">{{ "%.2f"|format(q.tax or 0) }}</td></tr>
+      <tr class="grand"><td colspan="5" class="num"><b>TOTAL</b></td><td class="num"><b>{{ q.total|inr }}</b></td></tr>
+    </tfoot>
+  </table>
+  <p class="muted small mt">This quotation is not a tax invoice. To convert it into an order,
+  open it and choose "Convert to order".</p>
+  <div class="mt" style="display:flex;gap:120px;padding-top:40px">
+    <div class="muted small">Customer acceptance</div>
+    <div class="muted small">For {{ identity.name }}</div>
+  </div>
+</div>
+<div class="actions mt no-print">
+  <button class="btn primary" onclick="window.print()">🖨 Print</button>
+  <a class="btn secondary" href="/quotations/{{ q.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
+  <a class="btn ghost" href="/quotations/{{ q.id }}">← Back to quotation</a>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

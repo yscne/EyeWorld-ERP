@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ identity.name }}</title>
+<link rel="stylesheet" href="/static/style.css?v=of16">
+<link rel="icon" href="/static/logo.svg">
+<script src="/static/js/of_tree.js?v=of16"></script>
+<script src="/static/js/of_ui.js?v=of16" defer></script>
+<script>window.OF_BASE = {{ request.scope.get('of_base', '') | tojson }}; window.OF_HELP = {{ (help_tip or '') | tojson }};</script>
+</head>
+<body{% if help_tip %} data-help="{{ help_tip }}"{% endif %}{% if bg().image %} style="--bg-image: url('{{ bg().image }}'); --bg-image-opacity: {{ bg().image_opacity }}; --bg-tint: {{ bg().tint }};"{% endif %}>
+{% block body %}{% endblock %}
+</body>
+</html>

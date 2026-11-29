@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">HR Management <span class="muted small">{{ year }}</span></h1>
+
+<div class="grid2">
+<div class="card">
+<h3>Leave requests</h3>
+<table class="tbl"><thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th class="num">Days</th><th>Status</th><th></th></tr></thead><tbody>
+{% for lr, st in leave_reqs %}
+<tr><td>{{ st.name }}</td><td>{{ lr.kind }}</td>
+    <td class="small">{{ lr.start_date.strftime('%d/%m/%Y') }} &rarr; {{ lr.end_date.strftime('%d/%m/%Y') }}</td>
+    <td class="num">{{ lr.days }}</td>
+    <td><span class="badge {{ 'ok' if lr.status == 'approved' else ('danger' if lr.status == 'rejected' else 'warn') }}">{{ lr.status }}</span></td>
+    <td>{% if lr.status == 'pending' %}
+      <form method="post" action="/hr/leave/{{ lr.id }}/decide" class="actions">
+        <button name="decision" value="approve" class="btn sm ok">Approve</button>
+        <button name="decision" value="reject" class="btn sm danger">Reject</button>
+      </form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No leave requests.</td></tr>{% endfor %}
+</tbody></table>
+<details class="mt"><summary class="muted">+ New leave request</summary>
+  <form method="post" action="/hr/leave" class="form-row mt">
+    <div class="field"><label>Employee</label><select name="staff_id" required>{% for s in staff_all %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Type</label><select name="kind"><option value="annual">annual</option><option value="sick">sick</option><option value="unpaid">unpaid</option></select></div>
+    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="start_date" required></div>
+    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="end_date" required></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Submit</button></div>
+  </form>
+</details>
+</div>
+
+<div class="card">
+<h3>Leave balances {{ year }} <span class="muted small">(entitlement &minus; taken)</span></h3>
+<table class="tbl"><thead><tr><th>Employee</th><th class="num">Entitlement</th><th class="num">Taken</th><th class="num">Remaining</th></tr></thead><tbody>
+{% for b in balances %}
+<tr><td>{{ b.staff.name }}</td>
+    <td class="num">{{ b.entitlement }}</td>
+    <td class="num">{{ b.taken }}</td>
+    <td class="num {{ 'danger' if b.remaining < 0 else 'ok' }}">{{ b.remaining }}</td></tr>
+{% else %}<tr><td colspan="4" class="empty">No active staff.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+</div>
+
+<div class="grid2">
+<div class="card">
+<h3>Staff documents <span class="muted small">(expiry watch)</span></h3>
+<table class="tbl"><thead><tr><th>Employee</th><th>Document</th><th>Number</th><th>Expires</th></tr></thead><tbody>
+{% for sd, st in docs %}
+<tr><td>{{ st.name }}</td><td>{{ sd.doc_type }}</td><td class="mono">{{ sd.number }}</td>
+    <td>{% if sd.expires_on %}{% if sd.expires_on < today %}<span class="badge danger">EXPIRED</span> {% endif %}
+        <span class="{{ 'danger' if sd.expires_on < warn_date else '' }}">{{ sd.expires_on.strftime('%d/%m/%Y') }}</span>
+        {% else %}&mdash;{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="empty">No documents on file.</td></tr>{% endfor %}
+</tbody></table>
+<details class="mt"><summary class="muted">+ Add document</summary>
+  <form method="post" action="/hr/docs" class="form-row mt">
+    <div class="field"><label>Employee</label><select name="staff_id" required>{% for s in staff_all %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Type</label><select name="doc_type"><option value="aadhaar">aadhaar</option><option value="passport">passport</option><option value="contract">contract</option><option value="license">license</option></select></div>
+    <div class="field"><label>Number</label><input name="number"></div>
+    <div class="field"><label>Expires</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="expires_on"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>
+  </form>
+</details>
+</div>
+
+<div class="card">
+<h3>Attendance <span class="muted small">(latest days)</span></h3>
+<form method="post" action="/hr/attendance" class="form-row">
+  <div class="field"><label>Day</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}"></div>
+  <div class="field"><label>&nbsp;</label><button class="btn sm">Save marks below</button></div>
+</form>
+<table class="tbl"><thead><tr><th>Employee</th><th>Mark for {{ today_iso }}</th></tr></thead><tbody>
+{% for st in staff_all %}
+<tr><td>{{ st.name }}</td>
+    <td><select name="status_{{ st.id }}" form="attform-{{ st.id }}" disabled>
+      <option value="present">present</option><option value="absent">absent</option>
+      <option value="leave">leave</option><option value="half">half day</option></select></td></tr>
+{% endfor %}
+</tbody></table>
+<p class="muted small">Use the quick form: select a day and save default &ldquo;present&rdquo; for everyone, then edit exceptions.</p>
+<form id="attform-{{ staff_all[0].id if staff_all else 0 }}" method="post" action="/hr/attendance">
+  <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}" hidden>
+</form>
+</div>
+</div>
+
+<div class="grid2">
+<div class="card">
+<h3>Staff loans / advances</h3>
+<table class="tbl"><thead><tr><th>Employee</th><th class="num">Amount</th><th class="num">Monthly</th><th class="num">Outstanding</th><th>Starts</th></tr></thead><tbody>
+{% for loan, st in loans %}
+<tr><td>{{ st.name }}</td><td class="num">{{ loan.amount|money }}</td>
+    <td class="num">{{ loan.monthly_installment|money }}</td>
+    <td class="num {{ 'ok' if loan.outstanding == 0 else 'warn' }}">{{ loan.outstanding|money }}</td>
+    <td class="mono small">{{ loan.start_month }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No loans.</td></tr>{% endfor %}
+</tbody></table>
+<details class="mt"><summary class="muted">+ New loan</summary>
+  <form method="post" action="/hr/loans" class="form-row mt">
+    <div class="field"><label>Employee</label><select name="staff_id" required>{% for s in staff_all %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Amount</label><input type="number" step="0.01" name="amount" required></div>
+    <div class="field"><label>Months</label><input type="number" name="months" value="3" min="1"></div>
+    <div class="field"><label>Start month</label><input name="start_month" placeholder="{{ now_month }}"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>
+  </form>
+</details>
+</div>
+
+<div class="card">
+<h3>Gratuity (Payment of Gratuity Act)</h3>
+<table class="tbl"><thead><tr><th>Employee</th><th class="num">Salary basis</th><th class="num">Years</th><th class="num">Factor</th><th class="num">Accrued</th></tr></thead><tbody>
+{% for e in eosb %}
+<tr><td>{{ e.name }}</td>
+    <td class="num">{{ e.salary_basis|money }}</td>
+    <td class="num">{{ e.years }}</td>
+    <td class="num">{{ e.factor }}</td>
+    <td class="num">{{ e.accrued|money }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No active staff.</td></tr>{% endfor %}
+</tbody></table>
+<form method="post" action="/hr/eosb/accrue" class="mt">
+  <button class="btn warn">Post this month's EOSB accrual to the GL</button>
+</form>
+<p class="muted small">15/26 of monthly wages per completed year. Accrual posts monthly to account 2280 (gratuity provision).</p>
+</div>
+</div>
+{% endblock %}

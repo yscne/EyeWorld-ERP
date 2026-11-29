@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Lab Job Queue</h1>
+<div class="card">
+  <details><summary class="muted">+ New lab job</summary>
+    <form method="post" action="/lab/jobs" class="form-row mt">
+      <div class="field"><label>Customer *</label>
+        <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Sale # (optional)</label><input name="sale_id" type="number"></div>
+      <div class="field"><label>Rx summary</label><input name="rx_summary" placeholder="R:-2.00-0.50x175 L:-1.75"></div>
+      <div class="field"><label>Lab</label><input name="lab_name" value="in-store"></div>
+      <div class="field"><label>Promised</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="promised_on"></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Create job</button></div>
+    </form>
+  </details>
+</div>
+<div class="card">
+{% if rows %}
+<table class="tbl"><thead><tr><th>Job</th><th>Customer</th><th>Rx</th><th>Lab</th><th>Status</th><th>Promised</th><th>Advance to</th></tr></thead><tbody>
+{% for j in rows %}
+<tr>
+  <td class="mono">{{ j.number }}</td>
+  <td><a href="/customers/{{ j.customer_id }}">{{ custs[j.customer_id].name if j.customer_id in custs else j.customer_id }}</a></td>
+  <td class="mono">{{ j.rx_summary or '—' }}</td>
+  <td>{{ j.lab_name }}</td>
+  <td><span class="badge {{ 'ok' if j.status in ('ready','delivered') else ('info' if j.status != 'cancelled' else 'danger') }}">{{ j.status }}</span></td>
+  <td class="muted">{{ j.promised_on.strftime('%d/%m/%Y') if j.promised_on else '—' }}</td>
+  <td>
+    <form method="post" action="/lab/jobs/{{ j.id }}/status" class="form-row" style="gap:6px">
+      <select name="status">
+        {% for st in ['ordered','surfaced','edged','fitted','ready','delivered','cancelled'] %}
+        <option value="{{ st }}" {{ 'selected' if st == j.status }}>{{ st }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn sm">Set</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}<div class="empty">No lab jobs yet. Lens orders with progressives/surfacing should be tracked here.</div>{% endif %}
+</div>
+{% endblock %}

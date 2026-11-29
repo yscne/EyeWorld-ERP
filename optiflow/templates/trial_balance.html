@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set print_title = "Trial Balance" %}
+{% set print_period = ((from_s or 'Beginning') ~ ' → ' ~ (to_s or 'Today')) if (from_s or to_s) else 'All time' %}
+{% if shop_sel %}{% set print_period = print_period ~ ' · shop SH' ~ ("%02d"|format(shop_sel)) %}{% endif %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">{{ page_title }}
+  <form method="get" action="/accounting/trial-balance" class="actions no-print">
+    <select name="shop" style="width:auto">
+      <option value="0">Consolidated (all shops)</option>
+      {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }} only</option>{% endfor %}
+    </select>
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}" style="width:auto">
+    <span class="muted">to</span>
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}" style="width:auto">
+    <button class="btn sm">Apply</button>
+    {% if from_s or to_s or shop_sel %}<a class="btn sm secondary" href="/accounting/trial-balance">All time</a>{% endif %}
+  </form>
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/trial-balance.xlsx?shop={{ shop_sel }}&from={{ from_s }}&to={{ to_s }}">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/trial-balance.csv?shop={{ shop_sel }}&from={{ from_s }}&to={{ to_s }}">Export CSV</a>
+</h1>
+<p class="muted">The Trial Balance lists every account with its total debits and credits. <b>Debits must equal credits</b> — if they don't, something was posted wrongly. It's the accountant's first health check before drawing up the P&amp;L and Balance Sheet.</p>
+<div class="card">
+<table class="tbl">
+<thead><tr><th>Code</th><th>Account</th><th>Type</th><th class="num">Debits</th><th class="num">Credits</th><th class="num">Balance</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr>
+  <td class="mono">{{ r.code }}</td>
+  <td>{{ r.name }}</td>
+  <td><span class="badge info">{{ r.type }}</span></td>
+  <td class="num">{{ r.debit|money }}</td>
+  <td class="num">{{ r.credit|money }}</td>
+  <td class="num">{{ r.balance|money }}</td>
+</tr>
+{% endfor %}
+</tbody>
+<tfoot><tr><th colspan="3">Totals</th><th class="num">{{ tot_d|money }}</th><th class="num">{{ tot_c|money }}</th><th class="num">{{ (tot_d - tot_c)|money }}</th></tr></tfoot>
+</table>
+<p class="muted small">{% if (tot_d - tot_c)|round(2) == 0 %}<b>Balanced</b> — debits equal credits.{% else %}<span class="badge bad">Out of balance</span> by {{ (tot_d - tot_c)|round(2) }}.{% endif %}</p>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

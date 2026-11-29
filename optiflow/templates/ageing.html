@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set print_title = ('Receivables (AR)' if kind == 'ar' else 'Payables (AP)') ~ ' Ageing' %}
+{% set print_period = 'As of today' %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">{{ 'Receivables (AR)' if kind == 'ar' else 'Payables (AP)' }} Ageing
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/ageing.xlsx?kind={{ kind }}">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/ageing.csv?kind={{ kind }}">Export CSV</a>
+</h1>
+<div class="card no-print">
+  <form method="get" action="/accounting/ageing" class="form-row">
+    <div class="field"><label>Ledger</label>
+      <select name="kind">
+        <option value="ar" {{ 'selected' if kind == 'ar' }}>Accounts Receivable — customers</option>
+        <option value="ap" {{ 'selected' if kind == 'ap' }}>Accounts Payable — suppliers</option>
+      </select></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Show ageing</button></div>
+  </form>
+</div>
+
+<div class="card mt">
+  <h3>Bucket totals</h3>
+  <table class="tbl"><thead><tr>
+    {% for b in buckets %}<th class="num">{{ b }}</th>{% endfor %}
+    <th class="num">Grand total</th></tr></thead><tbody>
+    <tr>{% for b in buckets %}
+      <td class="num {{ 'danger' if b == '90+' and totals[b] else '' }}">{{ totals[b]|money }}</td>{% endfor %}
+      <td class="num strong">{{ grand|money }}</td></tr>
+  </tbody></table>
+</div>
+
+<div class="card mt">
+  <h3>Open items (oldest first)</h3>
+  <table class="tbl"><thead><tr>
+    <th>{{ 'Customer' if kind == 'ar' else 'Supplier' }}</th><th>Document</th><th>Created</th>
+    <th>Due</th><th class="num">Balance</th><th>Bucket</th><th class="num">Days overdue</th></tr></thead><tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r.partner.name if r.partner else '#' ~ (r.item.customer_id if kind == 'ar' else r.item.supplier_id) }}</td>
+      <td class="mono">{{ r.item.number or ('SALE-' ~ r.item.sale_id if kind == 'ar' else 'INV-' ~ r.item.id) }}</td>
+      <td>{{ r.item.created_at.strftime('%d/%m/%Y') }}</td>
+      <td>{{ r.item.due_date.strftime('%d/%m/%Y') if r.item.due_date else '—' }}</td>
+      <td class="num">{{ r.balance|money }}</td>
+      <td><span class="badge {{ 'warn' if r.bucket == 'not_due' else ('danger' if r.bucket == '90+' else 'info') }}">{{ r.bucket }}</span></td>
+      <td class="num {{ 'danger' if r.overdue > 90 else '' }}">{{ r.overdue if r.overdue > 0 else 0 }}</td>
+    </tr>
+  {% else %}<tr><td colspan="7" class="empty">Nothing open — fully settled.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

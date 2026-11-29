@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <span class="badge {{ 'info' if mode == 'hq' else 'muted' }}">{{ mode }}</span>
+  <span class="sub">provision new branches, view health & sync tokens</span></h1>
+
+<div class="card">
+  <h3>Branches ({{ rows|length }})</h3>
+  <table class="tbl"><thead><tr><th>Code</th><th>Name</th><th>Address</th><th>Phone</th>
+    <th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th><th>Sync token</th></tr></thead><tbody>
+  {% for s in rows %}
+  {% set stats = sales_stats.get(s.id) %}
+  <tr><td class="mono">{{ s.code }}</td><td>{{ s.name }}</td>
+    <td class="muted">{{ s.address or '—' }}</td><td>{{ s.phone or '—' }}</td>
+    <td class="num">{{ stats[0] if stats else 0 }}</td>
+    <td class="num">{{ (stats[1] if stats else 0)|money }}</td>
+    <td>{{ staff_by_shop.get(s.id, [])|length }}</td>
+    <td class="mono muted">{{ s.token[:12] }}…</td></tr>
+  {% endfor %}
+  </tbody></table>
+  <p class="muted mt">Adding a shop automatically provisions: <b>cost center</b> CC‑SHxx (branch P&amp;L and
+     expense dimensioning), a unique branch <b>code</b> for document numbering, a <b>sync token</b> for the
+     shop node's config, and an optional manager row. To open a branch as a standalone till, copy
+     <code>config-shop.yaml</code> to the shop machine, set <code>shop_id</code> to the new shop's ID and
+     paste its sync token.</p>
+</div>
+
+{% if mode == 'hq' %}
+<div class="card">
+  <h3>Provision a new shop</h3>
+  <form method="post" action="/shops" class="form-row">
+    <div class="field"><label>Shop name</label><input name="name" required placeholder="OptiFlow …"></div>
+    <div class="field"><label>Code (optional — auto SHxx)</label><input name="code" placeholder="SH07"></div>
+    <div class="field"><label>Address</label><input name="address"></div>
+    <div class="field"><label>Phone</label><input name="phone"></div>
+    <div class="field"><label>Manager name (optional)</label><input name="manager_name" placeholder="creates a manager staff row"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Provision shop</button></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% set print_title = "Day Book" %}
+{% set print_period = day.strftime('%d/%m/%Y') %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">Day Book
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/day-book.xlsx?date={{ day.strftime('%Y-%m-%d') }}">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/day-book.csv?date={{ day.strftime('%Y-%m-%d') }}">Export CSV</a>
+</h1>
+<div class="card no-print">
+  <form method="get" action="/accounting/day-book" class="form-row">
+    <div class="field"><label>Date</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="date" value="{{ day.strftime('%d/%m/%Y') }}"></div>
+    <div class="field">&nbsp;</div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Show journal activity</button></div>
+  </form>
+</div>
+
+<div class="card mt">
+  <table class="tbl"><thead><tr><th>Date</th><th>Vch Type</th><th>Vch No</th><th>Narration / ledger lines</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
+  {% for r in rows %}
+    <tr><td class="mono">{{ r.entry.date.strftime('%H:%M') }}</td>
+        <td>{{ r.entry.source|vchtype }}</td>
+        <td class="mono">{{ r.entry.number }}</td>
+        <td>{{ r.entry.memo }}
+          <div class="muted small">
+          {% for l in r.lines %}{% if l.debit or l.credit %}{{ accs[l.account_id].code }} {{ accs[l.account_id].name }} — {{ 'Dr' if l.debit else 'Cr' }} {{ (l.debit or l.credit)|money }}{% if not loop.last %} · {% endif %}{% endif %}{% endfor %}
+          </div></td>
+        <td class="num">{{ r.dr|money }}</td>
+        <td class="num">{{ r.cr|money }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No journal entries on {{ day.strftime('%d/%m/%Y') }}.</td></tr>{% endfor %}
+  </tbody>
+  {% if rows %}<tfoot><tr><th colspan="4" class="num">Total</th>
+    <th class="num {{ 'ok' if (tot_dr - tot_cr)|round(2) == 0 else 'danger' }}">{{ tot_dr|money }}</th>
+    <th class="num">{{ tot_cr|money }}</th></tr></tfoot>{% endif %}
+  </table>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

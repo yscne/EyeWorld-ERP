@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Customer Referrals</h1>
+<div class="card">
+<details><summary class="muted">+ Record referral</summary>
+  <form method="post" action="/referrals" class="form-row mt">
+    <div class="field"><label>Referrer (existing customer)</label>
+      <select name="referrer_id" required>
+        <option value="">&mdash; choose &mdash;</option>
+        {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Referred (new customer)</label>
+      <select name="referred_id" required>
+        <option value="">&mdash; choose &mdash;</option>
+        {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Reward points</label><input name="reward_points" type="number" value="100"></div>
+    <div class="field"><label>Note</label><input name="note" placeholder="campaign / context"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>
+  </form>
+</details>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>When</th><th>Referrer</th><th>Referred</th><th class="num">Points</th><th>Status</th><th></th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td class="small">{{ r.created_at.strftime('%d/%m/%Y') }}</td>
+    <td><a href="/customers/{{ r.referrer_id }}">{{ cust_map[r.referrer_id].name if r.referrer_id in cust_map else r.referrer_id }}</a></td>
+    <td><a href="/customers/{{ r.referred_id }}">{{ cust_map[r.referred_id].name if r.referred_id in cust_map else r.referred_id }}</a></td>
+    <td class="num">{{ r.reward_points }}</td>
+    <td><span class="badge {{ 'ok' if r.status == 'rewarded' else 'warn' }}">{{ r.status }}</span></td>
+    <td>{% if r.status == 'pending' %}<form method="post" action="/referrals/{{ r.id }}/reward"><button class="btn sm">Reward points</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No referrals recorded yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

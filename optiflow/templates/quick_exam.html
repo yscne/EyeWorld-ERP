@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }}</h1>
+  <p class="sub">Built for optical technicians — capture a refraction in under a minute. Tab moves across, arrow keys step powers, everything else is optional.</p>
+</div>
+<form method="post" action="/clinic/quick" id="quick-form" autocomplete="off">
+<div class="grid cols-2">
+  <div class="card">
+    <h3>1 · Customer</h3>
+    <div class="field">
+      <label>Existing customer <small>(type to search)</small></label>
+      <input list="cust-list" id="cust-pick" placeholder="— new walk-in? leave blank —">
+      <datalist id="cust-list">
+        {% for c in recent %}<option value="{{ c.name }}" data-id="{{ c.id }}">{{ c.phone or "" }}</option>{% endfor %}
+      </datalist>
+      <input type="hidden" name="customer_id" id="customer_id" value="">
+    </div>
+    <div class="grid cols-2" style="gap:8px">
+      <div class="field"><label>New walk-in name</label><input name="new_name" id="new-name" placeholder="name only"></div>
+      <div class="field"><label>Phone (optional)</label><input name="new_phone" id="new-phone"></div>
+    </div>
+    <p class="hint" id="cust-status">Selected: none — a walk-in name creates a new customer.</p>
+  </div>
+  <div class="card">
+    <h3>2 · Refraction <span class="muted small">(OD = right · OS = left)</span></h3>
+    <table class="tbl quick-grid">
+      <thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add Power</th></tr></thead>
+      <tbody>
+      <tr><td><b>OD</b></td>
+        <td class="stepper">{% with name="od_sphere" %}{% include "_stepper.html" %}{% endwith %}</td>
+        <td class="stepper">{% with name="od_cylinder" %}{% include "_stepper.html" %}{% endwith %}</td>
+        <td class="stepper">{% with name="od_axis", step=5, int=True %}{% include "_stepper.html" %}{% endwith %}</td>
+        <td class="stepper">{% with name="od_add" %}{% include "_stepper.html" %}{% endwith %}</td></tr>
+      <tr><td><b>OS</b></td>
+        <td class="stepper">{% with name="os_sphere" %}{% include "_stepper.html" %}{% endwith %}</td>
+        <td class="stepper">{% with name="os_cylinder" %}{% include "_stepper.html" %}{% endwith %}</td>
+        <td class="stepper">{% with name="os_axis", step=5, int=True %}{% include "_stepper.html" %}{% endwith %}</td>
+        <td class="stepper">{% with name="os_add" %}{% include "_stepper.html" %}{% endwith %}</td></tr>
+      <tr><td><b>PD</b></td>
+        <td colspan="2" class="stepper" title="Pupillary distance for distance vision (mm)">{% with name="pd_distance", step=0.5 %}{% include "_stepper.html" %}{% endwith %}<div class="muted small" style="text-align:center">Distance PD</div></td>
+        <td colspan="2" class="stepper" title="Pupillary distance for near vision (mm)">{% with name="pd_near", step=0.5 %}{% include "_stepper.html" %}{% endwith %}<div class="muted small" style="text-align:center">Near PD</div></td></tr>
+      </tbody>
+    </table>
+    <div class="actions">
+      <button class="btn sm ghost" type="button" id="copy-prev">{% if prev %}↺ Copy last saved reading{% endif %}</button>
+      <button class="btn sm ghost" type="button" id="clear-grid">✕ Clear</button>
+    </div>
+  </div>
+</div>
+<div class="card">
+  <h3>3 · Optional flags &amp; save</h3>
+  <div class="form-row">
+    <div class="field"><label>Vision</label>
+      <select name="vision_type"><option>normal</option><option>blurred</option><option>double</option><option>light_sensitivity</option></select></div>
+    <div class="field"><label>Power type</label>
+      <select name="power_type"><option>emmetropia</option><option>myopia</option><option>hypermetropia</option><option>presbyopia</option><option>astigmatism</option></select></div>
+    <div class="field grow"><label>Notes</label><input name="notes" placeholder="optional"></div>
+    <div class="field"><label>&nbsp;</label>
+      <button class="btn" type="submit">Save reading</button>
+      <button class="btn secondary" type="submit" formaction="/clinic/quick" name="again" value="1">Save &amp; next</button></div>
+  </div>
+</div>
+</form>
+<script>
+(function () {
+  var pick = document.getElementById("cust-pick");
+  var hidden = document.getElementById("customer_id");
+  var status = document.getElementById("cust-status");
+  function sync() {
+    var opt = Array.prototype.find.call(
+      document.querySelectorAll("#cust-list option"),
+      function (o) { return o.value === pick.value; });
+    if (opt) {
+      hidden.value = opt.dataset.id;
+      status.textContent = "Selected: " + opt.value + " (#" + opt.dataset.id + ")";
+      document.getElementById("new-name").value = "";
+      document.getElementById("new-phone").value = "";
+    } else {
+      hidden.value = "";
+      status.textContent = "Selected: none — a walk-in name creates a new customer.";
+    }
+  }
+  pick.addEventListener("input", sync);
+  pick.addEventListener("change", sync);
+
+  var saved = {{ prev|tojson if prev else "{}" }};
+  document.getElementById("copy-prev").addEventListener("click", function () {
+    Object.keys(saved).forEach(function (k) {
+      var el = document.querySelector('[name="' + k + '"]');
+      if (el && saved[k] !== null && saved[k] !== undefined) el.value = saved[k];
+    });
+  });
+  document.getElementById("clear-grid").addEventListener("click", function () {
+    document.querySelectorAll(".quick-grid input").forEach(function (i) { i.value = ""; });
+  });
+
+  /* arrow keys step the focused power field by its step */
+  document.querySelectorAll(".quick-grid input").forEach(function (inp) {
+    inp.addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+      ev.preventDefault();
+      var step = parseFloat(inp.dataset.step || "0.25");
+      var cur = parseFloat(inp.value || "0") || 0;
+      var next = Math.round((cur + (ev.key === "ArrowUp" ? step : -step)) * 100) / 100;
+      inp.value = next;
+      inp.dispatchEvent(new Event("input"));
+    });
+  });
+  /* +/− buttons */
+  document.querySelectorAll(".step-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var inp = document.querySelector('[name="' + btn.dataset.target + '"]');
+      var step = parseFloat(btn.dataset.step);
+      var cur = parseFloat(inp.value || "0") || 0;
+      inp.value = Math.round((cur + step) * 100) / 100;
+      inp.focus();
+    });
+  });
+
+  document.getElementById("quick-form").addEventListener("submit", function () {
+    if (hidden.value) { this.querySelector('[name=new_name]').disabled = true; }
+  });
+})();
+</script>
+{% endblock %}

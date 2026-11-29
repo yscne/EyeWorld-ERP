@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% set print_title = "Stock Report (Date Wise)" %}
+{% set print_period = from ~ ' to ' ~ to ~ (cur_shop and (' · ' ~ cur_shop.name) or '') %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <a class="btn no-print" href="/reports/stock/export.xlsx?{{ request.url.query }}">Export XLSX</a>
+  <a class="btn no-print" href="/reports/stock/export.csv?{{ request.url.query }}">Export CSV</a>
+  <a class="btn secondary no-print" href="javascript:window.print()">⎙ Print</a>
+</h1>
+{% include "_print_header.html" %}
+
+<div class="card no-print">
+  <form method="get" action="/reports/stock" class="form-row">
+    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from|dmy if from else '' }}"></div>
+    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to|dmy if to else '' }}"></div>
+    <div class="field"><label>Category</label>
+      <select name="category_id">
+        <option value="0">All categories</option>
+        {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if c.id == f_cat }}>{{ c.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Stock</label>
+      <select name="filter">
+        <option value="all" {{ 'selected' if f_filter == 'all' }}>All items</option>
+        <option value="with" {{ 'selected' if f_filter == 'with' }}>With stock (closing &gt; 0)</option>
+        <option value="zero" {{ 'selected' if f_filter == 'zero' }}>Zero stock (closing = 0)</option>
+        <option value="minus" {{ 'selected' if f_filter == 'minus' }}>Minus stock (closing &lt; 0)</option>
+      </select></div>
+    <div class="field"><label>Manufacturer</label>
+      <select name="brand_id">
+        <option value="0">All manufacturers</option>
+        {% for b in brands %}<option value="{{ b.id }}" {{ 'selected' if b.id == f_brand }}>{{ b.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Bar Code Search</label>
+      <input name="barcode" value="{{ f_barcode }}" placeholder="scan or type barcode / SKU"></div>
+    {% if shops|length > 1 %}
+    <div class="field"><label>Shop</label>
+      <select name="shop_id">
+        <option value="">All shops</option>
+        {% for s in shops %}<option value="{{ s.id }}" {{ 'selected' if f_shop == s.id|string }}>{{ s.name }}</option>{% endfor %}
+      </select></div>
+    {% endif %}
+    <div class="field"><label>&nbsp;</label><button class="btn primary">Apply</button></div>
+  </form>
+</div>
+
+<div class="kpi-strip mt no-print">
+  <div class="kpi-card" style="--kc1:#818cf8;--kc2:#4f46e5">
+    <div class="kpi-body"><div class="kpi-label">Items listed</div>
+      <div class="kpi-num">{{ rows|length }}</div><div class="kpi-sub">{{ f_filter }} stock filter</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#0ea5e9;--kc2:#0369a1">
+    <div class="kpi-body"><div class="kpi-label">Opening qty</div>
+      <div class="kpi-num">{{ totals.opening|money }}</div><div class="kpi-sub">on hand before {{ from }}</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+    <div class="kpi-body"><div class="kpi-label">Purchased / Sold</div>
+      <div class="kpi-num">{{ totals.purchase|money }} / {{ totals.sales|money }}</div>
+      <div class="kpi-sub">returns: {{ totals.purchase_rtn|money }} in · {{ totals.sales_return|money }} out</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fbbf24;--kc2:#b45309">
+    <div class="kpi-body"><div class="kpi-label">Closing qty</div>
+      <div class="kpi-num">{{ totals.closing|money }}</div><div class="kpi-sub">at {{ to }}</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fb7185;--kc2:#e11d48">
+    <div class="kpi-body"><div class="kpi-label">Closing cost / retail value</div>
+      <div class="kpi-num">{{ totals.purchase_value|money }} / {{ totals.sales_value|money }}</div>
+      <div class="kpi-sub">closing qty × purchase / sales rate</div></div>
+  </div>
+</div>
+
+<div class="card">
+<table class="tbl" id="stockTbl">
+  <thead><tr>
+    <th>Category</th><th>Sub Category</th><th>BarCode</th><th>Product</th><th>Manufacturer</th>
+    <th class="num">Opening</th><th class="num">Purch. Rtn</th><th class="num">Purchase</th>
+    <th class="num">Sales</th><th class="num">Sales Rtn</th><th class="num">Closing</th>
+    <th class="num">Purch. Rate</th><th class="num">Sales Rate</th>
+    <th class="num">Purch. Value</th><th class="num">Sales Value</th>
+  </tr></thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.category }}</td><td>{{ r.sub_category }}</td>
+      <td class="mono small">{{ r.barcode }}</td>
+      <td><a href="/inventory/{{ r.product.id }}">{{ r.product.sku }} — {{ r.product.name }}</a></td>
+      <td>{{ r.brand }}</td>
+      <td class="num">{{ r.opening|money }}</td>
+      <td class="num">{{ r.purchase_rtn|money }}</td>
+      <td class="num">{{ r.purchase|money }}</td>
+      <td class="num">{{ r.sales|money }}</td>
+      <td class="num">{{ r.sales_return|money }}</td>
+      <td class="num"><b>{{ r.closing|money }}</b>{% if r.closing < 0 %} <span class="badge danger">minus</span>{% elif r.closing == 0 %}<span class="badge muted">zero</span>{% endif %}</td>
+      <td class="num">{{ r.purchase_rate|money }}</td>
+      <td class="num">{{ r.sales_rate|money }}</td>
+      <td class="num">{{ r.purchase_value|money }}</td>
+      <td class="num">{{ r.sales_value|money }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="15" class="muted">No products match the selected filters.</td></tr>
+    {% endfor %}
+  </tbody>
+  {% if rows %}
+  <tfoot><tr>
+    <th colspan="5" style="text-align:right">TOTAL</th>
+    <th class="num">{{ totals.opening|money }}</th>
+    <th class="num">{{ totals.purchase_rtn|money }}</th>
+    <th class="num">{{ totals.purchase|money }}</th>
+    <th class="num">{{ totals.sales|money }}</th>
+    <th class="num">{{ totals.sales_return|money }}</th>
+    <th class="num">{{ totals.closing|money }}</th>
+    <th></th><th></th>
+    <th class="num">{{ totals.purchase_value|money }}</th>
+    <th class="num">{{ totals.sales_value|money }}</th>
+  </tr></tfoot>
+  {% endif %}
+</table>
+</div>
+
+<div class="callout info no-print">
+  <b>Reading this report:</b> Opening = on-hand before the From date. Closing =
+  Opening + Purchases − Purchase returns − Sales + Sales returns (± adjustments).
+  <b>Minus-stock</b> rows mean more was sold than received — check pending GRNs or
+  unposted transfers. <b>Zero-stock</b> rows are reorder candidates.
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

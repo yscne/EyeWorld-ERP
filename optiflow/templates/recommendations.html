@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">AI Sales Recommendations</h1>
+<div class="card form">
+  <form method="get" action="/recommendations" class="grid2">
+    <label>Customer
+      <select name="customer">
+        <option value="0">—</option>
+        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == customer }}>{{ c.name }}{% if c.loyalty_tier %} · {{ c.loyalty_tier }}{% endif %}</option>{% endfor %}
+      </select></label>
+    <label>Budget ₹ <input type="number" step="100" name="budget" value="{{ budget or '' }}"></label>
+    <label>&nbsp;<button class="btn primary">Suggest</button></label>
+  </form>
+</div>
+{% if recs %}
+<div class="card">
+  <div class="grid2">
+    {% for r in recs %}
+    <div class="card rec-card">
+      <h3>{{ r.product.name }}</h3>
+      <p class="mono small">{{ r.product.sku }} · {{ r.product.kind }}</p>
+      <p class="price">{{ r.product.price|inr }}</p>
+      <p><span class="badge info">match {{ r.score }}</span></p>
+      <ul class="small">{% for why in r.reasons %}<li>{{ why }}</li>{% endfor %}</ul>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

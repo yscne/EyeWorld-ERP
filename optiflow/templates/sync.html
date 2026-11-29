@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Sync Console <span class="badge info">{{ mode }}</span></h1>
+
+<p class="muted page-desc">OptiFlow keeps every shop and head office in agreement with a
+<b>store-and-forward change ledger</b>: every create/update is captured into an outbox
+(<span class="mono">change_log</span>) in the same transaction as the business change, a sync agent
+moves batches over HTTPS with a shop token, and the merge engine on HQ folds them in with
+domain-aware conflict rules. Nothing is deleted until HQ acknowledges, so a dropped network
+never loses a sale.</p>
+
+{% if mode == 'shop' %}
+<div class="card">
+  <h3>Shop node — this branch (one-to-one link to HQ)</h3>
+  <p>Central URL: <span class="mono">{{ sync_cfg.get('central_url', 'not set') }}</span> ·
+     Shop ID: <span class="mono">{{ sync_cfg.get('shop_id', 'not set') }}</span></p>
+  <p>Pending changes in outbox: <b>{{ pending }}</b></p>
+  <form method="post" action="/sync/run"><button class="btn">Run sync now (push + pull)</button></form>
+</div>
+
+<div class="card">
+  <h3>How this shop talks to HQ (push, then pull)</h3>
+  <ol>
+    <li><b>Push (shop → HQ, one-to-one).</b> The agent reads outbox rows after the last
+      acknowledged sequence and POSTs them to <span class="mono">/sync/push</span> with this shop's
+      token. HQ replays them through the merge engine: append-only documents (sales, GRNs,
+      stock moves, journals…) are inserted verbatim and idempotently by UUID; HQ-owned
+      masters (products, prices, accounts, users…) are <b>rejected</b> with a review entry;
+      shop-owned masters (customers, serials, assets, staff) merge
+      <b>last-writer-wins</b> using the write stamp captured on each change.</li>
+    <li><b>Pull (HQ → this shop, one-to-one).</b> The agent asks
+      <span class="mono">/sync/pull</span> for everything HQ has published since this shop's
+      cursor — HQ-owned masters plus staff and assets. Coming back <em>down</em>, HQ wins any
+      clash, so a central price change always lands here.</li>
+    <li><b>Cursors.</b> <span class="mono">pushed_seq</span> and <span class="mono">hqlast_seq</span>
+      are the two bookmarks; on success they advance, on failure nothing advances and the
+      next run retries — that is what makes the link safe on flaky shop internet.</li>
+  </ol>
+</div>
+{% else %}
+<div class="card">
+  <h3>HQ node — central server (one-to-many hub)</h3>
+  <p>Registered shops: {{ shops|length }} · Total captured change rows: {{ pending }}</p>
+  <table class="tbl"><thead><tr><th>Shop</th><th>Name</th><th>Token (for shop config)</th></tr></thead><tbody>
+  {% for s in shops %}
+  <tr><td class="mono">{{ s.code }}</td><td>{{ s.name }}</td><td class="mono muted">{{ s.token }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+
+<div class="card">
+  <h3>Fan-out simulator — what will each shop receive from HQ? (one-to-many)</h3>
+  <p class="muted">Read-only dry run of the pull each shop would make right now. Full bootstrap =
+    a brand-new shop installing for the first time (cursor 0). Run it after ingesting a shop's
+    push to see how HQ-approved master data propagates to <em>every</em> other branch.</p>
+  <button class="btn" id="fanout-run">Run fan-out check</button>
+  <div id="fanout-result" style="margin-top:14px"></div>
+</div>
+
+<div class="card">
+  <h3>What HQ propagates after a shop pushes (the one-to-many cases)</h3>
+  <table class="tbl">
+    <thead><tr><th>Case</th><th>Created by</th><th>Who receives it</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Price / cost / product edits, new frames, new services</td><td>HQ (or approved push)</td><td><b>All shops</b></td><td>Customers must see one price list chain-wide</td></tr>
+      <tr><td>Suppliers, brands, categories, chart of accounts, users</td><td>HQ</td><td><b>All shops</b></td><td>Shared reference data keeps books comparable</td></tr>
+      <tr><td>Staff records &amp; transfers, asset registers</td><td>HQ</td><td><b>All shops</b> (target shop for transfers)</td><td>Any branch can verify an employee; assets move with people</td></tr>
+      <tr><td>Shop A's sales, payments, GRNs, stock moves</td><td>Shop A</td><td><b>HQ only</b> — never shop B</td><td>Each branch's stock is its own ledger; B doesn't need A's receipts</td></tr>
+      <tr><td>Stock rebalancing A → B</td><td>HQ creates a transfer</td><td><b>Shop B</b> (receives on pull), A already counted out</td><td>Inventory moves are HQ-approved so quantities can't fork</td></tr>
+      <tr><td>Customers &amp; prescriptions of shop A</td><td>Shop A</td><td><b>HQ only</b></td><td>Customer master is shop-owned; cross-shop sharing is a deliberate future flag, not an accident</td></tr>
+      <tr><td>Rejected shop edits to HQ-owned data</td><td>Any shop</td><td>Nobody — logged for review</td><td>One pricing authority; disputes surface in the merge log</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Recent merge activity</h3>
+  <table class="tbl"><thead><tr><th>When</th><th>Shop</th><th>Entity</th><th>Op</th><th>Status</th><th>Detail</th></tr></thead><tbody>
+  {% for m in merges %}
+  <tr><td class="muted">{{ m.created_at.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+      <td><span class="badge info">{{ m.shop_code }}</span></td>
+      <td class="mono">{{ m.entity }}</td><td>{{ m.op }}</td>
+      <td><span class="badge {{ 'ok' if m.status == 'applied' else 'bad' }}">{{ m.status }}</span></td>
+      <td class="muted">{{ m.detail }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No merges yet.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+<div class="card">
+  <h3>Sync cursors</h3>
+  <table class="tbl"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>
+  {% for c in cursors %}<tr><td class="mono">{{ c.key }}</td><td class="mono">{{ c.value }}</td></tr>
+  {% else %}<tr><td colspan="2" class="empty">No cursors.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{% if mode != 'shop' %}
+<script>
+(function () {
+  const btn = document.getElementById('fanout-run');
+  if (!btn) return;
+  btn.addEventListener('click', async function () {
+    btn.disabled = true; btn.textContent = 'Checking…';
+    try {
+      const r = await fetch('sync/simulate-fanout', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({since: 0})
+      });
+      const data = await r.json();
+      if (!data.ok) throw new Error(data.detail || 'failed');
+      let html = '<table class="tbl"><thead><tr><th>Shop</th><th>Would receive now (since 0)</th>' +
+                 '<th>Full bootstrap</th></tr></thead><tbody>';
+      for (const s of data.per_shop) {
+        const fmt = (c) => Object.keys(c || {}).length
+          ? Object.entries(c).map(([k, v]) => `<span class="badge info">${k} ×${v}</span>`).join(' ')
+          : '<span class="muted">nothing pending</span>';
+        html += `<tr><td class="mono">${s.code}</td><td>${fmt(s.would_receive)}</td><td>${fmt(s.bootstrap)}</td></tr>`;
+      }
+      html += '</tbody></table>';
+      html += '<p class="muted">Entities HQ publishes: ' + data.entities_propagated.join(', ') +
+              ' · HQ change-log head: seq ' + data.latest + '</p>';
+      document.getElementById('fanout-result').innerHTML = html;
+    } catch (exc) {
+      document.getElementById('fanout-result').innerHTML =
+        '<p class="badge bad">Simulator failed: ' + exc.message + '</p>';
+    } finally {
+      btn.disabled = false; btn.textContent = 'Run fan-out check';
+    }
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

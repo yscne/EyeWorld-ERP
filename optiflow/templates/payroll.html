@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Payroll <span class="sub">monthly salary runs — EPF, allowances, advances</span></h1>
+
+{% if user.role in ("admin", "manager") %}
+<div class="card" style="max-width:640px">
+  <h3>Run payroll</h3>
+  <form method="post" action="/payroll/run">
+    <div class="form-row">
+      <div class="field"><label>Month</label><input name="month" type="month" value="{{ month }}" required></div>
+      <div class="field"><label>Scope</label>
+        <select name="shop_id">
+          <option value="">All shops (HQ run)</option>
+          {% for s in shops %}<option value="{{ s.id }}">Shop {{ s.code }} only</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Run &amp; post</button></div>
+    </div>
+  </form>
+  <p class="muted small">Posts one journal: Salaries + EPF (12% employer) as expense; EPF payable and net pay as liabilities. Staff advance balances are recovered automatically.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Payroll runs</h3>
+  <table class="tbl">
+    <thead><tr><th>Run</th><th>Month</th><th>Scope</th><th class="num">Gross</th><th class="num">Deductions</th><th class="num">Net paid</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td class="mono"><a href="/payroll/{{ r.id }}">{{ r.number }}</a></td>
+        <td>{{ r.month }}</td>
+        <td>{{ "All shops" if r.shop_id == 0 else "SH%02d"|format(r.shop_id) }}</td>
+        <td class="num">{{ r.gross_total|money }}</td>
+        <td class="num">{{ r.deduction_total|money }}</td>
+        <td class="num">{{ r.net_total|money }}</td>
+        <td><span class="badge {{ 'ok' if r.status == 'posted' else 'info' }}">{{ r.status }}</span></td>
+      </tr>
+      {% else %}<tr><td colspan="7" class="empty">No payroll runs yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Employee salary master</h3>
+  <table class="tbl">
+    <thead><tr><th>Emp #</th><th>Name</th><th>Designation</th><th>Shop</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Transport</th><th class="num">EPF %</th><th class="num">Advance due</th><th>Joined</th></tr></thead>
+    <tbody>
+      {% for st in staff %}
+      <tr>
+        <td class="mono">{{ st.emp_no or "—" }}</td>
+        <td>{{ st.name }}</td>
+        <td>{{ st.designation or st.role }}</td>
+        <td>SH{{ "%02d"|format(st.shop_id) }}</td>
+        <td class="num">{{ st.basic_salary|money }}</td>
+        <td class="num">{{ st.housing_allow|money }}</td>
+        <td class="num">{{ st.transport_allow|money }}</td>
+        <td class="num">{{ "%.1f%%"|format(st.gosi_rate * 100) }}</td>
+        <td class="num">{{ st.advance_balance|money }}</td>
+        <td>{{ st.joined_on.strftime("%d/%m/%Y") if st.joined_on else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

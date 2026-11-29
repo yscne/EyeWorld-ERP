@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Petty Cash <span class="sub">imprest fund — top-ups from bank, small day-to-day spends</span></h1>
+
+<div class="card" style="max-width:420px">
+  <h3>Fund balance</h3>
+  <p class="big-num">{{ balance|money }}</p>
+  <form method="get" action="/petty" class="form-row">
+    <div class="field">
+      <select name="shop">
+        <option value="0">All shops</option>
+        {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn secondary sm">Apply</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Movements</h3>
+  <table class="tbl">
+    <thead><tr><th>Date</th><th>Shop</th><th>Direction</th><th>Category</th><th>Note</th><th>Handled by</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+      {% for t in rows %}
+      <tr>
+        <td>{{ t.created_at.strftime("%d/%m/%Y %H:%M") }}</td>
+        <td>SH{{ "%02d"|format(t.shop_id) }}</td>
+        <td>{% if t.direction == "in" %}<span class="badge ok">top-up</span>{% else %}<span class="badge warn">spend</span>{% endif %}</td>
+        <td>{{ t.category }}</td>
+        <td class="muted">{{ t.note }}</td>
+        <td>{{ t.handled_by or "—" }}</td>
+        <td class="num">{{ t.amount|money }}</td>
+      </tr>
+      {% else %}<tr><td colspan="7" class="empty">No petty-cash movements yet — top up the fund on the Expenses page.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

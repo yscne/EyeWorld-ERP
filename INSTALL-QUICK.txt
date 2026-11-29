@@ -1,0 +1,8 @@
+OptiFlow — 3-step install
+=========================
+Windows:  double-click install.py  -> pick HQ or Shop -> start-optiflow.bat
+Linux:    python3 install.py --mode hq --port 8001 -> ./start-optiflow.sh
+Docker:   cd docker && docker compose up -d
+
+Login: admin / OptiFlow#Admin1 (forced change on first login).
+Details: README.md

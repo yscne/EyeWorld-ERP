@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="diag-head">
+  <div>
+    <h1 class="page-title" style="margin-bottom:2px">Appointment Diary
+      <span class="sub">{{ day.strftime('%A, %d %B %Y') }}</span></h1>
+    <div class="diag-sub"><span class="badge info">{{ appt_count }} booked</span>
+      <a class="diag-link" href="/appointments">≡ list view</a></div>
+  </div>
+  <div class="diag-nav">
+    <a class="btn sm ghost" href="/appointments/day?date={{ prev_day }}">‹ Prev</a>
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" id="diaryDate" value="{{ day_iso|dmy if day_iso else '' }}">
+    <a class="btn sm ghost" href="/appointments/day?date={{ next_day }}">Next ›</a>
+    <button class="btn sm" id="btnToday">Today</button>
+  </div>
+</div>
+
+<div class="card diag-band">
+  <div class="diag-mini" id="miniCal" data-month="{{ day_iso[:7] }}"></div>
+  <div class="diag-legend">
+    <span class="lg-title">Types</span>
+    {% for key, (color, label) in purpose_colors.items() %}
+    <span class="lg-item"><i style="background:{{ color }}"></i>{{ label }}</span>
+    {% endfor %}
+    <span class="lg-title" style="margin-left:10px">Status</span>
+    <span class="lg-item"><i class="lg-ring" style="border-color:#0ea5e9"></i>Booked</span>
+    <span class="lg-item"><i class="lg-ring" style="border-color:#8b5cf6"></i>In Progress</span>
+    <span class="lg-item"><i class="lg-ring" style="border-color:#16a34a"></i>Completed</span>
+    <label class="chk diag-free"><input type="checkbox" id="freeOnly"> Show free slots only</label>
+  </div>
+</div>
+
+{% set statuses = ['booked', 'in_progress', 'completed', 'no_show', 'cancelled'] %}
+<div class="card diag-wrap">
+<table class="diag">
+<thead>
+<tr>
+  <th class="dg-time">Time</th>
+  {% for d in doctors %}<th data-doc="{{ d.id }}">{{ d.name }}<span class="dg-spec">{{ d.speciality }}</span></th>{% endfor %}
+  <th>Unassigned</th>
+</tr>
+</thead>
+<tbody>
+{% for s in slots %}
+{% set i = loop.index0 %}
+<tr class="{{ 'dg-lunch' if s.hour == 13 }}">
+  <td class="dg-time mono">{{ s.strftime('%H:%M') }}</td>
+  {% for d in doctors %}
+    {% set a = bucket['d' ~ d.id].get(i) %}
+    <td class="dg-cell {{ 'dg-free' if not a }}">
+      {% if a %}
+      <div class="dg-appt" data-status="{{ a.status }}"
+           style="--ac: {{ purpose_colors.get(a.purpose, purpose_colors['exam'])[0] }}">
+        <div class="dg-top">
+          <span class="dg-type">{{ purpose_colors.get(a.purpose, purpose_colors['exam'])[1] }}</span>
+          <span class="dg-st">{{ {'booked':'Booked','in_progress':'In Progress','completed':'Completed','no_show':'No-show','cancelled':'Cancelled'}[a.status] }}</span>
+        </div>
+        <a class="dg-cust" href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else 'Customer #' ~ a.customer_id }}</a>
+        <div class="dg-acts">
+          <form method="post" action="/appointments/{{ a.id }}/status">
+            <input type="hidden" name="back" value="/appointments/day?date={{ day_iso }}">
+            <select name="status">
+              {% for st in statuses %}<option value="{{ st }}" {{ 'selected' if st == a.status }}>{{ {'booked':'Booked','in_progress':'In Progress','completed':'Completed','no_show':'No-show','cancelled':'Cancelled'}[st] }}</option>{% endfor %}
+            </select><button class="btn xs">Set</button>
+          </form>
+        </div>
+      </div>
+      {% endif %}
+    </td>
+  {% endfor %}
+    {% set a = bucket['x'].get(i) %}
+    <td class="dg-cell {{ 'dg-free' if not a }}">
+      {% if a %}
+      <div class="dg-appt" data-status="{{ a.status }}"
+           style="--ac: {{ purpose_colors.get(a.purpose, purpose_colors['exam'])[0] }}">
+        <div class="dg-top">
+          <span class="dg-type">{{ purpose_colors.get(a.purpose, purpose_colors['exam'])[1] }}</span>
+          <span class="dg-st">{{ {'booked':'Booked','in_progress':'In Progress','completed':'Completed','no_show':'No-show','cancelled':'Cancelled'}[a.status] }}</span>
+        </div>
+        <a class="dg-cust" href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else 'Customer #' ~ a.customer_id }}</a>
+        <div class="dg-acts">
+          <form method="post" action="/appointments/{{ a.id }}/status">
+            <input type="hidden" name="back" value="/appointments/day?date={{ day_iso }}">
+            <select name="status">
+              {% for st in statuses %}<option value="{{ st }}" {{ 'selected' if st == a.status }}>{{ {'booked':'Booked','in_progress':'In Progress','completed':'Completed','no_show':'No-show','cancelled':'Cancelled'}[st] }}</option>{% endfor %}
+            </select><button class="btn xs">Set</button>
+          </form>
+        </div>
+      </div>
+      {% endif %}
+    </td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+
+<div class="card mt">
+  <h3>Quick book <span class="muted small">— click any free slot in the grid to prefill</span></h3>
+  <form method="post" action="/appointments" class="form-row" id="quickBook">
+    <input type="hidden" name="back" value="/appointments/day?date={{ day_iso }}">
+    <div class="field"><label>Customer *</label>
+      <select name="customer_id" required>{% for c in custs.values() %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Doctor</label>
+      <select name="doctor_id" id="qbDoctor"><option value="">—</option>
+        {% for d in doctors %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Slot *</label><input type="datetime-local" name="slot" id="qbSlot" required></div>
+    <div class="field"><label>Type</label>
+      <select name="purpose">{% for key, (color, label) in purpose_colors.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Status</label>
+      <select name="status"><option>booked</option><option>in_progress</option></select></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Book</button></div>
+  </form>
+</div>
+
+<script>
+/* date nav + today */
+const dateInput = document.getElementById('diaryDate');
+dateInput.addEventListener('change', () => {
+  location = BASE + '/appointments/day?date=' + dateInput.value;
+});
+document.getElementById('btnToday').addEventListener('click', () => {
+  location = BASE + '/appointments/day';
+});
+
+/* click a free slot -> prefill quick book */
+const dayISO = '{{ day_iso }}';
+document.querySelectorAll('td.dg-free').forEach(td => {
+  td.addEventListener('click', (ev) => {
+    if (ev.target.closest('form')) return;
+    const row = td.closest('tr');
+    const time = row.querySelector('.dg-time').textContent.trim();  // "09:30"
+    const colIdx = [...td.parentElement.children].indexOf(td);
+    const head = [...td.closest('table').querySelectorAll('thead th')][colIdx];
+    const docSel = document.getElementById('qbDoctor');
+    docSel.value = (head && head.dataset.doc) || '';
+    document.getElementById('qbSlot').value = dayISO + 'T' + time;
+    document.getElementById('quickBook').scrollIntoView({behavior: 'smooth', block: 'center'});
+  });
+});
+
+/* free-slots-only filter */
+const freeCb = document.getElementById('freeOnly');
+freeCb.addEventListener('change', () => {
+  document.querySelectorAll('td.dg-cell').forEach(td => {
+    const free = td.classList.contains('dg-free');
+    td.closest('tr').style.display = (!freeCb.checked || free) ? '' : 'none';
+  });
+});
+
+/* mini month calendar */
+(function () {
+  const el = document.getElementById('miniCal');
+  const [y, m] = el.dataset.month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const start = (first.getDay() + 6) % 7;   /* Monday-first */
+  const days = new Date(y, m, 0).getDate();
+  const today = new Date();
+  const todayISO = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  let html = '<div class="mc-head">' + first.toLocaleString('en', {month: 'long', year: 'numeric'}) + '</div><div class="mc-grid">';
+  for (const d of ['M', 'T', 'W', 'T', 'F', 'S', 'S']) html += '<span class="mc-dow">' + d + '</span>';
+  for (let i = 0; i < start; i++) html += '<span></span>';
+  for (let d = 1; d <= days; d++) {
+    const iso = el.dataset.month + '-' + String(d).padStart(2, '0');
+    const cls = (iso === todayISO ? ' mc-today' : '') + (iso === dayISO ? ' mc-sel' : '');
+    html += '<a class="mc-day' + cls + '" href="' + BASE + '/appointments/day?date=' + iso + '">' + d + '</a>';
+  }
+  el.innerHTML = html + '</div>';
+})();
+</script>
+{% endblock %}

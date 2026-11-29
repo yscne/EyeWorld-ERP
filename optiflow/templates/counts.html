@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Stock Counts</h1>
+<div class="card">
+<form method="post" action="/counts/new" class="form-row">
+  <div class="field"><label>Shop</label><select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} &mdash; {{ s.name }}</option>{% endfor %}</select></div>
+  <div class="field"><label>&nbsp;</label><button class="btn">Start new count</button></div>
+</form>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>Number</th><th>Shop</th><th>Date</th><th class="num">Variance value</th><th>Status</th><th></th></tr></thead><tbody>
+{% for c in rows %}
+<tr><td class="mono">{{ c.number }}</td><td>{{ c.shop_id }}</td>
+    <td>{{ c.count_date.strftime('%d/%m/%Y') }}</td>
+    <td class="num {{ 'danger' if c.variance_value < 0 else 'ok' }}">{{ c.variance_value|money }}</td>
+    <td><span class="badge {{ 'ok' if c.status == 'posted' else 'warn' }}">{{ c.status }}</span></td>
+    <td><a class="btn sm ghost" href="/counts/{{ c.id }}">Open</a></td></tr>
+{% else %}<tr><td colspan="6" class="empty">No counts yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Shop</th><th>Customer</th><th>Payment</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody>
+{% for s in rows %}
+<tr>
+  <td>{{ s.number }}</td><td class="muted">{{ s.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+  <td>{{ shops[s.shop_id].code if s.shop_id in shops else s.shop_id }}</td>
+  <td>{{ custs[s.customer_id].name if s.customer_id in custs else 'Walk-in' }}
+      {% if s.customer_id in custs %}<span class="badge muted">#{{ s.customer_id }}</span>{% endif %}</td>
+  <td><span class="badge muted">{{ s.payment_method }}</span></td>
+  <td class="num">{{ s.total|money }}</td>
+  <td><span class="badge {{ 'bad' if s.ref_sale_id != None else 'ok' }}">{{ s.status }}</span></td>
+  <td class="actions"><a class="btn sm secondary" href="/pos/receipt/{{ s.id }}">View</a></td>
+</tr>
+{% else %}
+<tr><td colspan="8" class="empty">No sales recorded yet.</td></tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

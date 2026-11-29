@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80">
+  <rect width="240" height="80" rx="14" fill="#0f766e"/>
+  <g fill="#ffffff">
+    <circle cx="86" cy="40" r="17" fill="none" stroke="#fff" stroke-width="6"/>
+    <circle cx="150" cy="40" r="17" fill="none" stroke="#fff" stroke-width="6"/>
+    <path d="M103 36 q15 -12 30 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+    <path d="M56 30 l14 4 M180 30 l-14 4" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <text x="118" y="72" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700" fill="#a7f3d0" text-anchor="middle">OptiFlow</text>
+</svg>

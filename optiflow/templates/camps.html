@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Eye Camps</h1>
+<div class="card form">
+  <h3>Plan a camp</h3>
+  <form method="post" action="/camps" class="grid2">
+    <label>Camp name <input name="name" required></label>
+    <label>Type <select name="kind"><option>community</option><option>school</option><option>corporate</option></select></label>
+    <label>Host branch <select name="shop_id">{% for s in shops if false %}{% endfor %}</select></label>
+    <label>Corporate (if any) <select name="corporate_id"><option value="0">—</option>{% for ca in corps %}<option value="{{ ca.id }}">{{ ca.name }}</option>{% endfor %}</select></label>
+    <label>Start <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="start_date" required></label>
+    <label>End <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="end_date"></label>
+    <label class="span2">Location <input name="location"></label>
+    <label>&nbsp;<button class="btn primary">Save Camp</button></label>
+  </form>
+</div>
+<div class="card">
+  <table class="tbl"><thead><tr><th>Camp</th><th>Type</th><th>Location</th><th>Dates</th><th>Status</th><th class="num">Leads</th><th class="num">Converted</th><th>Conv. %</th></tr></thead><tbody>
+  {% for c in rows %}
+  {% set st = stats[c.id] if c.id in stats else {'leads':0,'converted':0} %}
+  <tr><td><b>{{ c.name }}</b></td><td>{{ c.kind }}</td><td>{{ c.location }}</td>
+      <td class="small">{{ c.start_date.strftime('%d/%m/%Y') }}{% if c.end_date %} → {{ c.end_date.strftime('%d/%m/%Y') }}{% endif %}</td>
+      <td><span class="badge {{ 'success' if c.status=='active' else '' }}">{{ c.status }}</span></td>
+      <td class="num">{{ st.leads }}</td><td class="num">{{ st.converted }}</td>
+      <td class="num">{{ '%.0f'|format(100 * st.converted / st.leads) if st.leads else '0' }}%</td></tr>
+  {% else %}<tr><td colspan="8" class="empty">No camps yet.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card">
+  <h3>Screening leads</h3>
+  <div id="leadgrid" class="ag-theme-quartz" style="height:360px"></div>
+</div>
+<script src="/static/vendor/ag-grid-community.min.js"></script>
+<link rel="stylesheet" href="/static/vendor/ag-grid.css"><link rel="stylesheet" href="/static/vendor/ag-theme-quartz.min.css">
+<script>
+const leads = [{% for l in leads %}{ id: {{ l.id }}, camp: {{ l.camp_id }}, name: "{{ l.name }}", phone: "{{ l.phone }}", age: {{ l.age or 0 }}, note: "{{ l.vision_note }}", converted: {{ 'true' if l.converted else 'false' }} },{% endfor %}];
+agGrid.createGrid(document.querySelector('#leadgrid'), {
+  rowData: leads,
+  columnDefs: [
+    { field: 'name', filter: true }, { field: 'phone', filter: true },
+    { field: 'age', type: 'rightAligned' }, { field: 'note', headerName: 'Screening result', filter: true },
+    { field: 'converted', headerName: 'Converted', cellRenderer: p => p.value ? '✅' : `<form method="post" action="/camps/leads/${p.data.id}/convert" style="display:inline"><button class="btn sm primary">Convert</button></form>` },
+  ],
+  defaultColDef: { sortable: true, resizable: true, flex: 1, floatingFilter: true },
+  pagination: true, paginationPageSize: 20
+});
+</script>
+{% endblock %}

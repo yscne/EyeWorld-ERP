@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Expenses <span class="sub">rent, bills, pantry, petty cash — every spend is a numbered voucher with a journal entry</span></h1>
+
+{% if user.role in ("admin", "manager") %}
+<div class="form-row" style="align-items:stretch">
+  <div class="card" style="flex:2">
+    <h3>Record an expense</h3>
+    <form method="post" action="/expenses/new">
+      <div class="form-row">
+        <div class="field"><label>Shop</label>
+          <select name="shop_id">
+            {% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Category</label>
+          <select name="category">
+            {% for val, label in categories %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Amount (incl. VAT)</label>
+          <input name="amount" type="number" step="0.01" min="0.01" required style="width:130px">
+        </div>
+        <div class="field"><label>Input VAT</label>
+          <select name="vat_rate">
+            <option value="0.15">15% (VAT invoice)</option>
+            <option value="0">None</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Paid by</label>
+          <select name="pay_method">
+            <option value="cash">Cash</option>
+            <option value="bank">Bank transfer</option>
+            <option value="card">Card</option>
+            <option value="credit">On account (supplier)</option>
+          </select>
+        </div>
+        <div class="field"><label>Vendor / payee</label><input name="vendor" placeholder="e.g. Saudi Electricity Co."></div>
+        <div class="field"><label>Date</label><input name="spent_on" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
+      </div>
+      <div class="field"><label>Description</label>
+        <input name="description" placeholder="e.g. August electricity bill — Main St shop">
+      </div>
+      <button class="btn">Record expense</button>
+    </form>
+  </div>
+
+  <div class="card" style="flex:1">
+    <h3>Petty cash <span class="badge info">{{ petty_bal|money }} on hand</span></h3>
+    <form method="post" action="/petty/topup">
+      <input type="hidden" name="shop_id" value="1">
+      <div class="form-row">
+        <div class="field"><label>Top-up from bank</label>
+          <input name="amount" type="number" step="0.01" min="0.01" placeholder="1000.00" required style="width:120px">
+        </div>
+        <div class="field"><label>Note</label><input name="note" placeholder="monthly float"></div>
+        <div class="field"><label>By</label><input name="handled_by" placeholder="custodian"></div>
+      </div>
+      <button class="btn secondary">Top up fund</button>
+    </form>
+    <hr>
+    <form method="post" action="/petty/spend">
+      <input type="hidden" name="shop_id" value="1">
+      <div class="form-row">
+        <div class="field"><label>Category</label>
+          <select name="category">
+            {% for val, label in petty_cats %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Amount</label>
+          <input name="amount" type="number" step="0.01" min="0.01" placeholder="25.00" required style="width:110px">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Note</label><input name="note" placeholder="tea &amp; water for clients"></div>
+        <div class="field"><label>By</label><input name="handled_by" placeholder="who took it"></div>
+      </div>
+      <button class="btn">Spend from petty cash</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Expense vouchers</h3>
+  <form method="get" action="/expenses" class="form-row">
+    <div class="field">
+      <select name="shop">
+        <option value="0">All shops</option>
+        {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <select name="cat">
+        <option value="">All categories</option>
+        {% for val, label in categories %}<option value="{{ val }}" {% if cat_sel == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn secondary">Filter</button>
+  </form>
+  <table class="tbl">
+    <thead><tr><th>Voucher</th><th>Date</th><th>Shop</th><th>Category</th><th>Vendor</th><th>Description</th><th>Paid by</th><th class="num">VAT</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+      {% for e in rows %}
+      <tr>
+        <td class="mono">{{ e.number }}</td>
+        <td>{{ e.spent_on.strftime("%d/%m/%Y") }}</td>
+        <td>SH{{ "%02d"|format(e.shop_id) }}</td>
+        <td>{{ e.category }}</td>
+        <td>{{ e.vendor or "—" }}</td>
+        <td class="muted">{{ e.description[:55] }}</td>
+        <td>{{ e.pay_method }}</td>
+        <td class="num">{{ e.tax_amount|money }}</td>
+        <td class="num">{{ e.amount|money }}</td>
+      </tr>
+      {% else %}<tr><td colspan="9" class="empty">No expenses recorded yet.</td></tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="8">Total ({{ rows|length }} vouchers)</th><th class="num">{{ total|money }}</th></tr></tfoot>
+  </table>
+</div>
+{% endblock %}

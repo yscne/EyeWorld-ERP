@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }} <span class="tag-chip">admin only</span></h1>
+  <p class="sub">Two kinds of backup live side by side: the quick <b>binary snapshot</b>
+  (Admin → Audit &amp; Backup → <a href="/backup">Download .db</a>) for fast same-version
+  restores, and the <b>port file</b> below — a version-safe JSON export that also moves
+  your data between HQ and shop nodes, or into a newer OptiFlow release.</p>
+</div>
+
+<div class="card">
+  <h2>Export a port file</h2>
+  <p class="hint">One JSON document containing every table ({{ total }} rows across
+  {{ counts|length }} tables). Rows are keyed by <b>uuid</b>, so the file stays valid
+  across versions and machines. You can open it in any text editor to inspect — or
+  carefully hand-edit — the data.</p>
+  <a class="btn primary" href="/portability/port.json">⬇ Download port file (JSON)</a>
+</div>
+
+<div class="card">
+  <h2>Import a port file</h2>
+  <p class="hint">
+    <b>Restore</b> replaces the data of every table present in the file (exact snapshot
+    semantics — the usual choice when moving to a fresh database or a newer version).<br>
+    <b>Merge</b> keeps everything already here and adds/updates rows from the file,
+    matching by uuid (the usual choice when combining a shop's data into HQ).
+    Either way the import runs in one transaction: a broken file changes nothing.
+  </p>
+  <form method="post" action="/portability/import" enctype="multipart/form-data" class="grid-form">
+    <div class="field">
+      <label>Port file (.json)</label>
+      <input type="file" name="file" accept=".json,application/json" required>
+    </div>
+    <div class="field">
+      <label>Mode</label>
+      <select name="mode">
+        <option value="restore">Restore (replace matching tables)</option>
+        <option value="merge">Merge (upsert by uuid)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>&nbsp;</label>
+      <button class="btn primary" type="submit"
+              data-confirm="Import this file? Restore mode REPLACES existing rows of the tables in the file. Take an export first if unsure.">Import</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>What's inside the current database</h2>
+  <table class="tbl">
+    <thead><tr><th>Table</th><th class="num">Rows</th></tr></thead>
+    <tbody>
+    {% for r in counts[:25] %}
+    <tr><td class="mono">{{ r.table }}</td><td class="num">{{ r.count }}</td></tr>
+    {% endfor %}
+    {% if counts|length > 25 %}
+    <tr><td class="muted">…and {{ counts|length - 25 }} more tables</td><td class="num"></td></tr>
+    {% endif %}
+    </tbody>
+    <tfoot><tr><th>Total rows</th><th class="num">{{ total }}</th></tr></tfoot>
+  </table>
+</div>
+{% endblock %}

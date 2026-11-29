@@ -1,0 +1,406 @@
+"""Purchasing: POs, GRNs, suppliers, payables."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+
+from .. import auth
+from ..db import get_main_session
+from ..models import (GRN, GRNLine, POLine, PurchaseOrder, Payable, Product,
+                      Shop, Staff, Supplier, PurchaseInvoice, PurchaseInvoiceLine,
+                      Category, User)
+from ..services import purchasing as purch_svc
+from ..web import render, redirect, bind, parse_lines_json as web_parse_lines
+
+router = APIRouter()
+
+
+@router.get("/purchasing")
+def po_list(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    if not auth.has_perm(user, "purchasing") and user.role != "admin":
+        raise HTTPException(403)
+    rows = db.execute(select(PurchaseOrder).order_by(PurchaseOrder.id.desc()).limit(100)).scalars().all()
+    sup = {s.id: s for s in db.execute(select(Supplier)).scalars()}
+    return render(request, "purchase_orders.html", {"user": user, "rows": rows, "sup": sup,
+                                                    "page_title": "Purchase Orders"})
+
+
+@router.get("/purchasing/new")
+def po_new(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    import json as _json  # noqa: F811  (local alias kept for brevity)
+    products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
+    suppliers = db.execute(select(Supplier).where(Supplier.active == True)).scalars().all()  # noqa: E712
+    shops = db.execute(select(Shop).order_by(Shop.name)).scalars().all()
+    prods_json = _json.dumps([{
+        "id": p.id, "name": p.name, "sku": p.sku, "cost": round(p.cost or 0.0, 2),
+    } for p in products])
+    return render(request, "po_new.html", {"user": user, "prods_json": prods_json,
+                                           "shops": shops,
+                                           "suppliers": suppliers, "page_title": "New Purchase Order"})
+
+
+@router.post("/purchasing/new")
+async def po_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    lines = web_parse_lines(form.get("lines"))
+    if not lines:
+        raise HTTPException(400, "no lines — add at least one product")
+    for ln in lines:
+        if not isinstance(ln, dict) or not ln.get("product_id"):
+            raise HTTPException(400, "a line is missing its product — pick a product on every line")
+        if not db.get(Product, int(ln.get("product_id", 0) or 0)):
+            raise HTTPException(400, "product on a line no longer exists — remove the line and pick again")
+        try:
+            if float(ln.get("qty", 0) or 0) <= 0:
+                raise HTTPException(400, "line quantity must be greater than zero")
+        except (TypeError, ValueError):
+            raise HTTPException(400, "line quantity must be numeric — please re-enter it")
+    po = purch_svc.create_po(
+        db, shop_id=int(form.get("shop_id", 1) or 1), supplier_id=int(form.get("supplier_id", 0)),
+        user_id=user.id, lines=lines, note=form.get("note", ""),
+    )
+    db.commit()
+    return redirect(f"/purchasing/{po.id}")
+
+
+@router.get("/purchasing/grns")
+def grn_list(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    rows = db.execute(select(GRN).order_by(GRN.id.desc()).limit(100)).scalars().all()
+    sups = {s.id: s for s in db.execute(select(Supplier)).scalars()}
+    return render(request, "grns.html", {"user": user, "rows": rows, "sups": sups,
+                                         "page_title": "Goods Receipts"})
+
+
+@router.get("/purchasing/grn/{po_id}")
+def grn_form(po_id: int, request: Request,
+             user: User = Depends(auth.require_perm("purchasing")),
+             db: Session = Depends(get_main_session)):
+    po = db.get(PurchaseOrder, po_id)
+    if not po:
+        raise HTTPException(404)
+    lines = db.execute(select(POLine).where(POLine.po_id == po_id)).scalars().all()
+    products = {p.id: p for p in db.execute(select(Product)).scalars()}
+    purchasers = db.execute(
+        select(Staff).where(Staff.active == True,  # noqa: E712
+                            Staff.role.in_(["purchaser", "manager"]))
+        .order_by(Staff.name)).scalars().all()
+    return render(request, "grn_new.html", {"user": user, "po": po, "lines": lines,
+                                            "products": products, "purchasers": purchasers,
+                                            "page_title": "Receive Goods"})
+
+
+@router.post("/purchasing/grn/{po_id}")
+async def grn_post(po_id: int, request: Request,
+                   user: User = Depends(auth.require_perm("purchasing")),
+                   db: Session = Depends(get_main_session)):
+    form = await request.form()
+    lines = web_parse_lines(form.get("lines"))
+    if not lines:
+        raise HTTPException(400, "no lines — add at least one product with a received quantity")
+    for ln in lines:
+        if not isinstance(ln, dict) or not ln.get("product_id"):
+            raise HTTPException(400, "a line is missing its product — pick a product on every line")
+        if not db.get(Product, int(ln.get("product_id", 0) or 0)):
+            raise HTTPException(400, "product on a line no longer exists — remove the line and pick again")
+        try:
+            if float(ln.get("qty", 0) or 0) <= 0:
+                raise HTTPException(400, "received quantity must be greater than zero on every line")
+        except (TypeError, ValueError):
+            raise HTTPException(400, "received quantity must be numeric — please re-enter it")
+    po = db.get(PurchaseOrder, po_id)
+    try:
+        grn = purch_svc.receive_grn(
+            db, po_id=po_id or None, supplier_id=po.supplier_id if po else int(form.get("supplier_id", 1)),
+            shop_id=1, lines=lines, landed_cost=float(form.get("landed", 0) or 0),
+            note=form.get("note", ""), purchaser_id=form.get("purchaser_id") or None,
+        )
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/purchasing/grns")
+
+
+# ------------------------------------------------------------------ purchase invoices
+# NOTE: these MUST stay registered before the /purchasing/{po_id} wildcard route.
+
+@router.get("/purchasing/invoices")
+def invoice_register(request: Request, user=Depends(auth.require_user),
+                     db: Session = Depends(get_main_session),
+                     status: str = "", supplier_id: int = 0):
+    q = select(PurchaseInvoice).order_by(PurchaseInvoice.id.desc()).limit(200)
+    if status:
+        q = q.where(PurchaseInvoice.status == status)
+    if supplier_id:
+        q = q.where(PurchaseInvoice.supplier_id == supplier_id)
+    rows = db.execute(q).scalars().all()
+    sups = {s.id: s for s in db.execute(select(Supplier)).scalars()}
+    totals = {
+        "billed": round(sum(r.total for r in rows if r.status != "cancelled"), 2),
+        "paid": round(sum(r.amount_paid for r in rows if r.status != "cancelled"), 2),
+        "outstanding": round(sum(r.total - r.amount_paid for r in rows
+                                 if r.status not in ("cancelled", "paid")), 2),
+        "mismatched": sum(1 for r in rows
+                          if r.match_status in ("qty_var", "price_var")
+                          and r.status != "cancelled"),
+    }
+    return render(request, "purchase_invoices.html",
+                  {"user": user, "rows": rows, "sups": sups, "totals": totals,
+                   "f_status": status, "f_supplier": supplier_id,
+                   "page_title": "Purchase Invoices"})
+
+
+@router.get("/purchasing/invoices/new")
+def invoice_new(request: Request, user=Depends(auth.require_user),
+                db: Session = Depends(get_main_session),
+                grn_id: int = 0, po_id: int = 0):
+    products = db.execute(select(Product).where(Product.active == True)
+                          .order_by(Product.name)).scalars().all()  # noqa: E712
+    suppliers = db.execute(select(Supplier).where(Supplier.active == True)).scalars().all()  # noqa: E712
+    # PO picker: orders still awaiting full billing (submitted / partial)
+    open_pos = db.execute(
+        select(PurchaseOrder).where(PurchaseOrder.status.in_(("submitted", "partial")))
+        .order_by(PurchaseOrder.id.desc()).limit(50)).scalars().all()
+    grn = db.get(GRN, grn_id) if grn_id else None
+    po = db.get(PurchaseOrder, po_id) if po_id else None
+    prefill = []
+    if grn:
+        glines = db.execute(select(GRNLine).where(GRNLine.grn_id == grn.id)).scalars().all()
+        prefill = [{"product_id": g.product_id, "qty": g.qty, "unit_cost": g.unit_cost}
+                   for g in glines]
+    elif po:
+        plines = db.execute(select(POLine).where(POLine.po_id == po.id)).scalars().all()
+        prefill = [{"product_id": pl.product_id, "qty": pl.qty - pl.received_qty or pl.qty,
+                    "unit_cost": pl.unit_cost} for pl in plines]
+    # PO picker data: picking a PO in the dropdown loads its lines client-side
+    # and pins the supplier — same remaining-qty rule as the ?po_id prefill.
+    po_data: dict = {}
+    for p in open_pos:
+        pls = db.execute(select(POLine).where(POLine.po_id == p.id)).scalars().all()
+        po_data[str(p.id)] = {
+            "supplier_id": p.supplier_id,
+            "lines": [{"product_id": pl.product_id,
+                       "qty": (pl.qty - pl.received_qty) or pl.qty,
+                       "unit_cost": round(pl.unit_cost or 0, 2)} for pl in pls],
+        }
+    return render(request, "purchase_invoice_new.html",
+                  {"user": user, "products": products, "suppliers": suppliers,
+                   "open_pos": open_pos, "grn": grn, "po": po, "prefill": prefill,
+                   "po_data": po_data,
+                   "page_title": "New Purchase Invoice"})
+
+
+@router.post("/purchasing/invoices/new")
+async def invoice_create(request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    form = await request.form()
+    lines = web_parse_lines(form.get("lines"))
+    if not lines:
+        raise HTTPException(400, "no lines — add at least one product")
+    for ln in lines:
+        if not isinstance(ln, dict) or not ln.get("product_id"):
+            raise HTTPException(400, "a line is missing its product — pick a product on every line")
+        try:
+            ln_pid = int(ln.get("product_id", 0) or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "a line has an invalid product reference — please re-pick the product")
+        if not db.get(Product, ln_pid):
+            raise HTTPException(400, "product on a line no longer exists — remove the line and pick again")
+        try:
+            if float(ln.get("qty", 0) or 0) <= 0:
+                raise HTTPException(400, "line quantity must be greater than zero")
+            if float(ln.get("unit_cost", 0) or 0) < 0:
+                raise HTTPException(400, "line unit cost cannot be negative")
+        except (TypeError, ValueError):
+            raise HTTPException(400, "line quantity/cost must be numeric — please re-enter them")
+    # enrich from product master (brand/model/colour/size) when blank
+    for ln in lines:
+        p = db.get(Product, int(ln.get("product_id", 0) or 0))
+        if p:
+            ln["brand"] = ln.get("brand") or (p.brand.name if p.brand else "")
+            ln["barcode"] = ln.get("barcode") or p.barcode
+            ln["model"] = ln.get("model") or p.model
+            ln["colour"] = ln.get("colour") or p.colour
+            ln["size"] = ln.get("size") or p.size
+    try:
+        inv = purch_svc.create_purchase_invoice(
+            db, shop_id=1,
+            supplier_id=int(form.get("supplier_id", 0) or 0),
+            user_id=user.id, lines=lines,
+            supplier_inv_no=(form.get("supplier_inv_no") or "").strip(),
+            supplier_inv_date=form.get("supplier_inv_date") or None,
+            due_date=form.get("due_date") or None,
+            po_id=int(form.get("po_id", 0) or 0) or None,
+            grn_id=int(form.get("grn_id", 0) or 0) or None,
+            discount=float(form.get("discount", 0) or 0),
+            charges=float(form.get("charges", 0) or 0),
+            note=form.get("note", ""),
+            purchase_mode=form.get("purchase_mode", "credit"),
+        )
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/purchasing/invoices/{inv.id}")
+
+
+@router.get("/purchasing/invoices/{inv_id}")
+def invoice_view(inv_id: int, request: Request, user=Depends(auth.require_user),
+                 db: Session = Depends(get_main_session)):
+    inv = db.get(PurchaseInvoice, inv_id)
+    if not inv:
+        raise HTTPException(404)
+    lines = db.execute(select(PurchaseInvoiceLine)
+                       .where(PurchaseInvoiceLine.invoice_id == inv_id)).scalars().all()
+    supplier = db.get(Supplier, inv.supplier_id)
+    products = {p.id: p for p in db.execute(select(Product)).scalars()}
+    from ..models import JournalEntry
+    journals = db.execute(select(JournalEntry)
+                          .where(JournalEntry.ref_type == "purchase_invoice",
+                                 JournalEntry.ref_id == inv_id)
+                          .order_by(JournalEntry.id)).scalars().all()
+    payable = db.execute(select(Payable).where(Payable.invoice_id == inv_id)
+                         .limit(1)).scalars().first()
+    return render(request, "purchase_invoice_view.html",
+                  {"user": user, "inv": inv, "lines": lines, "supplier": supplier,
+                   "products": products, "journals": journals, "payable": payable,
+                   "page_title": inv.number})
+
+
+@router.get("/purchasing/invoices/{inv_id}/print")
+def invoice_print(inv_id: int, request: Request, user=Depends(auth.require_user),
+                  db: Session = Depends(get_main_session)):
+    """Paper-style purchase invoice (A4, Tally-like) matching the sample print."""
+    inv = db.get(PurchaseInvoice, inv_id)
+    if not inv:
+        raise HTTPException(404)
+    lines = db.execute(select(PurchaseInvoiceLine)
+                       .where(PurchaseInvoiceLine.invoice_id == inv_id)
+                       .order_by(PurchaseInvoiceLine.id)).scalars().all()
+    supplier = db.get(Supplier, inv.supplier_id)
+    products = {p.id: p for p in db.execute(select(Product)).scalars()}
+    cats = {c.id: c for c in db.execute(select(Category)).scalars()}
+    rows = []
+    for i, l in enumerate(lines, 1):
+        p = products.get(l.product_id)
+        cat = cats.get(p.category_id) if p else None
+        parent = cats.get(cat.parent_id) if cat and cat.parent_id else None
+        rows.append({"no": i, "l": l, "product": p,
+                     "category": (parent.name + " / " + cat.name) if parent
+                                 else (cat.name if cat else ""),
+                     "desc": " ".join(x for x in (l.brand, l.model, l.colour, l.size)
+                                      if x)})
+    from ..config import app_identity
+    return render(request, "purchase_invoice_print.html",
+                  {"user": user, "inv": inv, "rows": rows, "supplier": supplier,
+                   "identity": app_identity(),
+                   "page_title": f"Print {inv.number}"})
+
+
+@router.get("/purchasing/invoices/{inv_id}/export.{fmt}")
+def invoice_export(inv_id: int, fmt: str, user=Depends(auth.require_user),
+                   db: Session = Depends(get_main_session)):
+    inv = db.get(PurchaseInvoice, inv_id)
+    if not inv:
+        raise HTTPException(404)
+    from .accounting_rt import _file_response
+    lines = db.execute(select(PurchaseInvoiceLine)
+                       .where(PurchaseInvoiceLine.invoice_id == inv_id)
+                       .order_by(PurchaseInvoiceLine.id)).scalars().all()
+    supplier = db.get(Supplier, inv.supplier_id)
+    products = {p.id: p for p in db.execute(select(Product)).scalars()}
+    headers = ["SNo", "Particulars", "Brand", "Model", "Colour", "Size", "Barcode",
+               "HSN", "Eye", "SPH", "Cyl", "Axis", "+Add", "GST%", "Discount%",
+               "Unit", "Rate", "Gross Value"]
+    table = []
+    for i, l in enumerate(lines, 1):
+        p = products.get(l.product_id)
+        table.append([i, l.particulars or (p.name if p else ""), l.brand, l.model,
+                      l.colour, l.size, l.barcode, l.hsn_code, l.rx_eye,
+                      l.rx_sph if l.rx_sph is not None else "", l.rx_cyl if l.rx_cyl is not None else "",
+                      l.rx_axis if l.rx_axis is not None else "", l.rx_add if l.rx_add is not None else "",
+                      l.tax_rate, l.discount, l.qty, round(l.unit_cost, 2),
+                      round(l.qty * l.unit_cost, 2)])
+    totals = [["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Total units",
+               round(sum(l.qty for l in lines), 2), ""],
+              ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Gross value",
+               round(inv.goods_total, 2), ""],
+              ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Discount", round(inv.discount, 2), ""],
+              ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Tax", round(inv.tax_amount, 2), ""],
+              ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Charges", round(inv.charges, 2), ""],
+              ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL", round(inv.total, 2), ""]]
+    period = (f"{inv.number} · {supplier.name if supplier else inv.supplier_id} · "
+              f"{inv.supplier_inv_date.strftime('%d/%m/%Y') if inv.supplier_inv_date else ''}")
+    resp = _file_response(fmt, f"Purchase Invoice {inv.number}", period, user,
+                          {f"PI {inv.number}": (headers, table + totals)},
+                          f"purchase_invoice_{inv.number.replace('/', '-')}")
+    return resp
+
+
+@router.post("/purchasing/invoices/{inv_id}/pay")
+async def invoice_pay(inv_id: int, request: Request, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    form = await request.form()
+    try:
+        purch_svc.pay_purchase_invoice(
+            db, inv_id, float(form.get("amount", 0) or 0),
+            method=form.get("method", "bank"), user_id=user.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return redirect(f"/purchasing/invoices/{inv_id}")
+
+
+@router.post("/purchasing/invoices/{inv_id}/cancel")
+async def invoice_cancel(inv_id: int, request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    try:
+        purch_svc.cancel_purchase_invoice(db, inv_id, user_id=user.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return redirect(f"/purchasing/invoices/{inv_id}")
+
+
+@router.get("/suppliers")
+def suppliers(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    rows = db.execute(select(Supplier).order_by(Supplier.name)).scalars().all()
+    return render(request, "suppliers.html", {"user": user, "rows": rows, "page_title": "Suppliers"})
+
+
+@router.get("/purchasing/{po_id}")
+def po_view(po_id: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    po = db.get(PurchaseOrder, po_id)
+    if not po:
+        raise HTTPException(404)
+    lines = db.execute(select(POLine).where(POLine.po_id == po_id)).scalars().all()
+    supplier = db.get(Supplier, po.supplier_id)
+    products = {p.id: p for p in db.execute(select(Product)).scalars()}
+    # the PO's downstream documents: goods receipts and supplier invoices
+    grns = db.execute(select(GRN).where(GRN.po_id == po_id)
+                      .order_by(GRN.id.desc())).scalars().all()
+    invoices = db.execute(select(PurchaseInvoice).where(PurchaseInvoice.po_id == po_id)
+                          .order_by(PurchaseInvoice.id.desc())).scalars().all()
+    return render(request, "po_view.html", {"user": user, "po": po, "lines": lines,
+                                            "supplier": supplier, "products": products,
+                                            "grns": grns, "invoices": invoices,
+                                            "page_title": po.number})
+
+
+@router.post("/suppliers")
+async def supplier_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    data = await bind(request, Supplier, ["code", "name", "contact", "phone", "email", "payment_terms"])
+    if data.get("name"):
+        from ..services.sync_capture import capture, txn
+        if not data.get("code"):
+            n = (db.execute(select(func.count(Supplier.id))).scalar() or 0) + 1
+            data["code"] = f"SUP-{n:04d}"
+        sup = Supplier(**data)
+        with txn() as t:
+            db.add(sup)
+            db.flush()
+            capture(db, sup, "insert", t)
+        db.commit()
+    return redirect("/suppliers")

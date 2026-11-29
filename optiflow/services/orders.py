@@ -1,0 +1,369 @@
+"""Sales Order lifecycle: order -> (advance) -> delivery/invoicing -> close.
+
+An order never touches stock or the ledger by itself. Delivery converts the
+delivered quantities into a normal Sale (which books revenue, COGS, stock and
+AR), and any customer advance balance is then applied against the invoice's
+receivable.
+"""
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..models import (AdvanceAllocation, Customer, CustomerAdvance, Product,
+                      Quotation, Receivable, Sale, SalesOrder, SalesOrderLine)
+from . import accounting
+from .sync_capture import capture, txn
+from .finance import next_number
+
+
+def _fnum(v):
+    """Optional float from JSON line input ('' / None -> None)."""
+    if v in (None, ""):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def order_balance(session: Session, order: SalesOrder) -> float:
+    """Ordered value minus what has already been invoiced (by delivered qty)."""
+    invoiced = 0.0
+    for ln in session.execute(select(SalesOrderLine)
+                              .where(SalesOrderLine.order_id == order.id)).scalars():
+        if ln.qty:
+            invoiced += ln.line_total * (min(ln.delivered_qty, ln.qty) / ln.qty)
+    return round(order.total - invoiced, 2)
+
+
+def create_sales_order(
+    session: Session, *, shop_id: int, customer_id: int | None,
+    lines: list[dict], user_id: int | None = None,
+    quotation_id: int | None = None, expected_date=None,
+    discount: float = 0.0, note: str = "",
+) -> SalesOrder:
+    if not lines:
+        raise ValueError("no lines")
+    when = datetime.utcnow()
+    with txn() as t:
+        order = SalesOrder(
+            number=next_number(session, SalesOrder, "SO"),
+            shop_id=shop_id, customer_id=customer_id, quotation_id=quotation_id,
+            expected_date=expected_date, discount=round(discount, 2),
+            note=note, created_by=user_id, created_at=when, order_date=when,
+            status="open",
+        )
+        session.add(order)
+        session.flush()
+        subtotal = tax_total = 0.0
+        for ln in lines:
+            pid = ln.get("product_id")
+            qty = float(ln.get("qty", 0))
+            if not pid or qty <= 0:
+                continue
+            p = session.get(Product, pid)
+            price = float(ln.get("unit_price", 0)) or (p.price if p else 0.0)
+            # tax rate stored as a fraction (0.18 = 18%), same as Sale lines;
+            # an explicit 0 means zero-rated, omit it to use the product's rate
+            raw_rate = ln.get("tax_rate")
+            rate = (float(raw_rate) if raw_rate not in (None, "")
+                    else (p.tax_rate if p else 0.0))
+            disc = float(ln.get("discount", 0))
+            line_sub = qty * price - disc
+            line_total = round(line_sub * (1 + rate), 2)
+            session.add(SalesOrderLine(
+                order_id=order.id, product_id=pid,
+                description=ln.get("description", "") or (p.name if p else ""),
+                qty=qty, delivered_qty=0, unit_price=price, discount=disc,
+                tax_rate=rate, line_total=line_total,
+                brand=(ln.get("brand", "") or (p.brand.name if p and p.brand else ""))[:60],
+                model=(ln.get("model", "") or (p.model if p else ""))[:60],
+                colour=(ln.get("colour", "") or (p.colour if p else ""))[:40],
+                size=(ln.get("size", "") or (p.size if p else ""))[:20],
+                barcode=(ln.get("barcode", "") or (p.barcode if p else ""))[:40],
+                hsn_code=(ln.get("hsn_code", "") or (p.hsn_code if p else ""))[:12],
+                rx_eye=str(ln.get("rx_eye", "") or "")[:4],
+                rx_sph=_fnum(ln.get("rx_sph")),
+                rx_cyl=_fnum(ln.get("rx_cyl")),
+                rx_axis=_fnum(ln.get("rx_axis")),
+                rx_add=_fnum(ln.get("rx_add")),
+            ))
+            subtotal += line_sub
+            tax_total += line_total - line_sub
+        if subtotal <= 0:
+            raise ValueError("order has no value")
+        order.subtotal = round(subtotal, 2)
+        order.tax = round(tax_total, 2)
+        order.total = round(subtotal - order.discount + tax_total, 2)
+        if quotation_id:
+            q = session.get(Quotation, quotation_id)
+            if q:
+                q.status = "won"
+        capture(session, order, "insert", t)
+    return order
+
+
+def add_advance(session: Session, *, shop_id: int, customer_id: int,
+                amount: float, method: str = "cash", note: str = "",
+                user_id: int | None = None, order_id: int | None = None) -> CustomerAdvance:
+    """Money in from a customer ahead of any invoice: dr cash/bank, cr deposits.
+
+    order_id scopes the deposit to one sales order; on delivery that order's
+    advances are consumed before the customer's other open deposits.
+    """
+    amount = round(float(amount), 2)
+    if amount <= 0:
+        raise ValueError("advance amount must be positive")
+    if not session.get(Customer, customer_id):
+        raise ValueError("customer not found")
+    when = datetime.utcnow()
+    with txn() as t:
+        adv = CustomerAdvance(
+            customer_id=customer_id, shop_id=shop_id, order_id=order_id,
+            amount=amount, note=note or f"Advance ({method})", created_at=when,
+        )
+        session.add(adv)
+        session.flush()
+        acc = {"cash": "1100", "card": "1110", "upi": "1110",
+               "bank": "1120"}.get(method, "1100")
+        accounting.post(
+            session,
+            f"Customer advance {adv.id} ({note})" if note else f"Customer advance {adv.id}",
+            [(acc, amount, 0), ("2140", 0, amount)],
+            source="advance", ref_type="customer_advance", ref_id=adv.id,
+            ref_uuid=adv.uuid, shop_id=shop_id, date=when, user_id=user_id or 0,
+        )
+        capture(session, adv, "insert", t)
+    return adv
+
+
+def advance_balance(session: Session, customer_id: int) -> float:
+    rows = session.execute(select(CustomerAdvance)
+                           .where(CustomerAdvance.customer_id == customer_id)).scalars().all()
+    return round(sum(a.amount - a.applied - a.refunded for a in rows), 2)
+
+
+def settle_receivable(session: Session, *, sale_id: int, amount: float,
+                      method: str = "cash", reference: str = "",
+                      user_id: int | None = None,
+                      when: datetime | None = None) -> "Payment":
+    """Record money received against an invoiced sale: inserts the Payment,
+    posts dr cash/bank / cr AR, and advances the Receivable to 'paid' when
+    the balance reaches zero. Shared by the /payments router and the demo
+    generator so credit sales settle identically in both."""
+    from . import accounting
+    from ..models import Payment, Receivable, Sale
+
+    sale = session.get(Sale, sale_id)
+    if not sale:
+        raise ValueError("sale not found")
+    if method == "credit":
+        raise ValueError("credit is not a payment method here")
+    amount = round(float(amount), 2)
+    if amount <= 0:
+        raise ValueError("amount must be positive")
+    when = when or datetime.utcnow()
+    pays = session.execute(select(Payment).where(Payment.sale_id == sale_id)).scalars().all()
+    rec = session.execute(select(Receivable).where(
+        Receivable.sale_id == sale_id).limit(1)).scalar_one_or_none()
+    open_amt = round((rec.amount - rec.paid) if rec else
+                     (sale.total - sum(p.amount for p in pays)), 2)
+    if amount > open_amt + 0.009:
+        raise ValueError(f"overpayment: open balance is {open_amt:.2f}")
+
+    pay = Payment(sale_id=sale_id, method=method, amount=amount,
+                  reference=reference or "")
+    session.add(pay)
+    session.flush()
+    methods = sorted({p.method for p in pays} | {pay.method})
+    sale.payment_method = "mixed" if len(methods) > 1 else methods[0]
+    acc = {"cash": "1100", "card": "1110", "upi": "1110",
+           "transfer": "1110", "bank": "1120"}.get(method, "1100")
+    accounting.post(
+        session, f"Payment received on {sale.number or sale.id} ({method})",
+        [(acc, amount, 0), ("1200", 0, amount)],
+        source="sale_payment", ref_type="sale", ref_id=sale.id,
+        ref_uuid=sale.uuid, shop_id=sale.shop_id, date=when, user_id=user_id or 0,
+    )
+    if rec:
+        rec.paid = round(rec.paid + amount, 2)
+        if rec.paid >= rec.amount - 0.009:
+            rec.status = "paid"
+    return pay
+
+
+def refund_advance(session: Session, adv_id: int, user_id: int | None = None) -> CustomerAdvance:
+    adv = session.get(CustomerAdvance, adv_id)
+    if not adv:
+        raise ValueError("advance not found")
+    bal = round(adv.amount - adv.applied - adv.refunded, 2)
+    if bal <= 0:
+        raise ValueError("nothing left to refund")
+    when = datetime.utcnow()
+    with txn() as t:
+        adv.refunded = round(adv.refunded + bal, 2)
+        accounting.post(
+            session, f"Advance refund {adv.id}",
+            [("2140", bal, 0), ("1100", 0, bal)],
+            source="advance_refund", ref_type="customer_advance",
+            ref_id=adv.id, ref_uuid=adv.uuid, shop_id=adv.shop_id,
+            date=when, user_id=user_id or 0,
+        )
+        capture(session, adv, "update", t)
+    return adv
+
+
+def _apply_advances(session: Session, sale: Sale, shop_id: int,
+                    user_id: int | None) -> float:
+    """Consume the customer's advance balance against this invoice's AR.
+
+    Advances scoped to the invoice's sales order are consumed first
+    (oldest first), then the customer's other open deposits (oldest first).
+    JE: dr 2140 (deposit) / cr 1200 (AR). The open Receivable row is
+    reduced by the applied amount so AR ageing shows the true balance.
+    Returns the amount applied.
+    """
+    if not sale.customer_id:
+        return 0.0
+    bal = advance_balance(session, sale.customer_id)
+    if bal <= 0:
+        return 0.0
+    when = datetime.utcnow()
+    # Order deliveries consume that order's deposits first, then the
+    # customer's other open credit (oldest first). Walk-in sales (no
+    # order) apply the whole open balance oldest-first.
+    base = (select(CustomerAdvance)
+            .where(CustomerAdvance.customer_id == sale.customer_id,
+                   CustomerAdvance.refunded == 0.0))
+    order_rows = []
+    if sale.order_id:
+        order_rows = session.execute(
+            base.where(CustomerAdvance.order_id == sale.order_id)
+            .order_by(CustomerAdvance.created_at, CustomerAdvance.id)).scalars().all()
+    generic_rows = session.execute(
+        base.order_by(CustomerAdvance.created_at, CustomerAdvance.id)).scalars().all()
+    seen, open_rows = set(), []
+    for adv in list(order_rows) + list(generic_rows):
+        if adv.id not in seen:
+            seen.add(adv.id)
+            open_rows.append(adv)
+    use = round(min(bal, sale.total), 2)
+    left = use
+    for adv in open_rows:
+        if left <= 0.009:
+            break
+        free = round(adv.amount - adv.applied - adv.refunded, 2)
+        if free <= 0:
+            continue
+        take = round(min(free, left), 2)
+        adv.applied = round(adv.applied + take, 2)
+        adv.sale_id = sale.id
+        left = round(left - take, 2)
+    use = round(use - left, 2)  # actually applied
+    accounting.post(
+        session, f"Advance applied to {sale.number}",
+        [("2140", use, 0), ("1200", 0, use)],
+        source="advance_apply", ref_type="sale", ref_id=sale.id,
+        ref_uuid=sale.uuid, shop_id=shop_id, date=when, user_id=user_id or 0,
+    )
+    # keep the AR open item in step with the credited receivable
+    rec = session.execute(select(Receivable).where(
+        Receivable.sale_id == sale.id, Receivable.status != "paid")
+        .limit(1)).scalar_one_or_none()
+    if rec:
+        rec.amount = round(max(rec.amount - use, 0.0), 2)
+        if rec.amount <= 0.009 and rec.paid >= rec.amount - 0.009:
+            rec.status = "paid"
+        capture(session, rec, "update")
+    return use
+
+
+def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
+                  user_id: int | None = None, when: datetime | None = None) -> Sale:
+    """Invoice (and ship) the given quantities, consuming advance balance.
+
+    qtys maps SalesOrderLine.id -> delivered-now quantity.
+    """
+    from . import sales as sales_svc
+    order = session.get(SalesOrder, order_id)
+    if not order:
+        raise ValueError("order not found")
+    if order.status in ("cancelled", "completed"):
+        raise ValueError(f"order is {order.status}")
+    when = when or datetime.utcnow()
+    with txn() as t:
+        lines = session.execute(select(SalesOrderLine)
+                                .where(SalesOrderLine.order_id == order_id)).scalars().all()
+        items, delivered_any = [], False
+        for ln in lines:
+            q = round(float(qtys.get(ln.id, 0) or 0), 2)
+            if q <= 0:
+                continue
+            if q > round(ln.qty - ln.delivered_qty, 2) + 1e-6:
+                raise ValueError(f"cannot deliver more than ordered on line {ln.id}")
+            items.append({"product_id": ln.product_id, "qty": q,
+                          "unit_price": ln.unit_price, "discount": ln.discount,
+                          "tax_rate": ln.tax_rate,
+                          "rx": {"eye": ln.rx_eye, "sph": ln.rx_sph,
+                                 "cyl": ln.rx_cyl, "axis": ln.rx_axis,
+                                 "add": ln.rx_add},
+                          "note": " · ".join(x for x in (
+                              ln.brand, ln.model, ln.colour, ln.size) if x)})
+            delivered_any = True
+        if not delivered_any:
+            raise ValueError("nothing to deliver")
+        # proportionate header discount so the invoice ties to the order value
+        ratio = sum(i["qty"] * i["unit_price"] for i in items) / max(
+            sum(l.qty * l.unit_price for l in lines), 1e-9)
+        head_disc = round(order.discount * ratio, 2)
+        sale = sales_svc.create_sale(
+            session, shop_id=order.shop_id, cashier_id=user_id or 0, items=items,
+            payments=[], customer_id=order.customer_id, discount=head_disc,
+            when=when,
+        )
+        sale.order_id = order.id
+        # consume advance balance against this invoice
+        applied = _apply_advances(session, sale, order.shop_id, user_id)
+        if applied:
+            session.add(AdvanceAllocation(
+                shop_id=order.shop_id, customer_id=order.customer_id or 0,
+                sale_id=sale.id, amount=-applied, method="apply",
+                note=f"Applied to {sale.number}", created_by=user_id,
+                created_at=when,
+            ))
+        # update delivered quantities + order status
+        for ln in lines:
+            q = round(float(qtys.get(ln.id, 0) or 0), 2)
+            if q > 0:
+                ln.delivered_qty = round(ln.delivered_qty + q, 2)
+        total_qty = sum(l.qty for l in lines)
+        done_qty = sum(min(l.delivered_qty, l.qty) for l in lines)
+        if total_qty and done_qty >= total_qty - 1e-6:
+            order.status, order.delivery_status = "completed", "delivered"
+            order.delivered_at = when
+        else:
+            order.status, order.delivery_status = "partial", "partial"
+        order.amount_paid = round((order.amount_paid or 0) + sale.total, 2)
+        capture(session, order, "update", t)
+    return sale
+
+
+def cancel_order(session: Session, order_id: int, user_id: int | None = None) -> SalesOrder:
+    order = session.get(SalesOrder, order_id)
+    if not order:
+        raise ValueError("order not found")
+    if order.status == "cancelled":
+        return order
+    lines = session.execute(select(SalesOrderLine)
+                            .where(SalesOrderLine.order_id == order_id)).scalars().all()
+    if any((l.delivered_qty or 0) > 0 for l in lines):
+        raise ValueError("order has deliveries — refund the invoice instead")
+    with txn() as t:
+        order.status = "cancelled"
+        if order.quotation_id:
+            q = session.get(Quotation, order.quotation_id)
+            if q and q.status == "won":
+                q.status = "open"
+        capture(session, order, "update", t)
+    return order

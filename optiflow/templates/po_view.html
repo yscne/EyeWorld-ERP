@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ po.number }}
+  <span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span>
+</h1>
+<div class="card">
+  <p><b>{{ supplier.name if supplier else '—' }}</b> · ordered {{ po.order_date.strftime('%d/%m/%Y') }} · total {{ po.total|money }}</p>
+  <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Unit cost</th><th class="num">Line total</th></tr></thead><tbody>
+  {% for l in lines %}
+  <tr><td>{{ products[l.product_id].name if l.product_id in products else l.product_id }}</td>
+      <td class="num">{{ l.qty }}</td><td class="num">{{ l.received_qty }}</td>
+      <td class="num">{{ l.unit_cost|money }}</td>
+      <td class="num">{{ (l.qty * l.unit_cost)|money }}</td></tr>
+  {% endfor %}
+  </tbody><tfoot><tr><td colspan="4">Total</td><td class="num">{{ po.total|money }}</td></tr></tfoot></table>
+  {% if po.status in ('submitted', 'partial') %}
+  <a class="btn mt" href="/purchasing/grn/{{ po.id }}">Receive goods</a>
+  {% endif %}
+</div>
+
+<div class="card mt">
+  <h3>Goods receipts against this PO</h3>
+  {% if grns %}
+  <table class="tbl"><thead><tr><th>GRN</th><th>Date</th><th>Shop</th><th class="num">Booked value</th><th></th></tr></thead><tbody>
+  {% for g in grns %}
+  <tr><td><b>{{ g.number }}</b></td>
+      <td>{{ g.created_at.strftime('%d/%m/%Y') if g.created_at else '' }}</td>
+      <td>{{ g.shop_id }}</td>
+      <td class="num">{{ g.total|money }}</td>
+      <td><a class="btn sm secondary" href="/purchasing/invoices/new?grn_id={{ g.id }}">Raise invoice</a></td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">Nothing received yet — goods receipts will appear here.</p>{% endif %}
+</div>
+
+<div class="card mt">
+  <h3>Purchase invoices against this PO</h3>
+  {% if invoices %}
+  <table class="tbl"><thead><tr><th>Invoice</th><th>Supplier bill no</th><th>Mode</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody>
+  {% for v in invoices %}
+  <tr><td><b>{{ v.number }}</b></td>
+      <td>{{ v.supplier_inv_no }}</td>
+      <td><span class="badge">{{ v.purchase_mode }}</span></td>
+      <td class="num">{{ v.total|money }}</td>
+      <td><span class="badge {{ 'ok' if v.status == 'paid' else ('info' if v.status == 'part_paid' else 'muted') }}">{{ v.status.replace('_',' ') }}</span></td>
+      <td><a class="btn sm secondary" href="/purchasing/invoices/{{ v.id }}">Open</a> <a class="btn sm" href="/purchasing/invoices/{{ v.id }}/print">Print</a></td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No supplier invoice yet — raise one from a GRN above or from <a href="/purchasing/invoices/new?po_id={{ po.id }}">PO lines</a>.</p>{% endif %}
+</div>
+{% endblock %}

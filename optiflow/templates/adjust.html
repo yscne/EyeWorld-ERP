@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Stock Adjustment</h1>
+{% if error %}<div class="alert error">Not saved — please fix: {{ error }}</div>{% endif %}
+<div class="card" style="max-width:560px">
+  <p class="muted small">Post a manual correction to the stock ledger. Positive quantity adds
+  units (e.g. found stock, opening balance); negative removes them (shrinkage, correction).
+  A genuine narration is mandatory - it is printed on audit reports.</p>
+  <form method="post" action="/inventory/adjust">
+    <div class="field"><label>Product</label>
+      <select name="product_id" id="adjProd" required>
+        {% for r in rows %}<option value="{{ r.p.id }}" data-qty="{{ r.qty }}">{{ r.p.sku }} - {{ r.p.name }} (on hand: {{ r.qty }} {{ r.p.unit }})</option>{% endfor %}
+      </select>
+      <div class="muted small mt" id="adjStockLine">Current stock: <b id="adjCur">-</b> &rarr; after adjustment: <b id="adjNew">-</b></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Qty (+in / -out)</label><input name="qty" id="adjQty" type="number" step="1" required></div>
+      <div class="field"><label>Reason</label>
+        <select name="reason"><option value="adjust">adjust</option><option value="damaged">damaged</option><option value="dispose">dispose</option><option value="opening">opening</option></select></div>
+    </div>
+    <div class="field"><label>Narration / note <b class="danger">*</b>
+        <span class="muted">(what &amp; why - min. two words, real description)</span></label>
+      <input name="note" id="adjNote" data-narration required maxlength="200"
+             placeholder="e.g. cycle count correction after shelf audit">
+      <div class="of-err" data-for="note"></div>
+    </div>
+    <button class="btn">Post adjustment</button>
+  </form>
+</div>
+<script>
+const cur = document.getElementById('adjCur'), nw = document.getElementById('adjNew'),
+      sel = document.getElementById('adjProd'), qty = document.getElementById('adjQty');
+function upd() {
+  const q = parseFloat(sel.selectedOptions[0]?.dataset.qty || 0);
+  const d = parseFloat(qty.value || 0);
+  cur.textContent = q.toFixed(2);
+  nw.textContent = (q + d).toFixed(2);
+}
+sel.addEventListener('change', upd); qty.addEventListener('input', upd); upd();
+</script>
+{% endblock %}

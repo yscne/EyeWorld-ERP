@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <a class="btn" href="/transfers/new">New Transfer</a>
+</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Number</th><th>From</th><th>To</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>
+{% for t in rows %}
+<tr>
+  <td class="mono">{{ t.number }}</td>
+  <td>{{ shops[t.from_shop].code if t.from_shop in shops else t.from_shop }}</td>
+  <td>{{ shops[t.to_shop].code if t.to_shop in shops else t.to_shop }}</td>
+  <td><span class="badge {{ 'ok' if t.status == 'received' else ('warn' if t.status == 'in_transit' else 'muted') }}">{{ t.status }}</span></td>
+  <td class="muted">{{ t.sent_at.strftime('%d/%m/%Y %H:%M') }}</td>
+  <td>{% if t.status == 'in_transit' %}
+    <form method="post" action="/transfers/{{ t.id }}/receive"><button class="btn sm">Receive</button></form>
+  {% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No transfers yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

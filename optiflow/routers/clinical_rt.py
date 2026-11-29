@@ -1,0 +1,729 @@
+"""Clinical CRM & shop operations: eye exams, recalls, Rx print,
+service tickets, lab jobs, warranty, insurance, appointments."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import auth
+from ..db import get_main_session
+from ..models import (Appointment, ContactLensRx, Customer, Doctor,
+                      EyeExam, InsuranceClaim, InsuranceProvider, LabJob,
+                      MedicalPrescription, MedicalPrescriptionLine, Medicine,
+                      Product, Sale, SaleLine, ServiceTicket, Shop, Warranty)
+from ..services import clinical
+from ..services.common import next_number
+from ..services.sync_capture import capture, txn
+from ..web import bind, redirect, render
+
+router = APIRouter()
+
+
+def _perm(user, perm: str):
+    if not (auth.has_perm(user, perm) or user.role == "admin"):
+        raise HTTPException(403, "forbidden")
+
+
+# ------------------------------------------------- technician fast entry
+@router.get("/clinic/quick")
+def quick_page(request: Request, user=Depends(auth.require_user),
+               db: Session = Depends(get_main_session)):
+    """Fast console for optical technicians: minimal keystrokes to capture a
+    refraction reading for a walk-in or existing customer."""
+    _perm(user, "clinic")
+    recent = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
+                        .order_by(Customer.id.desc()).limit(60)).scalars().all()
+    last_exam = db.execute(select(EyeExam).order_by(EyeExam.id.desc()).limit(1)
+                           ).scalar_one_or_none()
+    prev = None
+    if last_exam:
+        prev = {f: getattr(last_exam, f) for f in (
+            "od_sphere", "od_cylinder", "od_axis", "od_add",
+            "os_sphere", "os_cylinder", "os_axis", "os_add",
+            "pd_distance", "pd_near")}
+    return render(request, "quick_exam.html", {
+        "user": user, "recent": recent, "prev": prev,
+        "page_title": "Quick Reading Entry",
+    })
+
+
+@router.post("/clinic/quick")
+async def quick_create(request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    """Accepts the compact grid: creates/reuses the customer, records the
+    exam and returns straight to the console for the next walk-in."""
+    _perm(user, "clinic")
+    form = await request.form()
+
+    def num(key: str) -> float | None:
+        raw = str(form.get(key, "") or "").strip()
+        if not raw:
+            return None
+        return float(raw)
+
+    cust_id = int(form.get("customer_id", 0) or 0)
+    if not cust_id:
+        name = str(form.get("new_name", "") or "").strip()
+        if not name:
+            raise HTTPException(400, "Pick an existing customer or enter a name")
+        phone = str(form.get("new_phone", "") or "").strip()
+        cust = Customer(name=name, phone=phone, active=True)
+        db.add(cust)
+        db.flush()
+        cust_id = cust.id
+        capture(db, cust)
+    fields = {
+        "od_sphere": num("od_sphere"), "od_cylinder": num("od_cylinder"),
+        "od_axis": int(num("od_axis")) if num("od_axis") is not None else None,
+        "od_add": num("od_add"),
+        "os_sphere": num("os_sphere"), "os_cylinder": num("os_cylinder"),
+        "os_axis": int(num("os_axis")) if num("os_axis") is not None else None,
+        "os_add": num("os_add"),
+        "pd_distance": num("pd_distance"), "pd_near": num("pd_near"),
+        "vision_type": str(form.get("vision_type", "normal") or "normal"),
+        "power_type": str(form.get("power_type", "emmetropia") or "emmetropia"),
+        "notes": str(form.get("notes", "") or ""),
+    }
+    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=1, fields=fields)
+    db.commit()
+    return redirect(f"/exams/{exam.id}")
+
+
+# ------------------------------------------------------------- eye exams
+@router.get("/exams")
+def exams_list(request: Request, user=Depends(auth.require_user),
+               db: Session = Depends(get_main_session)):
+    rows = db.execute(select(EyeExam).order_by(EyeExam.id.desc()).limit(200)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
+    return render(request, "exams.html", {
+        "user": user, "rows": rows, "custs": custs, "doctors": doctors,
+        "page_title": "Eye Exams",
+    })
+
+
+@router.get("/exams/new")
+def exam_new(request: Request, user=Depends(auth.require_user),
+             db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    custs = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
+                       .order_by(Customer.name)).scalars().all()
+    docs = db.execute(select(Doctor).where(Doctor.active == True)).scalars().all()  # noqa: E712
+    # separate rosters: ophthalmologists vs optometrists
+    doctors = [d for d in docs if d.speciality == "ophthalmologist"]
+    optoms = [d for d in docs if d.speciality != "ophthalmologist"]
+    return render(request, "exam_new.html", {
+        "user": user, "custs": custs, "doctors": doctors, "optoms": optoms,
+        "today": datetime.utcnow().strftime("%Y-%m-%d"),
+        "page_title": "New Eye Exam",
+    })
+
+
+@router.post("/exams/new")
+async def exam_create(request: Request, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    form = await request.form()
+    cust_id = int(form.get("customer_id", 0) or 0)
+    if not cust_id:
+        raise HTTPException(400, "customer required")
+
+    def _person(key: str) -> int | None:
+        raw = form.get(key) or None
+        return int(raw) if raw else None
+
+    doctor_id = _person("doctor_id")
+    optometrist_id = _person("optometrist_id")
+    from ..web import parse_date
+    exam_date = parse_date(form.get("exam_date")) if form.get("exam_date") else None
+    fields = await bind(request, EyeExam, [
+        "od_sphere", "od_cylinder", "od_axis", "od_add", "od_prism", "od_va",
+        "os_sphere", "os_cylinder", "os_axis", "os_add", "os_prism", "os_va",
+        "pd_distance", "pd_near", "od_seg_height", "os_seg_height",
+        "od_iop", "os_iop", "vision_type", "power_type", "colour_vision",
+        "binocular_notes", "anterior_seg", "fundus",
+        "hist_diabetes", "hist_hypertension", "hist_heart", "hist_thyroid",
+        "hist_pregnant", "family_eye_disease", "allergies", "medications",
+        "occupation", "screen_hours", "outdoor_hours", "drives_night", "sports",
+        "notes",
+    ])
+    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=1,
+                                doctor_id=doctor_id,
+                                optometrist_id=optometrist_id,
+                                exam_date=exam_date, fields=fields)
+    db.commit()
+    return redirect(f"/exams/{exam.id}")
+
+
+@router.get("/exams/{exam_id}")
+def exam_view(exam_id: int, request: Request, user=Depends(auth.require_user),
+              db: Session = Depends(get_main_session)):
+    exam = db.get(EyeExam, exam_id)
+    if not exam:
+        raise HTTPException(404)
+    cust = db.get(Customer, exam.customer_id)
+    doctor = db.get(Doctor, exam.doctor_id) if exam.doctor_id else None
+    optom = db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None
+    clrx = db.execute(select(ContactLensRx).where(ContactLensRx.exam_id == exam.id)
+                      ).scalars().all()
+    return render(request, "exam_view.html", {
+        "user": user, "exam": exam, "cust": cust, "doctor": doctor,
+        "optom": optom, "clrx": clrx,
+        "page_title": f"Exam — {cust.name if cust else exam.id}",
+    })
+
+
+@router.get("/exams/{exam_id}/print")
+def exam_print(exam_id: int, request: Request, user=Depends(auth.require_user),
+               db: Session = Depends(get_main_session)):
+    exam = db.get(EyeExam, exam_id)
+    if not exam:
+        raise HTTPException(404)
+    cust = db.get(Customer, exam.customer_id)
+    doctor = db.get(Doctor, exam.doctor_id) if exam.doctor_id else None
+    optom = db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None
+    return render(request, "rx_print.html", {
+        "user": user, "exam": exam, "cust": cust, "doctor": doctor,
+        "optom": optom,
+        "identity": None,  # template uses global identity
+        "page_title": "Prescription",
+        "print_mode": True,
+    })
+
+
+# ------------------------------------------------------------- recalls
+@router.get("/crm/recalls")
+def recalls(request: Request, user=Depends(auth.require_user),
+            db: Session = Depends(get_main_session)):
+    rows = clinical.due_recalls(db, within_days=60)
+    return render(request, "recalls.html", {
+        "user": user, "rows": rows, "page_title": "Recall Due List",
+    })
+
+
+# --------------------------------------------------------- contact lens rx
+@router.post("/customers/{cid}/clrx")
+async def clrx_add(cid: int, request: Request, user=Depends(auth.require_user),
+                   db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    data = await bind(request, ContactLensRx, [
+        "od_brand", "od_bc", "od_dia", "od_power", "od_axis",
+        "os_brand", "os_bc", "os_dia", "os_power", "os_axis",
+        "od_add", "os_add", "wear_schedule", "fitter", "trial_given",
+    ])
+    months = int((await request.form()).get("valid_months", 12) or 12)
+    now = datetime.utcnow()
+    rx = ContactLensRx(customer_id=cid, shop_id=1, issued_on=now,
+                       expires_on=now + timedelta(days=months * 30), **data)
+    with txn() as t:
+        db.add(rx)
+        db.flush()
+        capture(db, rx, "insert", t)
+    db.commit()
+    return redirect(f"/customers/{cid}")
+
+
+# --------------------------------------------------------- service tickets
+@router.get("/service/tickets")
+def tickets(request: Request, user=Depends(auth.require_user),
+            db: Session = Depends(get_main_session)):
+    rows = db.execute(select(ServiceTicket).order_by(ServiceTicket.id.desc())
+                      .limit(200)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    customers = sorted(
+        (c for c in custs.values() if c.active),
+        key=lambda c: c.name.lower(),
+    )
+    return render(request, "tickets.html", {
+        "user": user, "rows": rows, "custs": custs, "customers": customers,
+        "page_title": "Service Tickets (Repairs)",
+    })
+
+
+@router.post("/service/tickets")
+async def ticket_create(request: Request, user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    data = await bind(request, ServiceTicket, [
+        "customer_id", "sale_id", "ticket_type", "description",
+        "is_warranty", "charge", "technician",
+    ])
+    if not data.get("customer_id"):
+        raise HTTPException(400, "customer required")
+    tk = ServiceTicket(number=next_number(db, ServiceTicket, "TCK"),
+                       shop_id=1, status="open", **data)
+    with txn() as t:
+        db.add(tk)
+        db.flush()
+        capture(db, tk, "insert", t)
+    db.commit()
+    return redirect("/service/tickets")
+
+
+@router.post("/service/tickets/{tid}/status")
+async def ticket_status(tid: int, request: Request, user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    form = await request.form()
+    tk = db.get(ServiceTicket, tid)
+    if not tk:
+        raise HTTPException(404)
+    tk.status = form.get("status", tk.status)
+    if tk.status == "closed":
+        tk.closed_at = datetime.utcnow()
+    db.commit()
+    return redirect("/service/tickets")
+
+
+# -------------------------------------------------------------- lab jobs
+@router.get("/lab/jobs")
+def lab_jobs(request: Request, user=Depends(auth.require_user),
+             db: Session = Depends(get_main_session)):
+    rows = db.execute(select(LabJob).order_by(LabJob.id.desc()).limit(200)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    return render(request, "lab_jobs.html", {
+        "user": user, "rows": rows, "custs": custs,
+        "page_title": "Lab Job Queue",
+    })
+
+
+@router.post("/lab/jobs")
+async def lab_job_create(request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    data = await bind(request, LabJob, [
+        "customer_id", "sale_id", "rx_summary", "lab_name", "promised_on",
+    ])
+    if not data.get("customer_id"):
+        raise HTTPException(400, "customer required")
+    promised = data.get("promised_on")
+    if isinstance(promised, str):
+        from ..web import parse_date
+        data["promised_on"] = parse_date(promised)
+    job = LabJob(number=next_number(db, LabJob, "JOB"), shop_id=1, **data)
+    with txn() as t:
+        db.add(job)
+        db.flush()
+        capture(db, job, "insert", t)
+    db.commit()
+    return redirect("/lab/jobs")
+
+
+@router.post("/lab/jobs/{jid}/status")
+async def lab_job_status(jid: int, request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    form = await request.form()
+    job = db.get(LabJob, jid)
+    if not job:
+        raise HTTPException(404)
+    job.status = form.get("status", job.status)
+    if job.status == "ready" and not job.ready_at:
+        job.ready_at = datetime.utcnow()
+    if job.status == "delivered":
+        job.delivered_at = datetime.utcnow()
+    db.commit()
+    return redirect("/lab/jobs")
+
+
+# -------------------------------------------------------------- warranty
+@router.get("/warranty")
+def warranty_list(request: Request, user=Depends(auth.require_user),
+                  db: Session = Depends(get_main_session)):
+    rows = db.execute(select(Warranty).order_by(Warranty.id.desc()).limit(200)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    return render(request, "warranty.html", {
+        "user": user, "rows": rows, "custs": custs,
+        "page_title": "Warranties",
+    })
+
+
+@router.post("/warranty/register")
+async def warranty_register(request: Request, user=Depends(auth.require_user),
+                            db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    form = await request.form()
+    sale_id = int(form.get("sale_id", 0) or 0)
+    sale = db.get(Sale, sale_id)
+    if not sale:
+        raise HTTPException(404, "sale not found")
+    kind = form.get("kind", "frame")
+    months = int(form.get("months", 12) or 12)
+    w = Warranty(sale_id=sale.id, customer_id=sale.customer_id or 0,
+                 shop_id=sale.shop_id, kind=kind, months=months,
+                 start_on=sale.created_at,
+                 expires_on=sale.created_at + timedelta(days=months * 30))
+    with txn() as t:
+        db.add(w)
+        db.flush()
+        capture(db, w, "insert", t)
+    db.commit()
+    return redirect("/warranty")
+
+
+@router.post("/warranty/{wid}/claim")
+async def warranty_claim(wid: int, request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    w = db.get(Warranty, wid)
+    if not w:
+        raise HTTPException(404)
+    if w.status != "active":
+        raise HTTPException(400, f"warranty is {w.status}")
+    if w.expires_on and w.expires_on < datetime.utcnow():
+        w.status = "expired"
+        db.commit()
+        raise HTTPException(400, "warranty expired")
+    w.status = "claimed"
+    db.commit()
+    return redirect("/warranty")
+
+
+# -------------------------------------------------------------- insurance
+@router.get("/insurance")
+def insurance_home(request: Request, user=Depends(auth.require_user),
+                   db: Session = Depends(get_main_session)):
+    providers = db.execute(select(InsuranceProvider)).scalars().all()
+    claims = db.execute(select(InsuranceClaim).order_by(InsuranceClaim.id.desc())
+                        .limit(100)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    return render(request, "insurance.html", {
+        "user": user, "providers": providers, "claims": claims, "custs": custs,
+        "page_title": "Insurance Claims",
+    })
+
+
+@router.post("/insurance/claims")
+async def claim_create(request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    form = await request.form()
+    provider_id = int(form.get("provider_id", 0) or 0)
+    sale_id = int(form.get("sale_id", 0) or 0) or None
+    provider = db.get(InsuranceProvider, provider_id)
+    if not provider:
+        raise HTTPException(404, "provider not found")
+    billed = float(form.get("billed", 0) or 0)
+    patient = round(billed * (1 - (provider.coverage_pct or 0)), 2)
+    claim = InsuranceClaim(
+        number=next_number(db, InsuranceClaim, "CLM"),
+        provider_id=provider_id, customer_id=int(form.get("customer_id", 0) or 0),
+        sale_id=sale_id, shop_id=1, billed=billed, patient_share=patient,
+        status="submitted",
+    )
+    with txn() as t:
+        db.add(claim)
+        db.flush()
+        capture(db, claim, "insert", t)
+    db.commit()
+    return redirect("/insurance")
+
+
+@router.post("/insurance/claims/{clid}/status")
+async def claim_status(clid: int, request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    form = await request.form()
+    claim = db.get(InsuranceClaim, clid)
+    if not claim:
+        raise HTTPException(404)
+    claim.status = form.get("status", claim.status)
+    if form.get("approved"):
+        claim.approved = float(form.get("approved"))
+    if claim.status == "paid":
+        claim.settled_on = datetime.utcnow()
+    db.commit()
+    return redirect("/insurance")
+
+
+# ----------------------------------------------------------- appointments
+DAY_START, DAY_END = 9, 19          # diary operating hours
+SLOT_MIN = 30                       # minutes per diary row
+PURPOSE_COLORS = {                  # diary chip palette (dark chrome background)
+    "exam":      ("#0ea5e9", "Eye Exam"),
+    "fitting":   ("#34d399", "Fitting"),
+    "consult":   ("#f59e0b", "Consultation"),
+    "fieldtest": ("#8b5cf6", "Field Test"),
+    "pickup":    ("#22d3ee", "Order Pick Up"),
+}
+
+
+def _diary_ctx(db: Session, day: datetime, user) -> dict:
+    day_end = day + timedelta(days=1)
+    appts = db.execute(
+        select(Appointment).where(Appointment.slot >= day, Appointment.slot < day_end)
+        .order_by(Appointment.slot)).scalars().all()
+    doctors = db.execute(select(Doctor).where(Doctor.active == True)  # noqa: E712
+                         .order_by(Doctor.id)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+
+    n_slots = (DAY_END - DAY_START) * 60 // SLOT_MIN
+    slots = [day.replace(hour=DAY_START, minute=0) + timedelta(minutes=i * SLOT_MIN)
+             for i in range(n_slots)]
+
+    # bucket[doctor_key][slot_index] -> appointment; doctor_key "x" = unassigned
+    bucket: dict[str, dict[int, Appointment]] = {f"d{d.id}": {} for d in doctors}
+    bucket["x"] = {}
+    day_offset_min = DAY_START * 60
+    for a in appts:
+        key = f"d{a.doctor_id}" if a.doctor_id in {d.id for d in doctors} else "x"
+        idx = int(((a.slot - day).total_seconds() // 60 - day_offset_min) // SLOT_MIN)
+        if 0 <= idx < n_slots:
+            bucket[key][idx] = a
+
+    prev_day = (day - timedelta(days=1)).strftime("%Y-%m-%d")
+    next_day = (day + timedelta(days=1)).strftime("%Y-%m-%d")
+    return {
+        "user": user, "day": day, "slots": slots, "doctors": doctors,
+        "bucket": bucket, "custs": custs,
+        "appt_count": len(appts),
+        "prev_day": prev_day, "next_day": next_day,
+        "day_iso": day.strftime("%Y-%m-%d"),
+        "purpose_colors": PURPOSE_COLORS,
+        "page_title": "Appointment Diary",
+    }
+
+
+@router.get("/appointments/day")
+def appointments_day(request: Request, date: str = "",
+                     user=Depends(auth.require_user),
+                     db: Session = Depends(get_main_session)):
+    from ..web import parse_date
+    day = (parse_date(date) if date
+           else datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0))
+    return render(request, "appointments_day.html", _diary_ctx(db, day, user))
+
+
+@router.get("/appointments")
+def appointments(request: Request, user=Depends(auth.require_user),
+                 db: Session = Depends(get_main_session)):
+    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    week_end = today + timedelta(days=7)
+    upcoming = db.execute(
+        select(Appointment).where(Appointment.slot >= today,
+                                  Appointment.slot < week_end)
+        .order_by(Appointment.slot)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
+    return render(request, "appointments.html", {
+        "user": user, "rows": upcoming, "custs": custs, "doctors": doctors,
+        "today": today.strftime("%Y-%m-%d"), "page_title": "Appointments",
+    })
+
+
+@router.post("/appointments")
+async def appointment_create(request: Request, user=Depends(auth.require_user),
+                             db: Session = Depends(get_main_session)):
+    _perm(user, "crm")
+    form = await request.form()
+    cust_id = int(form.get("customer_id", 0) or 0)
+    if not cust_id:
+        raise HTTPException(400, "customer required")
+    slot = datetime.strptime(form.get("slot", ""), "%Y-%m-%dT%H:%M")
+    appt = Appointment(customer_id=cust_id, shop_id=1,
+                       doctor_id=int(form["doctor_id"]) if form.get("doctor_id") else None,
+                       slot=slot, purpose=form.get("purpose", "exam"),
+                       status=form.get("status") or "booked",
+                       notes=form.get("notes", ""))
+    with txn() as t:
+        db.add(appt)
+        db.flush()
+        capture(db, appt, "insert", t)
+    db.commit()
+    back = form.get("back") or "/appointments"
+    return redirect(back)
+
+
+@router.post("/appointments/{aid}/status")
+async def appointment_status(aid: int, request: Request, user=Depends(auth.require_user),
+                             db: Session = Depends(get_main_session)):
+    form = await request.form()
+    appt = db.get(Appointment, aid)
+    if not appt:
+        raise HTTPException(404)
+    appt.status = form.get("status", appt.status)
+    db.commit()
+    back = form.get("back") or "/appointments"
+    return redirect(back)
+
+
+# ---------------------------------------------------------------- doctors
+@router.get("/doctors")
+def doctors_list(request: Request, user=Depends(auth.require_user),
+                 db: Session = Depends(get_main_session)):
+    rows = db.execute(select(Doctor)).scalars().all()
+    month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    exams = db.execute(select(EyeExam).where(EyeExam.exam_date >= month_start)).scalars().all()
+    per_doc: dict[int, int] = {}
+    for e in exams:
+        if e.doctor_id:
+            per_doc[e.doctor_id] = per_doc.get(e.doctor_id, 0) + 1
+    return render(request, "doctors.html", {
+        "user": user, "rows": rows, "per_doc": per_doc,
+        # free-text speciality: suggest everything already in use (sorted, unique)
+        "specialities": sorted({(d.speciality or "").strip() for d in rows
+                                if (d.speciality or "").strip()} |
+                               {"optometrist", "ophthalmologist"}),
+        "page_title": "Doctors & Clinic",
+    })
+
+
+@router.post("/doctors")
+async def doctor_create(request: Request, user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    data = await bind(request, Doctor, [
+        "name", "speciality", "phone", "fee_per_exam", "revenue_share_pct",
+        "clinic_days", "shop_id",
+    ])
+    if not data.get("name"):
+        raise HTTPException(400, "name required")
+    with txn() as t:
+        db.add(Doctor(**data))
+        db.flush()
+        d = db.execute(select(Doctor).order_by(Doctor.id.desc()).limit(1)).scalar_one()
+        capture(db, d, "insert", t)
+    db.commit()
+    return redirect("/doctors")
+
+
+# ---------------------------------------------------- medical prescriptions
+def _get_or_create_item(db: Session, name: str, kind: str) -> Medicine:
+    """Medicine/test master starts empty: names used on prescriptions are
+    auto-registered into the master list so future entries autocomplete."""
+    name = name.strip()
+    row = db.execute(select(Medicine).where(Medicine.name == name)
+                     ).scalar_one_or_none()
+    if row:
+        if row.kind != kind:  # same name used as both: keep first, not fatal
+            row.kind = kind
+        return row
+    row = Medicine(name=name, kind=kind, active=True)
+    db.add(row)
+    db.flush()
+    capture(db, row)
+    return row
+
+
+@router.get("/prescriptions")
+def rx_list(request: Request, user=Depends(auth.require_user),
+            db: Session = Depends(get_main_session)):
+    rows = db.execute(select(MedicalPrescription)
+                      .order_by(MedicalPrescription.id.desc()).limit(200)).scalars().all()
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
+    counts: dict[int, int] = {}
+    for ln in db.execute(select(MedicalPrescriptionLine)).scalars().all():
+        counts[ln.prescription_id] = counts.get(ln.prescription_id, 0) + 1
+    return render(request, "prescriptions.html", {
+        "user": user, "rows": rows, "custs": custs, "doctors": doctors,
+        "counts": counts, "page_title": "Medical Prescriptions",
+    })
+
+
+@router.get("/prescriptions/new")
+def rx_new(request: Request, user=Depends(auth.require_user),
+           db: Session = Depends(get_main_session)):
+    _perm(user, "clinic")
+    custs = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
+                       .order_by(Customer.name)).scalars().all()
+    doctors = db.execute(select(Doctor).where(Doctor.active == True)).scalars().all()  # noqa: E712
+    meds = db.execute(select(Medicine).where(Medicine.active == True)  # noqa: E712
+                      .order_by(Medicine.name)).scalars().all()
+    exam_id = request.query_params.get("exam_id")
+    customer_id = request.query_params.get("customer_id")
+    return render(request, "prescription_new.html", {
+        "user": user, "custs": custs, "doctors": doctors, "meds": meds,
+        "pre_exam": int(exam_id) if exam_id else "",
+        "pre_customer": int(customer_id) if customer_id else "",
+        "page_title": "New Medical Prescription",
+    })
+
+
+@router.post("/prescriptions/new")
+async def rx_create(request: Request, user=Depends(auth.require_user),
+                    db: Session = Depends(get_main_session)):
+    _perm(user, "clinic")
+    form = await request.form()
+    cust_id = int(form.get("customer_id", 0) or 0)
+    if not cust_id:
+        raise HTTPException(400, "customer required")
+    doctor_id = int(form.get("doctor_id")) if form.get("doctor_id") else None
+    exam_id = int(form.get("exam_id")) if form.get("exam_id") else None
+    names = form.getlist("item_name")
+    kinds = form.getlist("item_kind")
+    dosages = form.getlist("dosage")
+    freqs = form.getlist("frequency")
+    durations = form.getlist("duration_days")
+    instrs = form.getlist("instructions")
+    lines = []
+    for i, nm in enumerate(names):
+        nm = str(nm).strip()
+        if not nm:
+            continue
+        kind = str(kinds[i]) if i < len(kinds) and str(kinds[i]) in ("medicine", "test") else "medicine"
+        dur = str(durations[i]).strip() if i < len(durations) else ""
+        lines.append({
+            "name": nm, "kind": kind,
+            "dosage": str(dosages[i]).strip() if i < len(dosages) else "",
+            "frequency": str(freqs[i]).strip() if i < len(freqs) else "",
+            "duration_days": int(dur) if dur.isdigit() else None,
+            "instructions": str(instrs[i]).strip() if i < len(instrs) else "",
+            "seq": len(lines),
+        })
+    if not lines:
+        raise HTTPException(400, "at least one medicine or test is required")
+    rx = MedicalPrescription(
+        number=next_number(db, MedicalPrescription, "RX"),
+        customer_id=cust_id, doctor_id=doctor_id, shop_id=1, exam_id=exam_id,
+        diagnosis=str(form.get("diagnosis", "") or ""),
+        notes=str(form.get("notes", "") or ""),
+    )
+    db.add(rx)
+    db.flush()
+    capture(db, rx)
+    for ln in lines:
+        item = _get_or_create_item(db, ln["name"], ln["kind"])
+        row = MedicalPrescriptionLine(
+            prescription_id=rx.id, medicine_id=item.id,
+            item_name=item.name, kind=ln["kind"], dosage=ln["dosage"],
+            frequency=ln["frequency"], duration_days=ln["duration_days"],
+            instructions=ln["instructions"], seq=ln["seq"],
+        )
+        db.add(row)
+        capture(db, row)
+    db.commit()
+    return redirect(f"/prescriptions/{rx.id}")
+
+
+@router.get("/prescriptions/{rx_id}")
+def rx_view(rx_id: int, request: Request, user=Depends(auth.require_user),
+            db: Session = Depends(get_main_session)):
+    rx = db.get(MedicalPrescription, rx_id)
+    if not rx:
+        raise HTTPException(404)
+    lines = db.execute(select(MedicalPrescriptionLine)
+                       .where(MedicalPrescriptionLine.prescription_id == rx.id)
+                       .order_by(MedicalPrescriptionLine.seq)).scalars().all()
+    cust = db.get(Customer, rx.customer_id)
+    doctor = db.get(Doctor, rx.doctor_id) if rx.doctor_id else None
+    return render(request, "prescription_view.html", {
+        "user": user, "rx": rx, "lines": lines, "cust": cust, "doctor": doctor,
+        "page_title": f"Prescription {rx.number}",
+    })
+
+
+@router.get("/prescriptions/{rx_id}/print")
+def rx_print(rx_id: int, request: Request, user=Depends(auth.require_user),
+             db: Session = Depends(get_main_session)):
+    rx = db.get(MedicalPrescription, rx_id)
+    if not rx:
+        raise HTTPException(404)
+    lines = db.execute(select(MedicalPrescriptionLine)
+                       .where(MedicalPrescriptionLine.prescription_id == rx.id)
+                       .order_by(MedicalPrescriptionLine.seq)).scalars().all()
+    cust = db.get(Customer, rx.customer_id)
+    doctor = db.get(Doctor, rx.doctor_id) if rx.doctor_id else None
+    return render(request, "prescription_print.html", {
+        "user": user, "rx": rx, "lines": lines, "cust": cust, "doctor": doctor,
+        "page_title": f"Prescription {rx.number}",
+    })

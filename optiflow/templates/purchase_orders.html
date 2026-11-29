@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <a class="btn" href="/purchasing/new">New Purchase Order</a>
+</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>PO</th><th>Supplier</th><th>Status</th><th>Ordered</th><th class="num">Total</th><th></th></tr></thead><tbody>
+{% for po in rows %}
+<tr>
+  <td><a href="/purchasing/{{ po.id }}">{{ po.number }}</a></td>
+  <td>{{ sup[po.supplier_id].name if po.supplier_id in sup else po.supplier_id }}</td>
+  <td><span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span></td>
+  <td class="muted">{{ po.order_date.strftime('%d/%m/%Y') }}</td>
+  <td class="num">{{ po.total|money }}</td>
+  <td>{% if po.status in ('submitted', 'partial') %}<a class="btn sm" href="/purchasing/grn/{{ po.id }}">Receive</a>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="empty">No purchase orders yet.</td></tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

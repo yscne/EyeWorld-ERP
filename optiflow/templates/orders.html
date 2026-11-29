@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mb0">Sales Orders</h1>
+    <p class="muted">Orders taken in the shop or converted from quotations. Deliver partially or fully — each delivery raises a tax invoice and consumes any advance the customer paid.</p>
+  </div>
+  <a class="btn primary" href="/orders/new">+ New Sales Order</a>
+</div>
+
+<div class="stat-row">
+  <div class="stat"><span class="stat-label">Open Orders</span><span class="stat-value">{{ totals.open_count }}</span></div>
+  <div class="stat"><span class="stat-label">Open Value</span><span class="stat-value">{{ "%.2f"|format(totals.open_value) }}</span></div>
+  <div class="stat"><span class="stat-label">Completed</span><span class="stat-value ok">{{ totals.completed }}</span></div>
+  <div class="stat"><span class="stat-label">Part-Paid Orders</span><span class="stat-value">{{ totals.part_paid }}</span></div>
+  <div class="stat"><span class="stat-label">Advances Held</span><span class="stat-value">{{ "%.2f"|format(totals.advance_paid) }}</span></div>
+</div>
+
+<form class="filter-bar" method="get">
+  <input name="q" value="{{ f_q }}" placeholder="Search order no / customer / phone" style="min-width:230px">
+  <select name="status">
+    <option value="">All statuses</option>
+    {% for st in ['open','partial','completed','cancelled'] %}
+    <option value="{{ st }}" {{ 'selected' if st == f_status }}>{{ st|title }}</option>
+    {% endfor %}
+  </select>
+  <select name="paid">
+    <option value="">Any payment state</option>
+    <option value="yes" {{ 'selected' if f_paid == 'yes' }}>Advance paid (part payment)</option>
+    <option value="no" {{ 'selected' if f_paid == 'no' }}>No payment yet</option>
+  </select>
+  <button class="btn sm">Filter</button>
+  <a class="btn sm secondary" href="/orders">Reset</a>
+</form>
+
+<table class="grid">
+  <thead><tr><th>Number</th><th>Customer</th><th>Order Date</th><th>Expected</th>
+    <th class="num">Total</th><th class="num">Invoiced</th><th class="num">Advance</th><th>Delivery</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for o in rows %}
+    <tr>
+      <td><a href="/orders/{{ o.id }}"><b>{{ o.number }}</b></a></td>
+      <td>{{ custs.get(o.customer_id).name if custs.get(o.customer_id) else '—' }}</td>
+      <td>{{ o.order_date.strftime('%d/%m/%Y') if o.order_date else '' }}</td>
+      <td>{{ o.expected_date.strftime('%d/%m/%Y') if o.expected_date else '—' }}</td>
+      <td class="num">{{ "%.2f"|format(o.total) }}</td>
+      <td class="num">{{ "%.2f"|format(o.amount_paid) }}</td>
+      <td class="num">{% if adv_by_order.get(o.id, 0) > 0.009 %}<b class="ok">{{ "%.2f"|format(adv_by_order.get(o.id, 0)) }}</b>{% else %}—{% endif %}</td>
+      <td>{% if o.delivery_status == 'delivered' %}<span class="badge ok">delivered</span>
+          {% elif o.delivery_status == 'partial' %}<span class="badge info">partial</span>
+          {% else %}<span class="badge">pending</span>{% endif %}</td>
+      <td><span class="badge {{ 'ok' if o.status == 'completed' else ('muted' if o.status == 'cancelled' else 'info') }}">{{ o.status }}</span></td>
+      <td>
+        <a class="btn sm" href="/orders/{{ o.id }}">Open</a>
+        <a class="btn sm secondary" href="/orders/{{ o.id }}/print" target="_blank">🖨</a>
+        <a class="btn sm secondary" href="/orders/{{ o.id }}/export.xlsx">⬇</a>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="10" class="empty">No sales orders match.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

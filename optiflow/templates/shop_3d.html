@@ -1,0 +1,131 @@
+{% extends "shop_base.html" %}
+{% block shopcontent %}
+<h2>3D Try-On Studio</h2>
+<p class="muted">Spin our frames in real 3D — pick a shape, colour and lens tint, then book a viewing to try the real thing.</p>
+
+<div class="grid cols-2" style="align-items:start">
+  <div class="card" style="padding:0;overflow:hidden">
+    <canvas id="stage3d" style="width:100%;height:440px;display:block;touch-action:none;cursor:grab"></canvas>
+    <div style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn secondary sm" id="btnSpin">⏸ Pause spin</button>
+      <button class="btn secondary sm" id="btnFront">Front view</button>
+      <span class="muted small" style="margin-left:auto">drag to rotate · scroll to zoom</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Pick a product</h3>
+    <select id="prodPick" style="width:100%">
+      {% for p in rows %}
+      <option value="{{ p.id }}" data-kind="{{ p.kind }}">{{ p.name }} · {{ p.price|money }}</option>
+      {% endfor %}
+    </select>
+    <div id="frameOpts">
+      <h3 style="margin-top:1rem">Shape</h3>
+      <div id="shapeRow" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      <h3 style="margin-top:1rem">Colour</h3>
+      <div id="colorRow" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+      <h3 style="margin-top:1rem">Lens tint</h3>
+      <div id="tintRow" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+    </div>
+    <div style="margin-top:1rem;display:flex;gap:8px">
+      <a class="btn" href="/shop/book">Book a viewing</a>
+      <a class="btn secondary" href="/shop">← Continue browsing</a>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initViewer, buildGlasses, buildContactLens, WebGLUnavailableError,
+         COLOR_NAMES, TINTS, SHAPES } from 'static/js/glasses3d.js';
+
+const PRODUCTS = [
+  {% for p in rows %}
+  { id: {{ p.id }}, name: {{ p.name | tojson }}, sku: {{ p.sku | tojson }},
+    kind: {{ p.kind | tojson }}, price: {{ p.price }} },
+  {% endfor %}
+];
+function hash(s) { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+function startLook(p) {
+  const h = hash(p.sku);
+  const shapeKeys = Object.keys(SHAPES), tintKeys = Object.keys(TINTS);
+  const name = p.name.toLowerCase();
+  let shape = shapeKeys[h % shapeKeys.length];
+  if (name.includes('aviator')) shape = 'aviator';
+  if (name.includes('round')) shape = 'round';
+  if (name.includes('wayfar')) shape = 'wayfarer';
+  return { shapeKey: shape, colorName: COLOR_NAMES[h % COLOR_NAMES.length],
+           tintName: tintKeys[h % tintKeys.length], size: 1.0 };
+}
+
+let viewer;
+try {
+  viewer = initViewer(document.getElementById('stage3d'), { bg: 0xf4f1ea });
+} catch (err) {
+  if (err instanceof WebGLUnavailableError) {
+    document.getElementById('stage3d').outerHTML =
+      '<div style="height:440px;display:flex;align-items:center;justify-content:center;' +
+      'text-align:center;padding:24px" class="muted">3D preview needs WebGL, which is ' +
+      'not available here.<br>Please book a viewing to try frames in store.</div>';
+    document.getElementById('btnSpin').disabled = true;
+    document.getElementById('btnFront').disabled = true;
+  }
+}
+let current = PRODUCTS[0] || null;
+let look = current ? startLook(current) : { shapeKey: 'wayfarer', colorName: 'black', tintName: 'clear', size: 1.0 };
+let contactMode = false;
+
+function refresh() {
+  if (!current || !viewer) return;
+  contactMode = current.kind === 'contact_lens';
+  viewer.setModel(contactMode
+    ? buildContactLens({ tintName: look.tintName })
+    : buildGlasses(look));
+  document.getElementById('frameOpts').style.display = contactMode ? 'none' : '';
+}
+
+const shapeRow = document.getElementById('shapeRow');
+for (const key of Object.keys(SHAPES)) {
+  const b = document.createElement('button');
+  b.className = 'btn secondary sm'; b.textContent = key;
+  b.onclick = () => { look.shapeKey = key; refresh(); };
+  shapeRow.appendChild(b);
+}
+const colorRow = document.getElementById('colorRow');
+for (const name of COLOR_NAMES) {
+  const b = document.createElement('button');
+  b.title = name.replace('_', ' ');
+  b.style.cssText = 'width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #bbb;cursor:pointer';
+  b.dataset.color = name;
+  b.onclick = () => { look.colorName = name; markColor(); refresh(); };
+  colorRow.appendChild(b);
+}
+function markColor() {
+  for (const b of colorRow.children)
+    b.style.boxShadow = b.dataset.color === look.colorName ? '0 0 0 2px #b48a3c' : '0 0 0 1px #bbb';
+}
+const tintRow = document.getElementById('tintRow');
+for (const name of Object.keys(TINTS)) {
+  const b = document.createElement('button');
+  b.className = 'btn secondary sm'; b.textContent = name;
+  b.onclick = () => { look.tintName = name; refresh(); };
+  tintRow.appendChild(b);
+}
+document.getElementById('prodPick').onchange = e => {
+  current = PRODUCTS.find(p => p.id === +e.target.value) || null;
+  if (current) look = startLook(current);
+  markColor();
+  refresh();
+};
+document.getElementById('btnSpin').onclick = e => {
+  viewer.setAuto(!viewer.auto);
+  e.target.textContent = viewer.auto ? '⏸ Pause spin' : '▶ Auto spin';
+};
+document.getElementById('btnFront').onclick = () => {
+  viewer.view(Math.PI / 2, 0.12, 5.4);
+  document.getElementById('btnSpin').textContent = '▶ Auto spin';
+};
+markColor();
+refresh();
+</script>
+{% endblock %}

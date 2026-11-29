@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Import Chart of Accounts</h1>
+{% include "_print_header.html" %}
+<p class="muted">Bulk-create accounts from a CSV file. Existing codes are skipped, so the
+import is safe to re-run. Valid types: <span class="mono">asset, liability, equity, income, expense</span>.</p>
+
+<div class="card">
+  <form method="post" action="/coa/import" enctype="multipart/form-data" class="mt">
+    <div class="form-row">
+      <div class="field"><label>CSV file</label><input type="file" name="file" accept=".csv,text/csv"></div>
+    </div>
+    <div class="field"><label>…or paste rows</label>
+      <textarea name="csv" rows="6" class="mono" placeholder="code,name,type&#10;1420,Shop fittings — Jeddah,asset&#10;6250,Bank charges,expense&#10;4250,Contact lens fitting fees,income"></textarea></div>
+    <button class="btn">Import accounts</button>
+    <a class="btn sm secondary" href="/coa">Back to Chart of Accounts</a>
+  </form>
+</div>
+
+<div class="card mt">
+  <h3>Sample</h3>
+  <table class="tbl"><thead><tr><th>code</th><th>name</th><th>type</th></tr></thead><tbody>
+    <tr><td class="mono">1420</td><td>Shop fittings — Jeddah</td><td><span class="badge info">asset</span></td></tr>
+    <tr><td class="mono">6250</td><td>Bank charges</td><td><span class="badge warn">expense</span></td></tr>
+    <tr><td class="mono">4250</td><td>Contact lens fitting fees</td><td><span class="badge ok">income</span></td></tr>
+  </tbody></table>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

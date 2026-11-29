@@ -1,0 +1,28 @@
+# OptiFlow - shop-node configuration (used by the /apps/optiflow-shop demo node)
+mode: shop
+
+app:
+  name: "OptiFlow Shop"
+  logo: "/static/logo.svg"
+  tagline: "Optical Retail Suite"
+
+ui:
+  bg_image: "/static/bg-optics.svg"
+  bg_image_opacity: 0.75
+  bg_tint: 0.55
+
+security:
+  secret_key: "optiflow-dev-secret-change-me"
+
+seed_user:
+  username: admin
+  password: OptiFlow#Admin1
+  full_name: Administrator
+
+sync:
+  # Points at the HQ node's sync API. In this sandbox both nodes run in the
+  # same container, so HQ is reachable via the agent-server ingress.
+  central_url: "http://127.0.0.1:8114/apps/optiflow"
+  shop_id: "SH07"
+  token: "a01f1082aef44c27ab29c734783e8196"
+  interval_sec: 0

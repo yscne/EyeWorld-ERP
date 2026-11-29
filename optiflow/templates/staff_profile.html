@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }} <span class="tag-chip">HR restricted</span></h1>
+  <p class="sub">Employee master file — personal details, salary structure, advances and payslip history.</p>
+</div>
+<div class="grid-2">
+  <div class="card">
+    <h2>Personal &amp; employment</h2>
+    <table class="kv">
+      <tr><th>Employee no.</th><td>{{ st.emp_no or "—" }}</td></tr>
+      <tr><th>Role / designation</th><td>{{ st.role }}{% if st.designation %} · {{ st.designation }}{% endif %}</td></tr>
+      <tr><th>Branch</th><td>{{ shop.code ~ " — " ~ shop.name if shop else "—" }}</td></tr>
+      <tr><th>Phone</th><td>{{ st.phone or "—" }}</td></tr>
+      <tr><th>National ID / Iqama</th><td>{{ st.national_id or "—" }}</td></tr>
+      <tr><th>Joined on</th><td>{{ st.joined_on.strftime("%d/%m/%Y") if st.joined_on else "—" }}</td></tr>
+      <tr><th>Status</th><td>{% if st.active %}<span class="ok">active</span>{% else %}<span class="muted">inactive</span>{% endif %}</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Pay &amp; bank</h2>
+    <table class="kv">
+      <tr><th>Basic salary</th><td>{{ "%.2f"|format(st.basic_salary) }}</td></tr>
+      <tr><th>Housing allowance</th><td>{{ "%.2f"|format(st.housing_allow) }}</td></tr>
+      <tr><th>Transport allowance</th><td>{{ "%.2f"|format(st.transport_allow) }}</td></tr>
+      <tr><th>Other allowance</th><td>{{ "%.2f"|format(st.other_allow) }}</td></tr>
+      <tr><th>EPF (employee share)</th><td>{{ "%.2f%%"|format(st.gosi_rate * 100) }} of gross</td></tr>
+      <tr><th>Advance balance</th><td>{{ "%.2f"|format(st.advance_balance) }}</td></tr>
+      <tr><th>Bank / IBAN</th><td>{{ st.bank or "—" }}<br><span class="mono">{{ st.iban or "" }}</span></td></tr>
+      <tr><th>Commission rate</th><td>{{ "%.1f%%"|format(st.commission_rate * 100) }}{% if st.role == "purchaser" %} of landed purchases{% else %} of gross margin{% endif %}</td></tr>
+      <tr><th>Commissions</th><td>earned {{ "%.2f"|format(comm_total or 0) }} · paid {{ "%.2f"|format(comm_paid or 0) }}</td></tr>
+    </table>
+  </div>
+</div>
+<div class="card">
+  <h2>Payslip history (last {{ history|length }} runs)</h2>
+  {% if history %}
+  <table class="tbl">
+    <thead><tr><th>Month</th><th>Run</th><th>Basic</th><th>Housing</th><th>Transport</th><th>Other</th><th>EPF</th><th>Deductions</th><th>Gross</th><th>Net paid</th><th>Run status</th></tr></thead>
+    <tbody>
+    {% for slip, run in history %}
+      <tr>
+        <td><b>{{ run.month }}</b></td>
+        <td>{{ run.number }}</td>
+        <td>{{ "%.2f"|format(slip.basic) }}</td>
+        <td>{{ "%.2f"|format(slip.housing) }}</td>
+        <td>{{ "%.2f"|format(slip.transport) }}</td>
+        <td>{{ "%.2f"|format(slip.other_allow) }}</td>
+        <td>{{ "%.2f"|format(slip.gosi) }}</td>
+        <td>{{ "%.2f"|format(slip.deductions) }}</td>
+        <td>{{ "%.2f"|format(slip.gross) }}</td>
+        <td><b>{{ "%.2f"|format(slip.net) }}</b></td>
+        <td>{{ run.status }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No payslips yet — run payroll to generate the first month.</p>{% endif %}
+</div>
+{% endblock %}

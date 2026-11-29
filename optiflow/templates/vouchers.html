@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mb0">Vouchers</h1>
+    <p class="muted">Formal cash &amp; bank documents — money receipts (RCT), payments (PMT) and cash↔bank contras (CNV). Each voucher posts a balanced journal entry.</p>
+  </div>
+  <a class="btn primary" href="/vouchers/new">+ New Voucher</a>
+</div>
+
+<form class="filter-bar" method="get">
+  <select name="kind">
+    <option value="">All kinds</option>
+    {% for k in ['receipt','payment','contra'] %}
+    <option value="{{ k }}" {{ 'selected' if k == f_kind }}>{{ k|title }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn sm">Filter</button>
+  <a class="btn sm secondary" href="/vouchers">Reset</a>
+</form>
+
+<table class="grid">
+  <thead><tr><th>Number</th><th>Kind</th><th>Mode</th><th>Date</th><th>Note</th><th class="num">Amount</th></tr></thead>
+  <tbody>
+  {% for v in rows %}
+    <tr>
+      <td><a href="/vouchers/{{ v.id }}"><b>{{ v.number }}</b></a></td>
+      <td><span class="badge {{ 'ok' if v.kind == 'receipt' else ('warn' if v.kind == 'payment' else 'info') }}">{{ v.kind }}</span></td>
+      <td>{{ v.mode }}{% if v.kind == 'contra' %} → {{ v.to_mode }}{% endif %}</td>
+      <td>{{ v.voucher_date.strftime('%d/%m/%Y') if v.voucher_date }}</td>
+      <td>{{ v.note or '—' }}</td>
+      <td class="num">{{ v.amount|inr_plain }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="empty">No vouchers yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

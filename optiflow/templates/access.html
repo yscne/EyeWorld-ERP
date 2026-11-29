@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }} <span class="tag-chip">admin only</span></h1>
+  <p class="sub">Decide which screens each role can open. <b>On</b> grants a screen the role
+  would not have by default, <b>Off</b> revokes one it would have by default, and
+  <b>Default</b> falls back to the built-in policy. Administrators always have everything.
+  Changes apply immediately — sidebars for affected users update on their next page load.</p>
+</div>
+{% if saved %}<div class="alert ok">Access matrix saved and applied.</div>{% endif %}
+<form method="post" action="/access">
+<input type="hidden" name="submitted_paths" value="{{ matrix|map(attribute='path')|join('\n') }}">
+<div class="card" style="overflow-x:auto">
+<table class="tbl">
+  <thead><tr>
+    <th>Screen</th><th>Group</th>
+    {% for role in roles %}<th class="num">{{ role.replace('_', ' ') }}</th>{% endfor %}
+  </tr></thead>
+  <tbody>
+  {% set ns = namespace(group='') %}
+  {% for row in matrix %}
+  <tr>
+    <td><a href="{{ row.path }}">{{ row.label }}</a> <span class="mono muted small">{{ row.path }}</span></td>
+    <td>{% if row.group != ns.group %}{% set ns.group = row.group %}{{ row.group }}{% endif %}</td>
+    {% for role in roles %}
+    {% set cell = row.cells[role] %}
+    <td class="num">
+      <select name="access-{{ role }}__{{ row.path }}" class="acc-sel" style="width:auto">
+        <option value="" {% if cell.startswith('def') %}selected{% endif %}>default</option>
+        <option value="on" {% if cell == 'on' %}selected{% endif %}>On</option>
+        <option value="off" {% if cell == 'off' %}selected{% endif %}>Off</option>
+      </select>
+    </td>
+    {% endfor %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="card">
+  <button class="btn primary" type="submit">Save access matrix</button>
+  <a class="btn secondary" href="/access">Discard</a>
+</div>
+</form>
+{% endblock %}

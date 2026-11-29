@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Match bank line</h1>
+<div class="card">
+  <p><b>{{ tx.tx_date.strftime('%d/%m/%Y') }}</b> &mdash; {{ tx.description }} &mdash;
+     <span class="{{ 'ok' if tx.amount >= 0 else 'danger' }}">{{ tx.amount|money }}</span>
+     <span class="mono muted">{{ tx.reference }}</span></p>
+</div>
+<div class="card">
+<h3>Candidate ledger payments (&plusmn;7 days, &plusmn;1.00)</h3>
+<table class="tbl"><thead><tr><th>Date</th><th>Method</th><th class="num">Amount</th><th>Reference</th><th class="num">Diff</th><th></th></tr></thead><tbody>
+{% for c in cands %}
+<tr>
+  <td>{{ c.payment.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+  <td>{{ c.payment.method }}</td>
+  <td class="num">{{ c.payment.amount|money }}</td>
+  <td class="mono">{{ c.payment.reference or "&mdash;" }}</td>
+  <td class="num">{{ c.diff|money }}</td>
+  <td><form method="post" action="/recon/{{ tx.id }}/match/{{ c.payment.id }}"><button class="btn sm">Match</button></form></td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No candidates found in the window.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

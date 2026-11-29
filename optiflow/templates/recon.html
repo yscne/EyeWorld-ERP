@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <span class="badge {{ 'warn' if unmatched else 'ok' }}">{{ unmatched }} unmatched</span>
+</h1>
+<div class="card">
+  <details><summary class="muted">Import statement lines (CSV rows: date, description, amount, reference)</summary>
+    <form method="post" action="/recon/import" class="mt">
+      <div class="field"><textarea name="csv" rows="5" class="mono" placeholder="2026-07-01,POS deposit,4520.00,BATCH-118&#10;2026-07-02,Supplier transfer,-7800.00,TRF-99"></textarea></div>
+      <button class="btn">Import lines</button>
+    </form>
+  </details>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Reference</th><th>Status</th><th></th></tr></thead><tbody>
+{% for t in rows %}
+<tr>
+  <td>{{ t.tx_date.strftime('%d/%m/%Y') }}</td><td>{{ t.description }}</td>
+  <td class="num {{ 'ok' if t.amount >= 0 else 'danger' }}">{{ t.amount|money }}</td>
+  <td class="mono">{{ t.reference }}</td>
+  <td><span class="badge {{ 'ok' if t.status == 'matched' else 'warn' }}">{{ t.status }}</span></td>
+  <td>{% if t.status == 'unmatched' %}<a class="btn sm ghost" href="/recon/{{ t.id }}">Match</a>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No bank lines imported.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

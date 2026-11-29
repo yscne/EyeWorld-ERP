@@ -1,0 +1,16 @@
+{% extends "shop_base.html" %}
+{% block shopcontent %}
+<h1 class="page-title">{{ meta.label }} <span class="sub">{{ prods|length }} items</span></h1>
+<p class="muted">{{ meta.blurb }}</p>
+<div class="grid cols-3">
+  {% for p in prods %}
+  <a class="pcard" href="/shop/p/{{ p.id }}" style="color:inherit;text-decoration:none">
+    <img class="pimg" src="{{ pimg(p.sku, p.kind) }}" alt="{{ p.name }}">
+    <h3>{{ p.name }}</h3>
+    <div class="sku">{{ p.sku }}</div>
+    <div class="row"><span class="price">{{ p.price|money }}</span><span class="badge muted">{{ p.kind }}</span></div>
+  </a>
+  {% endfor %}
+</div>
+{% if not prods %}<div class="empty">Nothing here yet — ask in store about upcoming arrivals.</div>{% endif %}
+{% endblock %}

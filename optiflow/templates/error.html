@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="error-wrap">
+  <div class="error-card">
+    <div class="error-icon">{% if status_code == 403 %}🚫{% elif status_code == 404 %}🔍{% else %}⚠️{% endif %}</div>
+    <h1>{{ title }}</h1>
+    <p class="error-msg">{{ message }}</p>
+    <p class="muted small">Error {{ status_code }} · nothing was saved{% if status_code >= 500 %} — please retry; if it keeps happening, note the time and contact support{% endif %}.</p>
+    <div class="actions mt">
+      <button class="btn primary" onclick="history.back()">← Go back and fix</button>
+      <a class="btn secondary" href="/dashboard">Dashboard</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

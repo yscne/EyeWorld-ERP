@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Procurement Intelligence</h1>
+<div class="card">
+  <h3>Predicted stock-outs (velocity-based, 60-day horizon)</h3>
+  <div id="sochart" style="height:300px"></div>
+  <table class="tbl"><thead><tr><th>Product</th><th class="num">Branch</th><th class="num">On hand</th><th class="num">Sold/day</th><th class="num">Days left</th><th class="num">Suggested order</th></tr></thead><tbody>
+  {% for r in stockouts %}
+  <tr class="{{ 'danger' if r.days_left < 10 }}">
+    <td>{{ r.product.name }} <span class="mono muted small">{{ r.product.sku }}</span></td>
+    <td class="num">{{ r.shop_id }}</td>
+    <td class="num">{{ r.qty }}</td><td class="num">{{ r.per_day }}</td>
+    <td class="num"><b>{{ r.days_left }}</b></td><td class="num">{{ r.suggest_qty }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No stock-outs predicted on current velocity. 🎉</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card">
+  <h3>Supplier scorecard (last {{ months }} months)</h3>
+  <div id="supchart" style="height:300px"></div>
+  <table class="tbl"><thead><tr><th>Supplier</th><th class="num">POs</th><th class="num">Receipts</th><th class="num">Avg lead (days)</th><th class="num">Order value</th></tr></thead><tbody>
+  {% for r in score %}
+  <tr><td>{{ r.supplier.name }}</td><td class="num">{{ r.orders }}</td><td class="num">{{ r.receipts }}</td>
+      <td class="num">{{ r.lead_days }}</td><td class="num">{{ r.value|inr }}</td></tr>
+  {% else %}<tr><td colspan="5" class="empty">No purchase history in period.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<script src="/static/vendor/echarts.min.js"></script>
+<script>
+const so = echarts.init(document.getElementById('sochart'));
+so.setOption({
+  tooltip: {}, grid: { left: 130 },
+  xAxis: { type: 'value', name: 'days left' },
+  yAxis: { type: 'category', data: [{% for r in stockouts %}"{{ r.product.name[:24] }} · B{{ r.shop_id }}",{% endfor %}] },
+  series: [{ type: 'bar', data: [{% for r in stockouts %}{{ r.days_left }},{% endfor %}],
+    color: '#dc2626', label: { show: true, position: 'right' } }]
+});
+const sup = echarts.init(document.getElementById('supchart'));
+sup.setOption({
+  tooltip: {}, legend: { bottom: 0 },
+  xAxis: { type: 'category', data: [{% for r in score %}"{{ r.supplier.name[:18] }}",{% endfor %}] },
+  yAxis: [{ type: 'value', name: '₹ value' }, { type: 'value', name: 'lead days' }],
+  series: [
+    { name: 'Order value', type: 'bar', data: [{% for r in score %}{{ r.value }},{% endfor %}], color: '#2563eb' },
+    { name: 'Lead days', type: 'line', yAxisIndex: 1, data: [{% for r in score %}{{ r.lead_days }},{% endfor %}], color: '#f59e0b' }
+  ]
+});
+window.addEventListener('resize', () => { so.resize(); sup.resize(); });
+</script>
+{% endblock %}

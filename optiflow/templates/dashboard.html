@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="dash-hero">
+  <div class="dh-copy">
+    <div class="dh-eyebrow">{{ identity.name }} · {{ app_mode()|upper }} node</div>
+    <h1>{% set _h = now.hour %}Good {{ 'morning' if _h < 12 else ('afternoon' if _h < 17 else 'evening') }}, {{ user.username }}.</h1>
+    <p class="dh-lead">Here is how the business is running — last 7 days unless noted.</p>
+    <div class="dh-actions">
+      <a class="dh-btn primary" href="/pos">◱ New sale</a>
+      <a class="dh-btn" href="/exams/new">◉ Book eye exam</a>
+      <a class="dh-btn" href="/customers/new">+ Add customer</a>
+      <a class="dh-btn" href="/reports">▤ Management reports</a>
+      <a class="dh-btn no-print" href="/help/training.docx" download>⤓ Training guide (Word)</a>
+      <a class="dh-btn ghost no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+    </div>
+  </div>
+  <div class="dh-art" aria-hidden="true"></div>
+</div>
+
+<!-- ============ Business KPIs (merged KPI Dashboard) ============ -->
+<div id="kpi" class="card mt no-print" style="padding:10px 14px; display:flex; align-items:center; gap:10px">
+  <b style="font-size:14px">Business KPIs</b>
+  <span class="muted" style="font-size:12.5px">performance window:</span>
+  <form method="get" action="/dashboard" class="actions" style="display:inline-flex; gap:6px; margin:0">
+    <input type="hidden" name="kpi" value="1">
+    <select name="days" onchange="this.form.submit()">
+      <option value="7" {{ 'selected' if days == 7 }}>last 7 days</option>
+      <option value="30" {{ 'selected' if days == 30 }}>last 30 days</option>
+      <option value="90" {{ 'selected' if days == 90 }}>last 90 days</option>
+    </select>
+    <noscript><button class="btn sm ghost">Apply</button></noscript>
+  </form>
+  <span class="spacer"></span>
+  <a class="btn sm secondary no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+</div>
+
+<div class="kpi-grid mt" style="margin-top:8px">
+  <div class="kpi-card" style="--kc1:#818cf8;--kc2:#4f46e5">
+    <div class="kpi-ico">Σ</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Revenue ({{ kpi_snap.days }}d)</div>
+      <div class="kpi-num">{{ kpi_snap.revenue|money }}</div>
+      <div class="kpi-sub">{{ kpi_snap.orders }} completed orders · avg basket {{ kpi_snap.avg_basket|money }}</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#22d3ee;--kc2:#0ea5e9">
+    <div class="kpi-ico">◉</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Eye exams ({{ kpi_snap.days }}d)</div>
+      <div class="kpi-num">{{ kpi_snap.exams }}</div>
+      <div class="kpi-sub">exam → sale conversion {{ kpi_snap.conversion_pct }}%</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+    <div class="kpi-ico">◔</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Stock value by age</div>
+      <div class="kpi-num" style="font-size:19px">
+        {% set sb = kpi_snap.stock_bands %}
+        <span title="0–30 days">{{ sb['0-30d']|money }}</span>
+        <span class="muted" style="font-size:12px">/</span>
+        <span title="31–90 days">{{ sb['31-90d']|money }}</span>
+        <span class="muted" style="font-size:12px">/</span>
+        <span title="91–180 days">{{ sb['91-180d']|money }}</span>
+        <span class="muted" style="font-size:12px">/</span>
+        <span title="180+ days">{{ sb['180d+']|money }}</span>
+      </div>
+      <div class="kpi-sub">0–30d / 31–90d / 91–180d / 180d+ age bands</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fbbf24;--kc2:#d97706">
+    <div class="kpi-ico">▤</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Revenue by shop ({{ kpi_snap.days }}d)</div>
+      <div class="kpi-sub" style="font-size:12.5px; line-height:1.7">
+        {% for row in kpi_snap.per_shop[:4] %}
+        <span class="badge info">{{ row.shop.code }}</span> {{ row.revenue|money }} <span class="muted">({{ row.share }}%)</span><br>
+        {% else %}<span class="muted">No sales in the window.</span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mt">
+  <div class="chart-head"><h3>Daily revenue</h3><span class="chart-badge">last {{ kpi_snap.days }} days</span></div>
+  {% if kpi_snap.trend %}
+  <table class="tbl">
+    {% for d, v in kpi_snap.trend %}
+    <tr><td style="width:110px">{{ d }}</td>
+        <td><div style="background:var(--accent);height:12px;border-radius:6px;width:{{ (v / kpi_max_rev * 100)|round(1) }}%"></div></td>
+        <td class="num" style="width:110px">{{ v|money }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="empty">No sales in the period.</p>{% endif %}
+</div>
+
+{% if role_cards %}
+<div class="kpi-grid mt">
+  {% for c in role_cards %}
+  <div class="kpi-card" style="--kc1:#818cf8;--kc2:#4f46e5">
+    <div class="kpi-ico">{{ c.icon }}</div>
+    <div class="kpi-body">
+      <div class="kpi-label">{{ c.label }}</div>
+      <div class="kpi-num" style="font-size:22px">{{ c.value }}</div>
+      <div class="kpi-sub">{{ c.sub }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="kpi-card" style="--kc1:#22d3ee;--kc2:#0ea5e9">
+    <div class="kpi-ico">▤</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Today's sales</div>
+      <div class="kpi-num">{{ kpi_today_count }}</div>
+      <div class="kpi-sub">{{ kpi_today_total|money }} total value</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fb7185;--kc2:#e11d48">
+    <div class="kpi-ico">↩</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Refunds today</div>
+      <div class="kpi-num">{{ kpi_refunds|money }}</div>
+      <div class="kpi-sub">value returned to customers</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+    <div class="kpi-ico">◈</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Month revenue <span class="kpi-unit">(ex-tax)</span></div>
+      <div class="kpi-num">{{ kpi_month_revenue|money }}</div>
+      <div class="kpi-sub up">▲ margin {{ margin_pct }}%</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fbbf24;--kc2:#d97706">
+    <div class="kpi-ico">⚠</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Low stock items</div>
+      <div class="kpi-num">{{ low_stock|length }}</div>
+      <div class="kpi-sub">at/below reorder point</div>
+    </div>
+  </div>
+</div>
+
+<div class="dash-grid mt">
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Revenue &amp; orders</h3><span class="chart-badge">last 14 days</span></div>
+    <div id="ch-trend" class="chart-box"></div>
+  </div>
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Category mix</h3><span class="chart-badge">30-day revenue</span></div>
+    <div id="ch-cats" class="chart-box"></div>
+  </div>
+</div>
+
+<div class="dash-grid mt">
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Revenue &amp; margin by shop</h3><span class="chart-badge">30 days</span></div>
+    <div id="ch-shops" class="chart-box"></div>
+  </div>
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Payment mix</h3><span class="chart-badge">30 days</span></div>
+    <div id="ch-pay" class="chart-box"></div>
+  </div>
+</div>
+
+<div class="dash-grid mt">
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Top products by revenue</h3><span class="chart-badge">30 days</span></div>
+    <div id="ch-top" class="chart-box tall"></div>
+  </div>
+  <div class="card">
+    <div class="chart-head"><h3>Profit snapshot</h3><span class="chart-badge">consolidated</span></div>
+    <table class="tbl fin-tbl">
+      <tr><td>Revenue</td><td class="num">{{ fin.income|money }}</td></tr>
+      <tr><td>COGS</td><td class="num">{{ fin.cogs|money }}</td></tr>
+      <tr class="hl"><td><b>Gross profit</b></td><td class="num"><b>{{ fin.gross_profit|money }}</b></td></tr>
+      <tr><td>Operating expense</td><td class="num">{{ fin.expense|money }}</td></tr>
+      <tr class="hl"><td><b>Net profit</b></td><td class="num"><b>{{ fin.net_profit|money }}</b></td></tr>
+    </table>
+    <div class="chart-head mt"><h3>Open AR / AP</h3></div>
+    <table class="tbl fin-tbl">
+      <tr><td>Receivables <span class="muted">(customers owe)</span></td><td class="num">{{ ar_open|money }}</td></tr>
+      <tr><td>Payables <span class="muted">(we owe suppliers)</span></td><td class="num">{{ ap_open|money }}</td></tr>
+      <tr><td>Shops in network</td><td class="num">{{ shops|length }}</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="grid cols-2 mt">
+  <div class="card">
+    <div class="chart-head"><h3>Low stock alerts</h3><span class="chart-badge warn">reorder</span></div>
+    {% if low_stock %}
+    <table class="tbl"><thead><tr><th>Product</th><th class="num">On hand</th><th class="num">Min</th></tr></thead><tbody>
+      {% for r in low_stock %}
+      <tr><td><span class="dot-warn"></span>{{ r.product.name }}</td><td class="num">{{ r.qty }}</td><td class="num">{{ r.product.min_level }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">All good — nothing below reorder point.</div>{% endif %}
+  </div>
+  <div class="card">
+    <div class="chart-head"><h3>Recent sales</h3><span class="chart-badge">live</span></div>
+    {% if recent_sales %}
+    <table class="tbl"><thead><tr><th>Number</th><th>When</th><th class="num">Total</th></tr></thead><tbody>
+      {% for s in recent_sales %}
+      <tr><td><a href="/pos/receipt/{{ s.id }}">{{ s.number }}</a></td><td class="muted">{{ s.created_at.strftime('%d/%m/%Y %H:%M') }}</td><td class="num">{{ s.total|money }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">No sales yet — open the <a href="/pos">POS</a> to make the first one, or load <a href="/reports/training">sample training data</a>.</div>{% endif %}
+  </div>
+</div>
+
+<script src="/static/vendor/echarts.min.js"></script>
+<script>
+const RAW = {{ charts_json|safe }};
+const MON = (v) => (v == null ? '' : Number(v).toLocaleString(undefined, {maximumFractionDigits: 0}));
+
+/* ---- chart theme: "Prism" — tuned for the deep-ocean chrome ---- */
+const INK = '#0c2d48', MUT = '#5b7a99', LINE = 'rgba(12,45,72,.10)';
+const PAL = ['#0ea5e9', '#8b5cf6', '#22d3ee', '#34d399', '#f59e0b', '#fb7185', '#a3e635', '#f472b6'];
+const grad = (c1, c2, vertical = true) => new echarts.graphic.LinearGradient(0, 0, vertical ? 0 : 1, vertical ? 1 : 0,
+  [{offset: 0, color: c1}, {offset: 1, color: c2}]);
+const AXIS = {
+  axisLabel: {color: MUT, fontSize: 11},
+  axisLine: {lineStyle: {color: LINE}},
+  axisTick: {show: false},
+  splitLine: {lineStyle: {color: LINE, type: [4, 5]}},
+};
+const TIP = {
+  trigger: 'axis', valueFormatter: MON,
+  backgroundColor: 'rgba(11,31,51,.94)', borderWidth: 0,
+  textStyle: {color: '#e6f6ff', fontSize: 12},
+  axisPointer: {type: 'shadow', shadowStyle: {color: 'rgba(14,165,233,.08)'}},
+};
+const LEG = {textStyle: {color: INK, fontSize: 11.5}, itemWidth: 14, itemHeight: 9, icon: 'roundRect'};
+
+function draw(id, build) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const c = echarts.init(el);
+  c.setOption(build());
+  window.addEventListener('resize', () => c.resize());
+}
+
+draw('ch-trend', () => ({
+  tooltip: TIP, legend: {...LEG, top: 0},
+  grid: {left: 56, right: 46, top: 38, bottom: 26},
+  xAxis: {type: 'category', data: RAW.trend.dates.map(d => d.slice(5)), ...AXIS},
+  yAxis: [
+    {type: 'value', name: 'revenue', nameTextStyle: {color: MUT}, ...AXIS},
+    {type: 'value', name: 'orders', nameTextStyle: {color: MUT}, splitLine: {show: false}, axisLabel: {color: MUT}},
+  ],
+  series: [
+    {name: 'Revenue (ex-tax)', type: 'line', smooth: .5,
+     lineStyle: {width: 3, color: '#0ea5e9', shadowColor: 'rgba(14,165,233,.35)', shadowBlur: 10, shadowOffsetY: 6},
+     areaStyle: {color: grad('rgba(14,165,233,.30)', 'rgba(14,165,233,0)')},
+     itemStyle: {color: '#0ea5e9', borderColor: '#fff', borderWidth: 1.5},
+     symbolSize: 7,
+     data: RAW.trend.revenue},
+    {name: 'Orders', type: 'bar', yAxisIndex: 1, barMaxWidth: 13,
+     itemStyle: {borderRadius: [6, 6, 0, 0], color: grad('rgba(34,211,238,.85)', 'rgba(34,211,238,.25)')},
+     data: RAW.trend.orders},
+  ],
+}));
+
+draw('ch-cats', () => ({
+  tooltip: {trigger: 'item', valueFormatter: MON, backgroundColor: 'rgba(11,31,51,.94)', borderWidth: 0, textStyle: {color: '#e6f6ff'}},
+  legend: {orient: 'vertical', right: 4, top: 'middle', textStyle: {color: INK, fontSize: 11.5}, itemWidth: 12, itemHeight: 9, icon: 'roundRect'},
+  color: PAL,
+  series: [{
+    type: 'pie', radius: ['46%', '74%'], center: ['38%', '50%'],
+    itemStyle: {borderColor: '#fff', borderWidth: 2, borderRadius: 6},
+    label: {show: false}, emphasis: {scaleSize: 6},
+    data: RAW.cat_mix.labels.map((l, i) => ({name: l, value: RAW.cat_mix.values[i]})),
+  }],
+}));
+
+draw('ch-shops', () => ({
+  tooltip: TIP, legend: {...LEG, top: 0},
+  grid: {left: 62, right: 20, top: 38, bottom: 26},
+  xAxis: {type: 'category', data: RAW.per_shop.labels, ...AXIS},
+  yAxis: {type: 'value', ...AXIS},
+  series: [
+    {name: 'Revenue (ex-tax)', type: 'bar', data: RAW.per_shop.revenue, barMaxWidth: 34,
+     itemStyle: {borderRadius: [7, 7, 0, 0], color: grad('#0ea5e9', '#38bdf8')}},
+    {name: 'Margin', type: 'bar', data: RAW.per_shop.margin, barMaxWidth: 34,
+     itemStyle: {borderRadius: [7, 7, 0, 0], color: grad('#10b981', '#6ee7b7')}},
+  ],
+}));
+
+draw('ch-pay', () => ({
+  tooltip: {trigger: 'item', valueFormatter: MON, backgroundColor: 'rgba(11,31,51,.94)', borderWidth: 0, textStyle: {color: '#e6f6ff'}},
+  legend: {bottom: 0, textStyle: {color: INK, fontSize: 11}, itemWidth: 12, itemHeight: 9, icon: 'roundRect'},
+  color: PAL,
+  series: [{
+    type: 'pie', radius: ['38%', '64%'], center: ['50%', '44%'],
+    itemStyle: {borderColor: '#fff', borderWidth: 2, borderRadius: 5},
+    label: {color: INK, fontSize: 11, formatter: '{b}\n{d}%', lineHeight: 15},
+    labelLine: {lineStyle: {color: MUT}},
+    emphasis: {scaleSize: 5},
+    data: RAW.pay_mix.labels.map((l, i) => ({name: l, value: RAW.pay_mix.values[i]}))
+             .filter(d => d.value > 0.009),
+  }],
+}));
+
+draw('ch-top', () => ({
+  tooltip: {...TIP, trigger: 'item'},
+  grid: {left: 150, right: 56, top: 10, bottom: 26},
+  xAxis: {type: 'value', ...AXIS},
+  yAxis: {type: 'category', data: RAW.top_products.labels.slice().reverse(),
+          axisLabel: {color: INK, width: 140, overflow: 'truncate', fontSize: 11.5},
+          axisLine: {show: false}, axisTick: {show: false}},
+  series: [{type: 'bar',
+            data: RAW.top_products.revenue.slice().reverse(),
+            itemStyle: {borderRadius: [0, 8, 8, 0],
+                        color: (p) => grad(PAL[p.dataIndex % PAL.length] + 'dd', PAL[p.dataIndex % PAL.length] + '55', false)},
+            barMaxWidth: 18,
+            label: {show: true, position: 'right', color: MUT, fontWeight: 600, formatter: (p) => MON(p.value)}}],
+}));
+</script>
+{% endblock %}

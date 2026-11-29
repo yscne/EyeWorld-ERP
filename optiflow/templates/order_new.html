@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+{% if quote %}
+<div class="callout info">Creating from quotation <b>{{ quote.number }}</b> — lines prefilled; adjust quantities or prices if the order differs.</div>
+{% endif %}
+<div class="card">
+  <form method="post" action="/orders/new" id="orderForm">
+    <div class="form-row">
+      <div class="field"><label>Customer</label>
+        <select name="customer_id">
+          <option value="0">Walk-in / none</option>
+          {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if (quote and quote.customer_id == c.id) or f_customer == c.id }}>{{ c.name }}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label>Expected Delivery</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="expected_date"></div>
+      <div class="field"><label>Order Discount</label><input type="number" step="0.01" name="discount" value="0"></div>
+      <div class="field grow"><label>Note</label><input name="note" placeholder="job card no, special instructions…"></div>
+      <input type="hidden" name="quotation_id" value="{{ quote.id if quote else 0 }}">
+    </div>
+    <h3>Lines</h3>
+    <div id="lines"></div>
+    <div class="actions mt">
+      <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>
+      <button class="btn primary">Create Order</button>
+    </div>
+    <input type="hidden" name="lines" id="linesField">
+  </form>
+</div>
+<script>
+let n = 0;
+const PRODS = [
+  {% for p in products %}{"id": {{ p.id }}, "name": {{ p.name | tojson }}, "sku": {{ p.sku | tojson }}, "price": {{ '%.2f' | format(p.price or 0) }}, "tax": {{ '%.2f' | format((p.tax_rate or 0) * 100) }}, "brand": {{ (p.brand.name if p.brand else '') | tojson }}, "model": {{ p.model | tojson }}, "colour": {{ p.colour | tojson }}, "size": {{ p.size | tojson }}, "barcode": {{ p.barcode | tojson }}, "hsn": {{ p.hsn_code | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
+];
+const PREFILL = {{ prefill | tojson }};
+function addLine(pre) {
+  n++;
+  const div = document.createElement('div');
+  div.className = 'form-row';
+  div.id = 'ln' + n;
+  div.innerHTML = `
+    <div class="field grow"><label>Product</label>
+      <select id="prod${n}">${PRODS.map(p => `<option value="${p.id}" data-price="${p.price}" data-tax="${p.tax}" data-brand="${p.brand}" data-model="${p.model}" data-colour="${p.colour}" data-size="${p.size}" data-barcode="${p.barcode}" data-hsn="${p.hsn}">${p.sku} — ${p.name}</option>`).join('')}</select></div>
+    <div class="field"><label>Qty</label><input id="qty${n}" type="number" min="1" step="1" value="1"></div>
+    <div class="field"><label>Price</label><input id="price${n}" type="number" step="0.01"></div>
+    <div class="field"><label>Line Disc</label><input id="disc${n}" type="number" step="0.01" value="0"></div>
+    <div class="field"><label>Manufacturer</label><input id="brand${n}"></div>
+    <div class="field"><label>Model</label><input id="model${n}"></div>
+    <div class="field"><label>Colour</label><input id="colour${n}"></div>
+    <div class="field"><label>Size</label><input id="size${n}"></div>
+    <div class="field"><label>Barcode</label><input id="barcode${n}"></div>
+    <div class="field"><label>HSN</label><input id="hsn${n}"></div>
+    <div class="field"><label>L/R</label><input id="eye${n}" maxlength="4" placeholder="L/R"></div>
+    <div class="field"><label>SPH</label><input id="sph${n}" type="number" step="0.25"></div>
+    <div class="field"><label>Cyl</label><input id="cyl${n}" type="number" step="0.25"></div>
+    <div class="field"><label>Axis</label><input id="axis${n}" type="number" step="1" min="0" max="179"></div>
+    <div class="field"><label>+Add</label><input id="add${n}" type="number" step="0.25"></div>`;
+  document.getElementById('lines').appendChild(div);
+  const sel = div.querySelector('select');
+  const priceIn = div.querySelector('input[id^=price]');
+  const sync = () => {
+    const o = sel.selectedOptions[0].dataset;
+    priceIn.value = pre && pre.unit_price !== undefined ? pre.unit_price : o.price;
+    if (!(pre && pre.brand)) div.querySelector('input[id^=brand]').value = o.brand;
+    if (!(pre && pre.model)) div.querySelector('input[id^=model]').value = o.model;
+    if (!(pre && pre.colour)) div.querySelector('input[id^=colour]').value = o.colour;
+    if (!(pre && pre.size)) div.querySelector('input[id^=size]').value = o.size;
+    if (!(pre && pre.barcode)) div.querySelector('input[id^=barcode]').value = o.barcode;
+    if (!(pre && pre.hsn_code)) div.querySelector('input[id^=hsn]').value = o.hsn;
+  };
+  sel.onchange = sync;
+  if (pre) {
+    if (pre.qty !== undefined) div.querySelector('input[id^=qty]').value = pre.qty;
+    if (pre.product_id) sel.value = pre.product_id;
+    if (pre.tax_rate !== undefined) div.dataset.tax = pre.tax_rate;
+    if (pre.brand) div.querySelector('input[id^=brand]').value = pre.brand;
+    if (pre.model) div.querySelector('input[id^=model]').value = pre.model;
+    if (pre.colour) div.querySelector('input[id^=colour]').value = pre.colour;
+    if (pre.size) div.querySelector('input[id^=size]').value = pre.size;
+    if (pre.barcode) div.querySelector('input[id^=barcode]').value = pre.barcode;
+    if (pre.hsn_code) div.querySelector('input[id^=hsn]').value = pre.hsn_code;
+    if (pre.rx_eye) div.querySelector('input[id^=eye]').value = pre.rx_eye;
+    if (pre.rx_sph !== undefined && pre.rx_sph !== null) div.querySelector('input[id^=sph]').value = pre.rx_sph;
+    if (pre.rx_cyl !== undefined && pre.rx_cyl !== null) div.querySelector('input[id^=cyl]').value = pre.rx_cyl;
+    if (pre.rx_axis !== undefined && pre.rx_axis !== null) div.querySelector('input[id^=axis]').value = pre.rx_axis;
+    if (pre.rx_add !== undefined && pre.rx_add !== null) div.querySelector('input[id^=add]').value = pre.rx_add;
+  }
+  sync();  // after pre overrides so price/brand/etc. match the selected product
+}
+function collect() {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const prod = document.getElementById('prod' + i);
+    if (!prod) continue;
+    const num = id => { const el = document.getElementById(id + i); return el && el.value !== '' ? +el.value : null; };
+    const row = {product_id: +prod.value, qty: +document.getElementById('qty' + i).value,
+                 unit_price: +document.getElementById('price' + i).value,
+                 discount: +document.getElementById('disc' + i).value,
+                 brand: document.getElementById('brand' + i).value,
+                 model: document.getElementById('model' + i).value,
+                 colour: document.getElementById('colour' + i).value,
+                 size: document.getElementById('size' + i).value,
+                 barcode: document.getElementById('barcode' + i).value,
+                 hsn_code: document.getElementById('hsn' + i).value,
+                 rx_eye: document.getElementById('eye' + i).value,
+                 rx_sph: num('sph'), rx_cyl: num('cyl'), rx_axis: num('axis'), rx_add: num('add')};
+    if (document.getElementById('ln' + i).dataset.tax) row.tax_rate = +document.getElementById('ln' + i).dataset.tax;
+    out.push(row);
+  }
+  document.getElementById('linesField').value = JSON.stringify(out);
+}
+document.getElementById('orderForm').addEventListener('submit', collect);
+if (PREFILL.length) PREFILL.forEach(p => addLine(p)); else addLine();
+</script>
+{% endblock %}

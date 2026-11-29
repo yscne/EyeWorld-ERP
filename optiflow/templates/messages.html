@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Customer Messages</h1>
+<div class="grid2">
+<div class="card">
+<h3>Send a message</h3>
+<form method="post" action="/messages/send" class="form-col">
+  <div class="field"><label>Customer</label>
+    <select name="customer_id" required>
+      <option value="">&mdash; choose &mdash;</option>
+      {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label>Template</label>
+    <select name="template_code" required>
+      <option value="">&mdash; choose &mdash;</option>
+      {% for t in templates %}<option value="{{ t.code }}">{{ t.name }}</option>{% endfor %}
+    </select></div>
+  <button class="btn">Send &amp; log</button>
+</form>
+<p class="muted small">Placeholders in templates: {name} {shop} {number} {total}. Sent messages are logged against the customer.</p>
+<h3 class="mt">Message templates</h3>
+<table class="tbl"><thead><tr><th>Code</th><th>Name</th><th>Body</th></tr></thead><tbody>
+{% for t in templates %}<tr><td class="mono">{{ t.code }}</td><td>{{ t.name }}</td><td class="small">{{ t.body }}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">None yet.</td></tr>{% endfor %}
+</tbody></table>
+<details class="mt"><summary class="muted">+ Add template</summary>
+  <form method="post" action="/messages/templates" class="form-col mt">
+    <div class="field"><label>Code *</label><input name="code" required placeholder="recall"></div>
+    <div class="field"><label>Name</label><input name="name" placeholder="Exam recall"></div>
+    <div class="field"><label>Body *</label><textarea name="body" rows="3" required placeholder="Dear {name}, your eye exam is due at {shop}."></textarea></div>
+    <button class="btn">Add</button>
+  </form>
+</details>
+</div>
+<div class="card">
+<h3>Recent messages</h3>
+<table class="tbl"><thead><tr><th>When</th><th>Customer</th><th>Template</th><th>Channel</th><th>Status</th></tr></thead><tbody>
+{% for ml, c in logs %}
+<tr><td class="small">{{ ml.created_at.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ c.name }}</td>
+    <td class="mono small">{{ ml.template_code }}</td><td>{{ ml.channel }}</td>
+    <td><span class="badge {{ 'ok' if ml.status == 'sent' else 'warn' }}">{{ ml.status }}</span></td></tr>
+{% else %}<tr><td colspan="5" class="empty">No messages sent yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+</div>
+{% endblock %}

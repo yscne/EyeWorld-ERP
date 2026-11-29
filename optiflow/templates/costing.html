@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Cost Control
+  <form method="get" action="/accounting/costing" class="form-row" style="float:right;gap:6px">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_str|dmy if from_str else '' }}" style="width:140px">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_str|dmy if to_str else '' }}" style="width:140px">
+    <button class="btn sm">Filter</button>
+  </form>
+</h1>
+
+<div class="grid cols-4">
+  <div class="card kpi"><div class="label">Direct costs</div><div class="value">{{ data.direct_total|money }}</div><div class="delta">traceable to jobs/products</div></div>
+  <div class="card kpi bad"><div class="label">Indirect (overhead)</div><div class="value">{{ data.indirect_total|money }}</div><div class="delta">allocated by basis</div></div>
+  <div class="card kpi ok"><div class="label">Cost elements tracked</div><div class="value">{{ data.elements|length }}</div><div class="delta">hierarchy rolled up</div></div>
+  <div class="card kpi"><div class="label">Budgeted centers</div><div class="value">{{ data.budgets|length }}</div><div class="delta">variance below</div></div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Cost elements <span class="sub muted">direct vs indirect</span></h3>
+    <table class="tbl"><thead><tr><th>Code</th><th>Element</th><th>Kind</th><th>Basis</th><th class="num">Amount</th></tr></thead><tbody>
+      {% for e in data.elements %}
+      <tr>
+        <td class="mono">{{ e.code }}</td>
+        <td>{{ e.name }}</td>
+        <td><span class="badge {{ 'warn' if e.kind == 'indirect' else 'ok' }}">{{ e.kind }}</span></td>
+        <td class="muted">{{ e.basis if e.kind == 'indirect' else '—' }}</td>
+        <td class="num">{{ e.amount|money }}</td>
+      </tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>Overhead allocation to revenue centers</h3>
+    <table class="tbl"><thead><tr><th>Center</th><th class="num">Revenue</th><th class="num">Direct</th><th class="num">Allocated OH</th><th class="num">Full cost</th><th class="num">Margin</th><th class="num">%</th></tr></thead><tbody>
+      {% for r in data.allocation %}
+      <tr>
+        <td>{{ r.center }}</td>
+        <td class="num">{{ r.revenue|money }}</td>
+        <td class="num">{{ r.direct_cost|money }}</td>
+        <td class="num">{{ r.allocated_overhead|money }}</td>
+        <td class="num">{{ r.full_cost|money }}</td>
+        <td class="num {{ 'ok' if r.margin >= 0 else 'danger' }}">{{ r.margin|money }}</td>
+        <td class="num">{{ r.margin_pct }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody></table>
+    <p class="muted mt">Indirect overhead is spread over revenue centers pro-rata to their revenue share (allocation basis defined per cost element).</p>
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Cost by center</h3>
+    <table class="tbl"><thead><tr><th>Code</th><th>Center</th><th>Type</th><th class="num">Revenue</th><th class="num">Cost</th></tr></thead><tbody>
+      {% for c in data.centers %}
+      <tr>
+        <td class="mono">{{ c.code }}</td>
+        <td>{{ c.name }}</td>
+        <td><span class="badge info">{{ c.type }}</span></td>
+        <td class="num">{{ c.revenue|money }}</td>
+        <td class="num">{{ c.cost|money }}</td>
+      </tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>Budget vs actual</h3>
+    {% if data.budgets %}
+    <table class="tbl"><thead><tr><th>Center</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">Used</th></tr></thead><tbody>
+      {% for b in data.budgets %}
+      <tr>
+        <td>{{ b.center }}</td>
+        <td class="num">{{ b.budget|money }}</td>
+        <td class="num">{{ b.actual|money }}</td>
+        <td class="num {{ 'ok' if b.variance >= 0 else 'danger' }}">{{ b.variance|money }}</td>
+        <td class="num">{{ b.used_pct }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">No budget lines yet — set them on the <a href="/accounting/budgets">Budgets</a> page.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

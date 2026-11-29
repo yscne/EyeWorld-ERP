@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }} <span class="sub">Total stock value: {{ total_value|money }}</span></h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>SKU</th><th>Product</th><th>Kind</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Value</th><th>Status</th></tr></thead><tbody>
+{% for r in rows %}
+<tr>
+  <td class="mono">{{ r.product.sku }}</td>
+  <td>{{ r.product.name }}</td>
+  <td><span class="badge muted">{{ r.product.kind }}</span></td>
+  <td class="num">{{ r.qty }}</td>
+  <td class="num">{{ r.product.cost|money }}</td>
+  <td class="num">{{ r.product.price|money }}</td>
+  <td class="num">{{ r.value|money }}</td>
+  <td><span class="badge {{ 'bad' if r.qty <= 0 else ('warn' if r.low else 'ok') }}">{{ 'out' if r.qty <= 0 else ('low' if r.low else 'ok') }}</span></td>
+</tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

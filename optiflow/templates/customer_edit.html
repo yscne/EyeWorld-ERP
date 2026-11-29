@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Edit Customer <span class="sub mono">#{{ cust.id }} · {{ cust.code or 'no code' }}</span></h1>
+<div class="card" style="max-width:640px">
+  <form method="post" action="/customers/{{ cust.id }}/edit">
+    <div class="field"><label>Name *</label><input name="name" required value="{{ cust.name }}"></div>
+    <div class="form-row">
+      <div class="field"><label>Phone</label><input name="phone" inputmode="tel" value="{{ cust.phone }}"></div>
+      <div class="field"><label>Email</label><input name="email" type="email" value="{{ cust.email }}"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Date of birth</label><input name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" value="{{ cust.birth_date.strftime('%d/%m/%Y') if cust.birth_date }}"></div>
+      <div class="field"><label>Age (yrs, if DOB unknown)</label><input name="age" type="number" min="0" max="130" value="{{ (cust.birth_date|age).replace(' yrs', '') if cust.birth_date else '' }}" placeholder="e.g. 35"></div>
+      <div class="field"><label>State (place of supply)</label><input name="state" value="{{ cust.state }}"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Credit limit</label><input name="credit_limit" type="number" step="0.01" min="0" value="{{ cust.credit_limit }}"></div>
+      <div class="field"><label>Preferred channel</label>
+        <select name="preferred_channel">
+          {% for ch in ['phone','sms','whatsapp','email'] %}
+          <option value="{{ ch }}" {{ 'selected' if cust.preferred_channel == ch }}>{{ ch }}</option>
+          {% endfor %}
+        </select></div>
+    </div>
+    <div class="field"><label class="row"><input type="checkbox" name="marketing_opt_in" {{ 'checked' if cust.marketing_opt_in }} style="width:auto">
+      Opted in to marketing messages</label></div>
+    <div class="field"><label>Notes</label><textarea name="notes" rows="2">{{ cust.notes }}</textarea></div>
+    <div class="field"><label class="row"><input type="checkbox" name="active" {{ 'checked' if cust.active }} style="width:auto">
+      Active (unchecked hides the customer from POS and new transactions)</label></div>
+    <div class="actions">
+      <button class="btn primary">Save changes</button>
+      <a class="btn ghost" href="/customers/{{ cust.id }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

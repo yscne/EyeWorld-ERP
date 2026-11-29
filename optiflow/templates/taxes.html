@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Taxes <span class="sub">configurable rates — VAT, zero-rated, exempt</span></h1>
+
+<div class="card" style="max-width:760px">
+  <h3>This month's VAT position</h3>
+  <table class="tbl kv">
+    <tr><th>Output VAT (collected on sales)</th><td class="num">{{ vat.output_vat|money }}</td></tr>
+    <tr><th>Input VAT (paid on purchases &amp; expenses)</th><td class="num">{{ vat.input_vat|money }}</td></tr>
+    <tr><th><b>Net {{ vat.status }}</b></th><td class="num"><b>{{ vat.net_payable|money }}</b></td></tr>
+  </table>
+  <p class="muted small">Full filing view with monthly history: <a href="/taxes/vat-return">VAT Return</a>.</p>
+</div>
+
+<div class="card">
+  <h3>Tax rates</h3>
+  <table class="tbl">
+    <thead><tr><th>Code</th><th>Name</th><th class="num">Rate (%)</th><th>Applies to</th><th>Pricing</th><th>Active</th>{% if user.role == "admin" %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for t in rates %}
+      {% if user.role == "admin" %}
+      <tr>
+        <form method="post" action="/taxes/rates/{{ t.id }}/edit">
+          <td><input name="code" value="{{ t.code }}" required style="width:90px" class="mono"></td>
+          <td><input name="name" value="{{ t.name }}" required style="min-width:160px"></td>
+          <td class="num"><input name="pct" type="number" step="0.01" min="0" max="100" value="{{ '%.2f'|format(t.rate * 100) }}" required style="width:80px;text-align:right"></td>
+          <td>
+            <select name="kind">
+              <option value="both" {{ 'selected' if t.kind == 'both' }}>both</option>
+              <option value="output" {{ 'selected' if t.kind == 'output' }}>output</option>
+              <option value="input" {{ 'selected' if t.kind == 'input' }}>input</option>
+            </select>
+          </td>
+          <td>
+            <select name="inclusive">
+              <option value="" {{ 'selected' if not t.inclusive }}>added at POS</option>
+              <option value="on" {{ 'selected' if t.inclusive }}>price includes tax</option>
+            </select>
+          </td>
+          <td><label class="chk" style="padding:4px 8px"><input type="checkbox" name="active" {{ 'checked' if t.active }}> active</label></td>
+          <td><button class="btn sm" type="submit">Save</button></td>
+        </form>
+      </tr>
+      {% else %}
+      <tr>
+        <td class="mono">{{ t.code }}</td>
+        <td>{{ t.name }}</td>
+        <td class="num">{{ "%.2f%%"|format(t.rate * 100) }}</td>
+        <td>{{ t.kind }}</td>
+        <td>{{ "price includes tax" if t.inclusive else "added at POS" }}</td>
+        <td><span class="badge {{ 'ok' if t.active else 'muted' }}">{{ "yes" if t.active else "no" }}</span></td>
+      </tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if user.role == "admin" %}
+<div class="card" style="max-width:560px">
+  <h3>Add a tax rate</h3>
+  <form method="post" action="/taxes/rates/new">
+    <div class="form-row">
+      <div class="field"><label>Code</label><input name="code" placeholder="VAT5" required></div>
+      <div class="field"><label>Name</label><input name="name" placeholder="VAT 5% (future)" required></div>
+      <div class="field"><label>Percent</label><input name="pct" type="number" step="0.01" min="0" max="100" required style="width:90px"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Applies to</label>
+        <select name="kind"><option value="both">Both (sales &amp; purchases)</option><option value="output">Sales only</option><option value="input">Purchases only</option></select>
+      </div>
+      <div class="field"><label>Pricing</label>
+        <select name="inclusive"><option value="">Added at POS (exclusive)</option><option value="on">Included in price</option></select>
+      </div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Add rate</button></div>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

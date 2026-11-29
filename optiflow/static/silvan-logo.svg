@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" fill="none" role="img" aria-label="Silvan Eye World">
+  <defs>
+    <linearGradient id="silvan-g1" x1="8" y1="62" x2="108" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b46a8"/>
+      <stop offset="52%" stop-color="#1d74e2"/>
+      <stop offset="100%" stop-color="#38a6ff"/>
+    </linearGradient>
+    <linearGradient id="silvan-g2" x1="18" y1="74" x2="112" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0a3b91"/>
+      <stop offset="60%" stop-color="#1866d0"/>
+      <stop offset="100%" stop-color="#2e95f2"/>
+    </linearGradient>
+  </defs>
+  <!-- Top sweeping wave -->
+  <path d="M12 31C23 29 31 12 57 7C79 3 97 14 108 32C97 23 82 17 62 19C39 21 26 33 12 31Z" fill="url(#silvan-g1)"/>
+  <!-- Center diagonal eye-flow ribbon -->
+  <path d="M6 52C21 56 36 46 57 34C77 22 95 21 113 38C98 31 82 32 63 44C42 57 23 64 6 52Z" fill="url(#silvan-g1)"/>
+  <!-- Bottom sweeping wave -->
+  <path d="M31 67C47 77 74 75 94 58C101 52 106 46 112 45C101 42 91 46 80 55C64 67 46 70 31 67Z" fill="url(#silvan-g2)"/>
+</svg>

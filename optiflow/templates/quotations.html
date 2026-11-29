@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Quotations</h1>
+<div class="card">
+  <div class="actions" style="margin-bottom:.6rem">
+    <a class="btn primary" href="/quotations/new">+ New Quotation</a>
+  </div>
+  <div id="qgrid" class="ag-theme-quartz" style="height:520px;width:100%"></div>
+</div>
+<script src="/static/vendor/ag-grid-community.min.js"></script>
+<link rel="stylesheet" href="/static/vendor/ag-grid.css">
+<link rel="stylesheet" href="/static/vendor/ag-theme-quartz.min.css">
+<script>
+const rows = [
+{% for q in rows %}{
+  number: "{{ q.number }}", date: "{{ q.created_at.strftime('%d/%m/%Y') if q.created_at else '' }}",
+  customer: "{{ customers[q.customer_id].name if q.customer_id in customers else '—' }}",
+  total: {{ '%.2f'|format(q.total) }}, status: "{{ q.status }}",
+  link: "/quotations/{{ q.id }}"
+},{% endfor %}];
+const grid = agGrid.createGrid(document.querySelector('#qgrid'), {
+  rowData: rows,
+  columnDefs: [
+    { field: 'number', headerName: 'Quote #', filter: true, cellRenderer: p => `<a href="${p.data.link}">${p.value || '(view)'}</a>` },
+    { field: 'date', headerName: 'Date', filter: true },
+    { field: 'customer', headerName: 'Customer', filter: true },
+    { field: 'total', headerName: 'Total (₹)', type: 'rightAligned', valueFormatter: p => p.value ? Number(p.value).toLocaleString('en-IN', {minimumFractionDigits:2}) : '0.00' },
+    { field: 'status', headerName: 'Status', filter: true,
+      cellClassRules: { 'badge info': v => v.value === 'open', 'badge success': v => v.value === 'won', 'badge danger': v => v.value === 'lost' } },
+    { headerName: '', colId: 'act', cellRenderer: p =>
+      `<a href="${p.data.link}">${p.data.status === 'open' ? 'Edit / Convert' : 'View'}</a> · ` +
+      `<a href="${p.data.link}/print" target="_blank">🖨 Print</a> · ` +
+      `<a href="${p.data.link}/export.xlsx">⬇ Excel</a>` },
+  ],
+  defaultColDef: { sortable: true, resizable: true, flex: 1, floatingFilter: true },
+  pagination: true, paginationPageSize: 25,
+});
+</script>
+{% endblock %}

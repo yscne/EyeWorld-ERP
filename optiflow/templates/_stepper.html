@@ -1,0 +1,7 @@
+<div class="step-row">
+  <button class="step-btn" type="button" data-step="-{{ step|default(0.25) }}" data-target="{{ name }}">−</button>
+  <input class="step-input" name="{{ name }}" data-step="{{ step|default(0.25) }}"
+         {% if int|default(False) %}inputmode="numeric" pattern="[0-9]*"{% else %}inputmode="decimal"{% endif %}
+         placeholder="0.00">
+  <button class="step-btn" type="button" data-step="{{ step|default(0.25) }}" data-target="{{ name }}">+</button>
+</div>

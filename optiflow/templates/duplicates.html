@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Duplicate Customers</h1>
+{% for g in groups %}
+<div class="card">
+  <h3><span class="badge warn">{{ g.key }}</span> — {{ g.group|length }} records</h3>
+  <table class="tbl"><thead><tr><th>ID</th><th>Name</th><th>Phone</th><th>Email</th><th>Created</th></tr></thead><tbody>
+  {% for c in g.group %}
+  <tr><td class="mono">#{{ c.id }}</td><td>{{ c.name }}</td><td>{{ c.phone }}</td><td>{{ c.email }}</td><td>{{ c.created_at.strftime('%d/%m/%Y') }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  <form method="post" action="/customers/merge" class="actions">
+    <input type="hidden" name="keep_id" value="{{ g.group[0].id }}">
+    <input type="hidden" name="drop_id" value="{{ g.group[1].id }}">
+    <button class="btn sm primary">Merge “{{ g.group[1].name }}” into “{{ g.group[0].name }}”</button>
+  </form>
+</div>
+{% else %}
+<div class="card"><p class="empty">No duplicates detected. 🎉</p></div>
+{% endfor %}
+{% endblock %}

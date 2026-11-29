@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+  <form method="post" action="/transfers/new" id="transferForm">
+    <div class="form-row" style="max-width:520px">
+      <div class="field"><label>From shop</label>
+        <select name="from_shop">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>To shop</label>
+        <select name="to_shop">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
+    </div>
+    <input type="hidden" name="lines" id="linesField">
+    <div id="lines"></div>
+    <div class="actions mt">
+      <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>
+      <button class="btn">Create transfer (sends immediately)</button>
+    </div>
+    <div class="field mt"><label>Note</label><input name="note"></div>
+  </form>
+</div>
+<script>
+let n = 0;
+const PRODS = [
+  {% for p in products %}{"id": {{ p.id }}, "name": "{{ p.name|e }}", "sku": "{{ p.sku|e }}", "stock": {{ qty.get(p.id, 0) }}}{% if not loop.last %},{% endif %}{% endfor %}
+];
+function addLine() {
+  n++;
+  const div = document.createElement('div');
+  div.className = 'form-row';
+  div.innerHTML = `
+    <div class="field"><label>Product</label>
+      <select id="tp${n}">${PRODS.map(p => `<option value="${p.id}">${p.sku} — ${p.name} (stock: ${p.stock})</option>`).join('')}</select></div>
+    <div class="field"><label>Qty</label><input id="tq${n}" type="number" min="1" value="1"></div>`;
+  document.getElementById('lines').appendChild(div);
+}
+document.getElementById('transferForm').addEventListener('submit', () => {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const sel = document.getElementById('tp' + i);
+    if (sel) out.push({product_id: +sel.value, qty: +document.getElementById('tq' + i).value});
+  }
+  document.getElementById('linesField').value = JSON.stringify(out);
+});
+addLine();
+</script>
+{% endblock %}

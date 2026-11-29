@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Cost Centers &amp; Elements</h1>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Cost centers <span class="sub muted">parent → child hierarchy</span></h3>
+    <table class="tbl"><thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Parent</th></tr></thead><tbody>
+      {% for c in centers %}
+      <tr>
+        <td class="mono">{{ c.code }}</td>
+        <td>{{ c.name }}</td>
+        <td><span class="badge {{ 'ok' if c.center_type == 'revenue' else ('info' if c.center_type == 'support' else 'warn') }}">{{ c.center_type }}</span></td>
+        <td class="muted">{{ c.parent_id or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody></table>
+    <details class="mt"><summary class="muted">+ Add cost center</summary>
+      <form method="post" action="/accounting/cost-centers" class="form-row mt">
+        <div class="field"><label>Code *</label><input name="code" required placeholder="CC-XXX"></div>
+        <div class="field"><label>Name *</label><input name="name" required></div>
+        <div class="field"><label>Type</label>
+          <select name="center_type"><option value="revenue">revenue</option><option value="support">support</option><option value="admin">admin</option></select></div>
+        <div class="field"><label>Parent</label>
+          <select name="parent_id"><option value="">—</option>
+            {% for c in centers %}<option value="{{ c.id }}">{{ c.code }}</option>{% endfor %}</select></div>
+        <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+      </form>
+    </details>
+  </div>
+  <div class="card">
+    <h3>Cost elements <span class="sub muted">direct / indirect + allocation basis</span></h3>
+    <table class="tbl"><thead><tr><th>Code</th><th>Name</th><th>Kind</th><th>Basis</th><th>Parent</th></tr></thead><tbody>
+      {% for e in elements %}
+      <tr>
+        <td class="mono">{{ e.code }}</td>
+        <td>{{ e.name }}</td>
+        <td><span class="badge {{ 'warn' if e.expense_kind == 'indirect' else 'ok' }}">{{ e.expense_kind }}</span></td>
+        <td class="muted">{{ e.allocation_basis if e.expense_kind == 'indirect' else '—' }}</td>
+        <td class="muted">{{ e.parent_id or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody></table>
+    <details class="mt"><summary class="muted">+ Add cost element</summary>
+      <form method="post" action="/accounting/cost-elements" class="form-row mt">
+        <div class="field"><label>Code *</label><input name="code" required placeholder="CE-XXX"></div>
+        <div class="field"><label>Name *</label><input name="name" required></div>
+        <div class="field"><label>Kind</label>
+          <select name="expense_kind"><option value="indirect">indirect</option><option value="direct">direct</option></select></div>
+        <div class="field"><label>Basis</label>
+          <select name="allocation_basis"><option value="revenue">revenue</option><option value="headcount">headcount</option><option value="floorspace">floorspace</option><option value="manual">manual</option></select></div>
+        <div class="field"><label>Parent</label>
+          <select name="parent_id"><option value="">—</option>
+            {% for e in elements %}<option value="{{ e.id }}">{{ e.code }}</option>{% endfor %}</select></div>
+        <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+      </form>
+    </details>
+  </div>
+</div>
+{% endblock %}

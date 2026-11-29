@@ -1,0 +1,186 @@
+"""Customers, prescriptions, sales history."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import auth
+from ..db import get_main_session
+from ..models import (Customer, Payment, Prescription, Sale, SaleLine,
+                      Product, Shop)
+from ..services.sync_capture import capture, txn
+from ..web import render, redirect, bind
+
+router = APIRouter()
+
+
+@router.get("/customers")
+def customers(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    q = request.query_params.get("q", "")
+    stmt = select(Customer).order_by(Customer.name)
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where((Customer.name.ilike(like)) | (Customer.phone.ilike(like)))
+    rows = db.execute(stmt.limit(200)).scalars().all()
+    return render(request, "customers.html", {"user": user, "rows": rows, "q": q,
+                                              "page_title": "Customers"})
+
+
+@router.get("/customers/new")
+def customer_new(request: Request, user=Depends(auth.require_user)):
+    return render(request, "customer_new.html", {"user": user, "page_title": "New Customer"})
+
+
+def _parse_birth_date(birth_raw: str, age_raw: str):
+    from datetime import datetime as _dt
+    from ..web import parse_date
+    birth_raw = (birth_raw or "").strip()
+    if birth_raw:
+        return parse_date(birth_raw)
+    age_raw = (age_raw or "").strip()
+    if age_raw.isdigit():
+        yrs = max(0, min(130, int(age_raw)))
+        now = _dt.utcnow()
+        return _dt(now.year - yrs, 1, 1)
+    return None
+
+
+@router.post("/customers/new")
+async def customer_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    data = await bind(request, Customer, ["name", "phone", "email", "notes",
+                                          "credit_limit", "state"])
+    if not data.get("name") or not str(data["name"]).strip():
+        raise HTTPException(400, "name required")
+    phone = str(data.get("phone", "") or "")
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if digits and not (7 <= len(digits) <= 15):
+        raise HTTPException(400, "phone looks invalid — enter 7–15 digits")
+    data["phone"] = digits
+    if digits:
+        dup = db.execute(select(Customer).where(Customer.phone == digits)
+                         ).scalars().first()
+        if dup:
+            raise HTTPException(409, f"A customer with this phone already exists: "
+                                     f"#{dup.id} {dup.name}")
+    data["birth_date"] = _parse_birth_date(str(form.get("birth_date", "") or ""),
+                                           str(form.get("age", "") or ""))
+    cust = Customer(**data)
+    with txn() as t:
+        db.add(cust)
+        db.flush()
+        cust.code = cust.code or f"C{cust.id:05d}"
+        capture(db, cust, "insert", t)
+    db.commit()
+    return redirect(f"/customers/{cust.id}")
+
+
+@router.get("/customers/{cid}/edit")
+def customer_edit(cid: int, request: Request, user=Depends(auth.require_user),
+                  db: Session = Depends(get_main_session)):
+    cust = db.get(Customer, cid)
+    if not cust:
+        raise HTTPException(404)
+    return render(request, "customer_edit.html", {"user": user, "cust": cust,
+                                                  "page_title": f"Edit {cust.name}"})
+
+
+@router.post("/customers/{cid}/edit")
+async def customer_edit_save(cid: int, request: Request, user=Depends(auth.require_user),
+                             db: Session = Depends(get_main_session)):
+    from ..services.sync_capture import capture, txn
+    cust = db.get(Customer, cid)
+    if not cust:
+        raise HTTPException(404)
+    form = await request.form()
+    name = str(form.get("name", "") or "").strip()
+    if not name:
+        raise HTTPException(400, "name required")
+    digits = "".join(ch for ch in str(form.get("phone", "") or "") if ch.isdigit())
+    if digits and not (7 <= len(digits) <= 15):
+        raise HTTPException(400, "phone looks invalid — enter 7–15 digits")
+    if digits:
+        dup = db.execute(select(Customer).where(Customer.phone == digits,
+                                                Customer.id != cid)).scalars().first()
+        if dup:
+            raise HTTPException(409, f"Another customer already uses this phone: #{dup.id} {dup.name}")
+    cust.name = name
+    cust.phone = digits
+    cust.email = str(form.get("email", "") or "").strip()
+    cust.notes = str(form.get("notes", "") or "")
+    cust.credit_limit = float(form.get("credit_limit", 0) or 0)
+    cust.state = str(form.get("state", "") or cust.state)
+    cust.birth_date = _parse_birth_date(str(form.get("birth_date", "") or ""),
+                                        str(form.get("age", "") or ""))
+    cust.marketing_opt_in = form.get("marketing_opt_in") in ("on", "true", "1")
+    cust.preferred_channel = str(form.get("preferred_channel", "") or cust.preferred_channel)
+    cust.active = form.get("active") in ("on", "true", "1")
+    with txn() as t:
+        capture(db, cust, "update", t)
+    db.commit()
+    return redirect(f"/customers/{cid}")
+
+
+@router.get("/customers/{cid}")
+def customer_view(cid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    cust = db.get(Customer, cid)
+    if not cust:
+        raise HTTPException(404)
+    from ..models import (Appointment, ContactLensRx, Doctor, EyeExam,
+                          InsuranceClaim, InsuranceProvider, LoyaltyEntry,
+                          ServiceTicket, Warranty)
+    rx = db.execute(select(Prescription).where(Prescription.customer_id == cid)
+                    .order_by(Prescription.id.desc())).scalars().all()
+    sales = db.execute(select(Sale).where(Sale.customer_id == cid)
+                       .order_by(Sale.id.desc()).limit(50)).scalars().all()
+    exams = db.execute(select(EyeExam).where(EyeExam.customer_id == cid)
+                       .order_by(EyeExam.id.desc())).scalars().all()
+    clrx = db.execute(select(ContactLensRx).where(ContactLensRx.customer_id == cid)
+                      .order_by(ContactLensRx.id.desc())).scalars().all()
+    tickets = db.execute(select(ServiceTicket).where(ServiceTicket.customer_id == cid)
+                         .order_by(ServiceTicket.id.desc()).limit(20)).scalars().all()
+    warranties = db.execute(select(Warranty).where(Warranty.customer_id == cid)
+                            .order_by(Warranty.id.desc())).scalars().all()
+    claims = db.execute(select(InsuranceClaim).where(InsuranceClaim.customer_id == cid)
+                        .order_by(InsuranceClaim.id.desc()).limit(20)).scalars().all()
+    appointments = db.execute(select(Appointment).where(Appointment.customer_id == cid)
+                              .order_by(Appointment.slot.desc()).limit(20)).scalars().all()
+    loyalty = db.execute(select(LoyaltyEntry).where(LoyaltyEntry.customer_id == cid)
+                         .order_by(LoyaltyEntry.id.desc()).limit(20)).scalars().all()
+    doc_names = {d.id: d.name for d in db.execute(select(Doctor)).scalars()}
+    ins_names = {p.id: p.name for p in db.execute(select(InsuranceProvider)).scalars()}
+    return render(request, "customer_view.html", {
+        "user": user, "cust": cust, "rx": rx, "sales": sales,
+        "exams": exams, "clrx": clrx, "tickets": tickets, "warranties": warranties,
+        "claims": claims, "appointments": appointments, "loyalty": loyalty,
+        "doc_names": doc_names, "ins_names": ins_names,
+        "page_title": cust.name,
+    })
+
+
+@router.post("/customers/{cid}/prescription")
+async def prescription_add(cid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    data = await bind(request, Prescription, [
+        "right_sphere", "right_cylinder", "right_axis", "right_add",
+        "left_sphere", "left_cylinder", "left_axis", "left_add", "pd",
+        "optometrist", "notes",
+    ])
+    rx = Prescription(customer_id=cid, shop_id=1, issued_on=datetime.utcnow(), **data)
+    with txn() as t:
+        db.add(rx)
+        db.flush()
+        capture(db, rx, "insert", t)
+    db.commit()
+    return redirect(f"/customers/{cid}")
+
+
+@router.get("/sales")
+def sales_history(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    rows = db.execute(select(Sale).order_by(Sale.id.desc()).limit(200)).scalars().all()
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    return render(request, "sales.html", {"user": user, "rows": rows, "shops": shops,
+                                          "custs": custs, "page_title": "Sales History"})

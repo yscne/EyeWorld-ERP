@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">New Credit Note</h1>
+<p class="muted small">Issue a formal return/refund against an earlier sale. The GST is
+reversed and the GL posts dr sales / cr cash. The refund cannot exceed the sale total.</p>
+<form method="post" action="/credit-notes" class="card form">
+  <label>Against sale
+    <select name="sale_id" required>
+      {% for s in sales %}<option value="{{ s.id }}">{{ s.number or ('#' ~ s.id) }} · {{ s.created_at.strftime('%d/%m/%Y') }} · {{ 'Cust #' ~ custs[s.customer_id].id ~ ' — ' ~ custs[s.customer_id].name if s.customer_id in custs else 'Walk-in' }} · {{ s.total|inr }}</option>{% endfor %}
+    </select></label>
+  <div class="grid2">
+    <label>Refund amount <input type="number" step="0.01" name="total" required min="0.01"></label>
+    <label>Refund via <select name="refund_method"><option>cash</option><option>card</option><option>upi</option><option>transfer</option></select></label>
+  </div>
+  <label>Reason <b class="danger">*</b> <span class="muted">(min. two words — why is the customer returning this?)</span>
+    <input name="reason" data-narration required maxlength="200" placeholder="e.g. wrong prescription lenses delivered">
+    <div class="of-err" data-for="reason"></div></label>
+  <div class="actions"><button class="btn primary" data-confirm-title="Post credit note">Post Credit Note (GL + GST reversal)</button></div>
+</form>
+<script>document.querySelector('form[action="/credit-notes"]').setAttribute('data-confirm',
+  'Post this credit note? The GST reversal and GL posting happen immediately.');</script>
+{% endblock %}

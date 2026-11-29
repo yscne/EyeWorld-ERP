@@ -1,0 +1,32 @@
+# OptiFlow deployment — one HQ node + one shop node, bridged by the sync agent.
+# docker compose up -d
+#   HQ:   http://localhost:8001   (admin / admin123)
+#   Shop: http://localhost:8002
+services:
+  hq:
+    build: .
+    container_name: optiflow-hq
+    ports: ["8001:8001"]
+    volumes:
+      - hq_data:/app/data
+    environment:
+      OPTIFLOW_MODE: hq
+    restart: unless-stopped
+
+  shop-a:
+    build: .
+    container_name: optiflow-shop-a
+    ports: ["8002:8001"]
+    volumes:
+      - shop_a_data:/app/data
+    environment:
+      OPTIFLOW_MODE: shop
+      OPTIFLOW_DB: /app/data/shop.db
+      OPTIFLOW_CENTRAL_URL: http://hq:8001
+      OPTIFLOW_SYNC_INTERVAL: 60
+    depends_on: [hq]
+    restart: unless-stopped
+
+volumes:
+  hq_data:
+  shop_a_data:

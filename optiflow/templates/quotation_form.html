@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ 'Edit Quotation ' + q.number if q else 'New Quotation' }}</h1>
+<form method="post" action="/quotations" class="card form">
+  <input type="hidden" name="id" value="{{ q.id if q else 0 }}">
+  <div class="grid2">
+    <label>Customer
+      <select name="customer_id">
+        <option value="0">— walk-in —</option>
+        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if q and q.customer_id == c.id }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
+      </select></label>
+    <label>Valid until <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="valid_until" value="{{ q.valid_until.strftime('%d/%m/%Y') if q and q.valid_until else '' }}"></label>
+  </div>
+  <label>Note <input name="note" value="{{ q.note if q else '' }}"></label>
+
+  <h3>Items</h3>
+  <p class="muted small">For lenses / contact lenses you can record the Rx per line (leave blank for frames &amp; accessories).</p>
+  <table class="tbl" id="lines">
+    <thead><tr><th>Product</th><th>Description</th><th class="num">Qty</th><th class="num">Price</th>
+      <th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>ADD</th><th>DIA</th><th>BC</th></tr></thead>
+    <tbody>
+    {% for ln in lines %}
+    <tr>
+      <td><select name="product_id"><option value="0">—</option>
+        {% for p in products %}<option value="{{ p.id }}" {{ 'selected' if ln.product_id == p.id }}>{{ p.name }}</option>{% endfor %}</select></td>
+      <td><input name="description" value="{{ ln.description }}"></td>
+      <td><input name="qty" type="number" step="0.01" value="{{ ln.qty }}"></td>
+      <td><input name="price" type="number" step="0.01" value="{{ ln.price }}"></td>
+      <td><select name="rx_eye_{{ loop.index0 }}">
+        <option value="">—</option>
+        {% for e, lbl in [('od','OD'), ('os','OS'), ('ou','OU')] %}
+        <option value="{{ e }}" {{ 'selected' if ln.rx_eye == e }}>{{ lbl }}</option>
+        {% endfor %}</select></td>
+      <td><input name="rx_sph_{{ loop.index0 }}" type="number" step="0.25" value="{{ ln.rx_sph if ln.rx_sph is not none else '' }}"></td>
+      <td><input name="rx_cyl_{{ loop.index0 }}" type="number" step="0.25" value="{{ ln.rx_cyl if ln.rx_cyl is not none else '' }}"></td>
+      <td><input name="rx_axis_{{ loop.index0 }}" type="number" min="0" max="180" value="{{ ln.rx_axis if ln.rx_axis is not none else '' }}"></td>
+      <td><input name="rx_add_{{ loop.index0 }}" type="number" step="0.25" value="{{ ln.rx_add if ln.rx_add is not none else '' }}"></td>
+      <td><input name="rx_dia_{{ loop.index0 }}" type="number" step="0.1" value="{{ ln.rx_dia if ln.rx_dia is not none else '' }}"></td>
+      <td><input name="rx_bc_{{ loop.index0 }}" type="number" step="0.1" value="{{ ln.rx_bc if ln.rx_bc is not none else '' }}"></td>
+    </tr>
+    {% endfor %}
+    <tr>
+      <td><select name="product_id"><option value="0">—</option>
+        {% for p in products %}<option value="{{ p.id }}">{{ p.name }} · ₹{{ '%.2f'|format(p.price) }}</option>{% endfor %}</select></td>
+      <td><input name="description" placeholder=""></td>
+      <td><input name="qty" type="number" step="0.01" value="1"></td>
+      <td><input name="price" type="number" step="0.01" value="0"></td>
+      <td><select name="rx_eye_{{ lines|length }}"><option value="">—</option>
+        <option value="od">OD</option><option value="os">OS</option><option value="ou">OU</option></select></td>
+      {% set i = lines|length %}
+      <td><input name="rx_sph_{{ i }}" type="number" step="0.25"></td>
+      <td><input name="rx_cyl_{{ i }}" type="number" step="0.25"></td>
+      <td><input name="rx_axis_{{ i }}" type="number" min="0" max="180"></td>
+      <td><input name="rx_add_{{ i }}" type="number" step="0.25"></td>
+      <td><input name="rx_dia_{{ i }}" type="number" step="0.1"></td>
+      <td><input name="rx_bc_{{ i }}" type="number" step="0.1"></td>
+    </tr>
+    </tbody>
+  </table>
+  <div class="actions">
+    <button class="btn primary">Save Quotation</button>
+    {% if q %}<a class="btn ghost" href="/quotations/{{ q.id }}">Cancel</a>{% endif %}
+  </div>
+</form>
+{% if q %}
+<div class="card">
+  <h3>Totals</h3>
+  <p>Subtotal: {{ q.subtotal|inr }} · Tax: {{ q.tax|inr }} · <b>Total: {{ q.total|inr }}</b></p>
+  <div class="actions mb">
+    <a class="btn secondary" href="/quotations/{{ q.id }}/print" target="_blank">🖨 Print</a>
+    <a class="btn secondary" href="/quotations/{{ q.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
+  </div>
+  {% if q.status == 'open' %}
+  <div class="actions">
+    <form method="post" action="/quotations/{{ q.id }}/status"><input type="hidden" name="status" value="won"><button class="btn success">Mark Won</button></form>
+    <form method="post" action="/quotations/{{ q.id }}/status" data-confirm="Mark this quotation as lost? It can no longer be converted." data-confirm-title="Mark lost"><input type="hidden" name="status" value="lost"><button class="btn secondary">Mark Lost</button></form>
+    <form method="post" action="/quotations/{{ q.id }}/convert" data-confirm="Convert this quotation into a sale?" data-confirm-title="Convert"><button class="btn primary">Convert to Sale</button></form>
+    <form method="post" action="/orders/convert/{{ q.id }}" data-confirm="Convert this quotation into a sales order?" data-confirm-title="Convert"><button class="btn info">Convert to Sales Order</button></form>
+  </div>
+  {% elif q.sale_id %}<p class="badge success">Converted to sale #{{ q.sale_id }}</p>
+  {% elif q.order_id %}<p class="badge info">Converted to sales order</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

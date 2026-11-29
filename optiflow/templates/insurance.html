@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Insurance Claims</h1>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Providers</h3>
+    <table class="tbl"><thead><tr><th>Name</th><th class="num">Coverage</th><th>Phone</th></tr></thead><tbody>
+      {% for p in providers %}
+      <tr><td>{{ p.name }}</td><td class="num">{{ (p.coverage_pct * 100)|round(0) }}%</td><td class="mono">{{ p.phone }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>New claim</h3>
+    <form method="post" action="/insurance/claims">
+      <div class="form-row">
+        <div class="field"><label>Provider</label>
+          <select name="provider_id">{% for p in providers %}<option value="{{ p.id }}">{{ p.name }} ({{ (p.coverage_pct*100)|round(0) }}%)</option>{% endfor %}</select></div>
+        <div class="field"><label>Customer</label>
+          <select name="customer_id">{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Sale # (optional)</label><input name="sale_id" type="number"></div>
+        <div class="field"><label>Billed amount *</label><input name="billed" type="number" step="0.01" required></div>
+        <div class="field"><label>&nbsp;</label><button class="btn">Submit claim</button></div>
+      </div>
+      <p class="muted">Patient share is computed from provider coverage automatically.</p>
+    </form>
+  </div>
+</div>
+<div class="card">
+  <h3>Claims</h3>
+{% if claims %}
+<table class="tbl"><thead><tr><th>Claim</th><th>Provider</th><th>Customer</th><th class="num">Billed</th><th class="num">Approved</th><th class="num">Patient</th><th>Status</th><th>Update</th></tr></thead><tbody>
+{% for cl in claims %}
+<tr>
+  <td class="mono">{{ cl.number }}</td>
+  <td>{{ providers|selectattr('id','equalto',cl.provider_id)|map(attribute='name')|first }}</td>
+  <td>{{ custs[cl.customer_id].name if cl.customer_id in custs else '—' }}</td>
+  <td class="num">{{ cl.billed|money }}</td>
+  <td class="num">{{ cl.approved|money }}</td>
+  <td class="num">{{ cl.patient_share|money }}</td>
+  <td><span class="badge {{ 'ok' if cl.status in ('approved','paid') else ('warn' if cl.status == 'submitted' else 'danger') }}">{{ cl.status }}</span></td>
+  <td>
+    <form method="post" action="/insurance/claims/{{ cl.id }}/status" class="form-row" style="gap:6px"
+          data-confirm-title="Set claim status"
+          data-confirm="Change the status of claim {{ cl.number or cl.id }} to the selected value?">
+      <select name="status">{% for st in ['submitted','approved','rejected','paid'] %}
+        <option value="{{ st }}" {{ 'selected' if st == cl.status }}>{{ st }}</option>{% endfor %}</select>
+      <input name="approved" type="number" step="0.01" placeholder="approved amt" style="width:110px">
+      <button class="btn sm" data-confirm-title="Set claim status">Set</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}<div class="empty">No claims yet.</div>{% endif %}
+</div>
+{% endblock %}

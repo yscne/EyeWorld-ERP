@@ -1,0 +1,671 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="help">
+<h1 class="page-title" style="margin-bottom:4px">{{ page_title }}</h1>
+<p class="lead">This guide explains OptiFlow in plain language: what the app is made of,
+how the pieces fit together, and how to run your optical shop day-to-day. No accounting
+background needed — every term is explained the first time it appears.</p>
+
+<div class="toc">
+  <a href="#structure">1. Structure</a>
+  <a href="#flow-daily">2. Daily flow</a>
+  <a href="#flow-stock">3. Stock flow</a>
+  <a href="#flow-service">4. Services</a>
+  <a href="#modules">5. Module tour</a>
+  <a href="#pos-sample">6. POS sample entry</a>
+  <a href="#sample-journal">7. Sample journal entries</a>
+  <a href="#sample-reports">8. Sample reports</a>
+  <a href="#demo">9. Training Data (load &amp; reset)</a>
+  <a href="/help/training">★ Guided Training (full course)</a>
+  <a href="#clinic">9b. Clinic &amp; CRM</a>
+  <a href="#costing">9c. Cost Control</a>
+  <a href="#orders">9d. Sales Orders &amp; deposits</a>
+  <a href="#petty">9e. Petty cash</a>
+  <a href="#clinic-walkthrough">9f. Exams &amp; prescriptions</a>
+  <a href="#purchase-invoice">9g. Purchase invoices &amp; optical fields</a>
+  <a href="#stock-report">9h. Date-wise stock report</a>
+  <a href="#section-hubs">9i. Section hubs (overview pages)</a>
+  <a href="#glossary">10. Glossary</a>
+  <a href="#sample-users">11. Sample test users</a>
+  <a href="#topbar">12. Top bar &amp; your account</a>
+  <a href="#sync-help">13. How sync works</a>
+  <a href="/help/training">★ Guided Training (full course)</a>
+</div>
+
+<!-- ==================================================== 1. STRUCTURE -->
+<h2 id="structure">1. How the application is structured</h2>
+<p>OptiFlow is one codebase that runs in two <b>modes</b>. Each mode keeps its own local
+database (a file on the same server), so every shop keeps working even if the internet is down.</p>
+
+<div class="flow">
+  <div class="step"><b>HQ node</b><span>The head office. Master catalog, prices, suppliers, consolidated financials, and the central database.</span></div>
+  <div class="arrow">⇄</div>
+  <div class="step accent"><b>Sync (store-and-forward)</b><span>Shops push transactions up; HQ pushes catalog &amp; prices down. Idempotent — safe to retry after outages.</span></div>
+  <div class="arrow">⇄</div>
+  <div class="step"><b>Shop nodes</b><span>Each shop runs the full app: POS, stock, receipts, local accounts. Fully autonomous offline.</span></div>
+</div>
+
+<h3>The building blocks (sidebar tree)</h3>
+<table class="tbl">
+  <thead><tr><th>Group</th><th>Sub-groups</th><th>Who uses it daily</th></tr></thead>
+  <tbody>
+    <tr><td><b>Operations</b></td><td>Overview (dashboard, KPIs) · Selling (POS, sales, quotations, returns, advances)</td><td>Cashier, Manager</td></tr>
+    <tr><td><b>Stock &amp; Purchasing</b></td><td>Inventory (levels, movements, serials, counts, reorder) · Supply chain (POs, GRNs, suppliers, transfers)</td><td>Manager</td></tr>
+    <tr><td><b>CRM &amp; Clinic</b></td><td>Customers (and duplicates) · Clinic (exams, appointments, doctors) · Engagement (recalls, birthdays, messages)</td><td>Cashier, Optometrist</td></tr>
+    <tr><td><b>Service &amp; Insurance</b></td><td>After-sales (tickets, lab jobs, warranties, calibrations) · Insurance claims</td><td>Manager</td></tr>
+    <tr><td><b>Finance &amp; Accounting</b></td><td>General ledger · AR/AP &amp; expenses · Statements (trial balance, P&amp;L, balance sheet) · Costing &amp; budgets · Tax</td><td>Accountant</td></tr>
+    <tr><td><b>Assets &amp; People</b></td><td>Assets (register, types) · HR (staff, freelancers, payroll) · Network (shops, franchise)</td><td>Admin</td></tr>
+    <tr><td><b>Insights &amp; Growth</b></td><td>Analytics (reports, margins, productivity, ad-hoc builder) · Growth (camps, subscriptions, AI suggestions) · Demo loader</td><td>Owner / Manager</td></tr>
+    <tr><td><b>Governance</b></td><td>Approvals, tasks &amp; follow-ups, compliance register</td><td>Admin</td></tr>
+    <tr><td><b>System</b></td><td>Sync console, products &amp; prices, user accounts, audit trail, this guide</td><td>Admin</td></tr>
+  </tbody>
+</table>
+
+<div class="note">Everything you do in Operations or Purchasing automatically writes
+<b>double-entry journal entries</b> in Finance. You never post accounting by hand for
+normal work — the books stay balanced by construction.</div>
+
+<!-- ==================================================== 2. DAILY FLOW -->
+<h2 id="flow-daily">2. The daily sales flow</h2>
+<p>A typical day for a cashier looks like this:</p>
+<div class="flow">
+  <div class="step"><b>1. Customer arrives</b><span>Find or create the customer (CRM keeps their prescription).</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>2. Eye test / consultation</b><span>Sell the <code>SVC-EyeTest</code> or <code>SVC-Consult</code> service — no stock is consumed.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>3. Pick products</b><span>Frame + lenses + case in the POS cart; quantities deduct stock automatically.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>4. Take payment</b><span>Cash (change is computed), card, or split. Credit creates a receivable.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>5. Receipt &amp; books</b><span>Receipt prints; revenue, VAT and COGS journals post themselves.</span></div>
+</div>
+
+<div class="screen">
+  <div class="screen-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;POS — example screen</div>
+  <div class="screen-body">
+    <div class="mini-kpi">
+      <div class="mk"><div class="l">Cart items</div><div class="v">4</div></div>
+      <div class="mk"><div class="l">Subtotal</div><div class="v">1,614.00</div></div>
+      <div class="mk"><div class="l">VAT 15%</div><div class="v">242.10</div></div>
+      <div class="mk"><div class="l"><b>Total due</b></div><div class="v">1,856.10</div></div>
+    </div>
+    <table class="tbl">
+      <thead><tr><th>Item</th><th>Type</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Line</th></tr></thead>
+      <tbody>
+        <tr><td>RayBan Aviator Classic</td><td><span class="badge info">frame</span></td><td class="num">1</td><td class="num">899.00</td><td class="num">899.00</td></tr>
+        <tr><td>Blue-Cut Single Vision 1.6</td><td><span class="badge info">lens</span></td><td class="num">2</td><td class="num">350.00</td><td class="num">700.00</td></tr>
+        <tr><td>Hard Shell Case</td><td><span class="badge muted">accessory</span></td><td class="num">1</td><td class="num">35.00</td><td class="num">35.00</td></tr>
+        <tr><td>Comprehensive Eye Exam</td><td><span class="badge ok">service</span></td><td class="num">1</td><td class="num">150.00</td><td class="num">150.00</td></tr>
+      </tbody>
+    </table>
+    <p class="muted mt">Customer hands you 2,000 cash → the app shows <b>change 143.90</b> and
+    records exactly 1,856.10 revenue. Overpaying is never a rounding problem.</p>
+  </div>
+</div>
+
+<!-- ==================================================== 3. STOCK FLOW -->
+<h2 id="flow-stock">3. The stock flow (from supplier to customer)</h2>
+<div class="flow">
+  <div class="step"><b>Purchase Order</b><span>You order 20 RayBan frames from Luxottica.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Goods Receipt (GRN)</b><span>Boxes arrive; you count them in. Freight/customs (landed cost) is spread across the items.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Stock &amp; cost update</b><span>Quantities rise; the moving-average cost is recalculated. Frames with serial numbers get tracked one-by-one.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Sale</b><span>Stock falls; COGS is booked at the moving-average cost — freight included.</span></div>
+</div>
+
+<div class="note"><b>Landed cost in plain words:</b> you pay 8,000 for glasses and 200 for
+shipping. The 200 belongs to the glasses' cost. OptiFlow spreads it over the received
+items proportionally, so your profit per item is correct.</div>
+
+<h3>Transfers and adjustments</h3>
+<ul>
+  <li><b>Transfers</b> — move stock between shops. The sending shop goes <code>-out</code>, the receiving shop <code>+in</code>.</li>
+  <li><b>Adjustments</b> — after a stock count, fix differences (broken frame, lost case). Each adjustment is a documented stock move.</li>
+</ul>
+
+<!-- ==================================================== 4. SERVICES -->
+<h2 id="flow-service">4. Services: exams, doctor fees, repairs</h2>
+<p>Services are products with <b>no stock</b>. Selling one never touches inventory and never
+books COGS — the full price lands as <b>service revenue (account 4100)</b>. The seeded catalog:</p>
+<table class="tbl">
+  <thead><tr><th>SKU</th><th>Service</th><th class="num">Price</th><th>Typical use</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">SVC-EyeTest</td><td>Comprehensive Eye Exam</td><td class="num">150</td><td>Refraction with the phoropter before dispensing glasses</td></tr>
+    <tr><td class="mono">SVC-Consult</td><td>Doctor Consultation Fee</td><td class="num">250</td><td>Visiting ophthalmologist clinic days</td></tr>
+    <tr><td class="mono">SVC-Fitting</td><td>Contact Lens Fitting &amp; Training</td><td class="num">200</td><td>First-time contact lens users</td></tr>
+    <tr><td class="mono">SVC-Adjust</td><td>Frame Adjustment &amp; Minor Repair</td><td class="num">50</td><td>Walk-in nose-pad / temple fixes (often free — price 0 if you wish)</td></tr>
+    <tr><td class="mono">SVC-FieldTest</td><td>Visual Field Test (Instrument)</td><td class="num">180</td><td>Perimeter machine screening, e.g. for glaucoma</td></tr>
+  </tbody>
+</table>
+<p>The <b>doctor's fee you pay</b> (your cost for the visiting doctor) is an expense,
+not a service sale: post it month-end to <code>6600 Professional &amp; Doctor Fees</code>
+— the Training Data page (Reset) and the Manual Journal page both do this.</p>
+
+<!-- ==================================================== 5. MODULE TOUR -->
+<h2 id="modules">5. Two-minute tour of each module</h2>
+<table class="tbl">
+  <thead><tr><th>Page</th><th>What you do there</th></tr></thead>
+  <tbody>
+    <tr><td><b>Dashboard</b></td><td>Today's sales, month margin, low-stock alerts, open AR/AP, recent sales. Your morning coffee screen.</td></tr>
+    <tr><td><b>POS</b></td><td>Search products → click to add to cart → choose payment method → Checkout. Change and credit are automatic.</td></tr>
+    <tr><td><b>Sales History</b></td><td>Every sale with its receipt; open a sale to reprint or refund it.</td></tr>
+    <tr><td><b>Stock Levels</b></td><td>Quantity per shop, stock value, minimum-level alerts in red.</td></tr>
+    <tr><td><b>Stock Movements</b></td><td>The audit trail: every +in (GRN, transfer-in) and −out (sale, transfer-out, adjustment) ever made.</td></tr>
+    <tr><td><b>Serial Items</b></td><td>Where each individual frame is: in stock, sold, or transferred — with its cost.</td></tr>
+    <tr><td><b>Transfers</b></td><td>Create and receive inter-shop transfers.</td></tr>
+    <tr><td><b>Purchase Orders / GRNs</b></td><td>Order from a supplier, then receive with actual counts + landed cost. Payables appear automatically.</td></tr>
+    <tr><td><b>Suppliers</b></td><td>Supplier directory with contacts.</td></tr>
+    <tr><td><b>Customers</b></td><td>Directory + prescriptions (sphere/cylinder/axis per eye).</td></tr>
+    <tr><td><b>General Ledger</b></td><td>All journal entries, newest first. The "book of everything".</td></tr>
+    <tr><td><b>Manual Journal</b></td><td>For accountants only: post an entry by hand (e.g. doctor fees). Debits must equal credits.</td></tr>
+    <tr><td><b>Payables (AP)</b></td><td>Bills you owe suppliers — created by GRNs, cleared by "Pay".</td></tr>
+    <tr><td><b>Receivables (AR)</b></td><td>Money customers owe you — created by credit sales, cleared by "Receive".</td></tr>
+    <tr><td><b>Trial Balance</b></td><td>Debits = credits proof. If this balances, the ledger is healthy.</td></tr>
+    <tr><td><b>Profit &amp; Loss</b></td><td><b>Management report:</b> revenue − COGS − expenses = net profit, with goods vs service split and date range.</td></tr>
+    <tr><td><b>Balance Sheet</b></td><td><b>Management report:</b> assets vs liabilities + equity snapshot at a date.</td></tr>
+    <tr><td><b>Asset Register</b></td><td>Equipment with depreciation; the "Run depreciation" button books the monthly expense.</td></tr>
+    <tr><td><b>Staff, Commissions &amp; Purchasers</b></td><td>Team list with roles, commission %, monthly earnings and unpaid totals. Salespeople earn % of gross margin on sales named at POS ("Served by"); purchasers earn % of landed purchase value on receipts ("Purchaser"); "Pay out" settles and posts a Commissions expense voucher.</td></tr>
+    <tr><td><b>Freelance Promoters</b></td><td>External (non-payroll) sales promoters. Add them here, credit sales to them at POS, and pay incentives as % of sale value — payouts post expense vouchers automatically.</td></tr>
+    <tr><td><b>Shops &amp; Branches</b></td><td>Provision new branches (auto code SHxx, cost center CC-SHxx and sync token), see per-shop sales/revenue and staff counts. Admin only.</td></tr>
+    <tr><td><b>Management Reports</b></td><td>Sales by shop, top sellers, dead stock, Excel/PDF exports.</td></tr>
+    <tr><td><b>Sync Console</b></td><td>Register this node with HQ, push/pull, see pending changes.</td></tr>
+  </tbody>
+</table>
+
+<!-- ==================================================== 6. POS SAMPLE -->
+<h2 id="pos-sample">6. Sample entry: a full morning in POS</h2>
+<p>Goal: sell reading glasses + eye test to Mrs. Fatima, paid partly by card.</p>
+<ol>
+  <li>Open <b>POS</b>. Type <code>Fatima</code> in the customer box — she exists, select her. (First visit? Create her in CRM first, with her prescription.)</li>
+  <li>Search <code>Wayfarer</code> → click the product row. It appears in the cart at list price 950.</li>
+  <li>Search <code>Ey</code> → click <b>Comprehensive Eye Exam</b> (150, service).</li>
+  <li>Search <code>Cloth</code> → add one (15).</li>
+  <li>Check the cart: subtotal 1,115.00 + VAT 167.25 = <b>1,282.25</b>.</li>
+  <li>She pays 700 by card → click <b>card</b>, enter 700 → the app marks the remainder as
+      <span class="badge info">credit</span> and creates a receivable for 582.25.</li>
+  <li>Click <b>Checkout</b>. Receipt shows; behind the scenes 4 journal lines were posted
+      (see next section) and one Wayfarer left inventory as COGS.</li>
+</ol>
+<div class="warn">Refunds: open the sale in <b>Sales History</b> → <i>Refund</i>. Stock returns
+and a reversing journal is posted. Never "delete" a sale — OptiFlow documents are append-only,
+which is what makes the audit trail trustworthy.</div>
+
+<!-- ==================================================== 7. JOURNALS -->
+<h2 id="sample-journal">7. Sample journal entries (what the machine writes for you)</h2>
+
+<h3>A) The POS sale above (1,282.25)</h3>
+<div class="je">
+  <div class="side dr">
+    <h5>Debit — money in</h5>
+    <div class="l"><span>1110 Bank / Card Clearing</span><span class="amt">700.00</span></div>
+    <div class="l"><span>1200 Accounts Receivable</span><span class="amt">582.25</span></div>
+    <div class="l"><span>5000 COGS (Wayfarer cost)</span><span class="amt">450.00</span></div>
+  </div>
+  <div class="side cr">
+    <h5>Credit — value out</h5>
+    <div class="l"><span>4000 Sales Revenue (goods)</span><span class="amt">965.00</span></div>
+    <div class="l"><span>4100 Service Revenue (exam)</span><span class="amt">150.00</span></div>
+    <div class="l"><span>2200 VAT Payable</span><span class="amt">167.25</span></div>
+    <div class="l"><span>1300 Inventory</span><span class="amt">450.00</span></div>
+  </div>
+</div>
+<p class="muted">Debits 1,732.25 = Credits 1,732.25 ✓ — always equal, that's double entry.</p>
+
+<h3>B) Receiving 20 frames with 200 shipping (landed cost 10/frame)</h3>
+<div class="je">
+  <div class="side dr">
+    <h5>Debit</h5>
+    <div class="l"><span>1300 Inventory (8,000 + 200)</span><span class="amt">8,200.00</span></div>
+  </div>
+  <div class="side cr">
+    <h5>Credit</h5>
+    <div class="l"><span>2100 Accounts Payable (owe supplier)</span><span class="amt">8,200.00</span></div>
+  </div>
+</div>
+
+<h3>C) Month-end: rent, salaries, doctor fees (manual or training-loaded)</h3>
+<div class="je">
+  <div class="side dr">
+    <h5>Debit — expenses</h5>
+    <div class="l"><span>6100 Rent</span><span class="amt">8,500.00</span></div>
+    <div class="l"><span>6000 Salaries</span><span class="amt">21,500.00</span></div>
+    <div class="l"><span>6600 Doctor Fees</span><span class="amt">9,500.00</span></div>
+  </div>
+  <div class="side cr">
+    <h5>Credit</h5>
+    <div class="l"><span>1100 Cash on Hand</span><span class="amt">39,500.00</span></div>
+  </div>
+</div>
+
+<h3>D) Monthly depreciation</h3>
+<div class="je">
+  <div class="side dr"><div class="side" style="padding:0"><div class="l"><span>6300 Depreciation Expense</span><span class="amt">1,458.33</span></div></div></div>
+  <div class="side cr"><div class="l"><span>1550 Accumulated Depreciation</span><span class="amt">1,458.33</span></div></div>
+</div>
+
+<!-- ==================================================== 8. SAMPLE REPORTS -->
+<h2 id="sample-reports">8. Sample management reports</h2>
+
+<h3>Profit &amp; Loss (what the page looks like with training data)</h3>
+<div class="screen">
+  <div class="screen-bar"><span class="dot"></span>Profit &amp; Loss — this month</div>
+  <div class="screen-body">
+    <table class="tbl">
+      <tr><td>Goods revenue</td><td class="num">412,340.00</td></tr>
+      <tr><td>Service revenue</td><td class="num">36,890.00</td></tr>
+      <tr class="totals-row"><td>Total revenue</td><td class="num">449,230.00</td></tr>
+      <tr><td>Cost of Goods Sold</td><td class="num">(194,830.00)</td></tr>
+      <tr class="totals-row"><td><b>Gross Profit</b></td><td class="num"><b>254,400.00</b></td></tr>
+      <tr><td>6000 Salaries &amp; Wages</td><td class="num">(21,500.00)</td></tr>
+      <tr><td>6100 Rent</td><td class="num">(8,500.00)</td></tr>
+      <tr><td>6200 Utilities</td><td class="num">(1,400.00)</td></tr>
+      <tr><td>6300 Depreciation</td><td class="num">(1,458.33)</td></tr>
+      <tr><td>6400 Commissions</td><td class="num">(6,120.00)</td></tr>
+      <tr><td>6500 Marketing</td><td class="num">(1,200.00)</td></tr>
+      <tr><td>6600 Professional &amp; Doctor Fees</td><td class="num">(9,500.00)</td></tr>
+      <tr><td>6700 Miscellaneous</td><td class="num">(480.00)</td></tr>
+      <tr class="totals-row"><td><b>NET PROFIT</b></td><td class="num"><b>204,241.67</b></td></tr>
+    </table>
+  </div>
+</div>
+
+<h3>Balance Sheet (the two sides always match)</h3>
+<div class="screen">
+  <div class="screen-bar"><span class="dot"></span>Balance Sheet — as of month end</div>
+  <div class="screen-body">
+    <table class="tbl">
+      <tr><td><b>Assets</b></td><td class="num"></td></tr>
+      <tr><td>1100 Cash on Hand</td><td class="num">86,420.55</td></tr>
+      <tr><td>1200 Accounts Receivable</td><td class="num">4,890.25</td></tr>
+      <tr><td>1300 Inventory</td><td class="num">178,340.00</td></tr>
+      <tr><td>1500 Fixed Assets − 1550 Accum. Depr.</td><td class="num">83,125.00</td></tr>
+      <tr class="totals-row"><td>Total assets</td><td class="num">352,775.80</td></tr>
+      <tr><td><b>Liabilities &amp; Equity</b></td><td class="num"></td></tr>
+      <tr><td>2100 Accounts Payable</td><td class="num">11,200.00</td></tr>
+      <tr><td>2200 VAT Payable</td><td class="num">41,304.13</td></tr>
+      <tr><td>3000 Owner's Equity</td><td class="num">96,030.00</td></tr>
+      <tr><td>Current period result</td><td class="num">204,241.67</td></tr>
+      <tr class="totals-row"><td>Total liabilities + equity</td><td class="num">352,775.80</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ==================================================== 9. TRAINING DATA -->
+<h2 id="demo">9. Training Data — load a sample history, or reset</h2>
+<p>Want to see all of the above with real numbers? Go to
+<b>Insights → Training Data</b> (admin/manager only). Press
+<b>Load trading history</b> (tick <b>Reset ledger first</b> to wipe existing
+sales/journals and start fresh — your customers, products and settings are kept).
+Use the <b>Reset data</b> card on the same page any time you want to clear all
+transactions and return to a clean ledger — the chart of accounts and every piece
+of master data survive a reset. In about twenty seconds the loader creates:</p>
+<ul>
+  <li>Opening stock + three monthly supplier restocks with landed costs</li>
+  <li>Roughly <b>450–500 sales</b> across all product types and all five services, some on credit, a few refunded</li>
+  <li>Month-end rent, salaries, utilities, lab fees, doctor fees, marketing and depreciation —
+      each <b>tagged to a cost center &amp; cost element</b> (see Cost Control)</li>
+  <li><b>23 eye exams</b> with optometry fields + recalls, 8 contact-lens fits (one already expired),
+      warranties with claims, service tickets, lab jobs, insurance claims in every state,
+      upcoming appointments and loyalty points with one redemption</li>
+  <li>A <b>P&amp;L story</b>: steady first month → renovation month (fewer sales, extra costs →
+      small profit) → post-launch boom (+45% traffic). Watch the arc in Profit &amp; Loss.</li>
+</ul>
+<p>Then open <a href="/accounting/pnl">Profit &amp; Loss</a>,
+<a href="/accounting/balance-sheet">Balance Sheet</a>,
+<a href="/accounting/costing">Cost Control</a> or
+<a href="/reports">Management Reports</a> and explore. Different glass types you'll meet in the data:
+single-vision blue-cut lenses, progressive office lenses, polarized sunglasses,
+monthly contact lenses and solutions.</p>
+
+<!-- ==================================================== 9b. CLINIC & CRM -->
+<h2 id="clinic">9b. Clinic, CRM &amp; everyday services</h2>
+<p>Beyond the till, OptiFlow tracks the clinical and relationship side of an optical shop
+(open the <b>CRM &amp; Clinic</b> section of the menu):</p>
+<ul>
+  <li><b>Eye exams</b> — record a full exam per eye (visual acuity, SPH/CYL/AX/ADD, PD,
+      intraocular pressure, colour vision, medical &amp; lifestyle history). The system
+      schedules a <b>recall</b> automatically: 6 months for kids (screen-time risk),
+      12 for prescription wearers, 24 otherwise. Print the Rx card from the exam page.</li>
+  <li><b>Contact-lens fits</b> — brand, base curve, diameter and power per eye, with a
+      validity window. Expired lens Rx are flagged red and POS warns before selling.</li>
+  <li><b>Appointments</b> — book exams or fittings with a doctor; completed appointments
+      can be converted into an exam record.</li>
+  <li><b>Loyalty</b> — every purchase earns 1 point per 1.00 spent (1 pt = 0.01 discount).
+      Tiers: silver → gold at 500 pts → platinum at 2000. Customers redeem at POS.</li>
+  <li><b>Warranties &amp; service tickets</b> — register 12-month frame warranties at sale time;
+      when a customer returns with a loose hinge, open a ticket (free under warranty or paid).</li>
+  <li><b>Lab jobs</b> — progressive lens orders are traced from surfaced → ready → delivered
+      with a promised date, so staff can answer "is my glasses ready?".</li>
+  <li><b>Insurance claims</b> — bill Bupa / Tawuniya / MedGulf directly; track each claim from
+      submitted → approved → paid (or rejected), with the patient's share computed from coverage.</li>
+</ul>
+<p>Every customer's <b>profile page</b> brings all of this together: prescriptions, exams,
+lens fits, purchases, loyalty, tickets, warranties, claims and appointments.</p>
+
+<!-- ==================================================== 9c. COST CONTROL -->
+<h2 id="costing">9c. Cost Control (costing &amp; allocations)</h2>
+<p><b>Accounting → Cost Control</b> answers "where does the money go?":</p>
+<ul>
+  <li>Costs are split into <b>direct</b> (belong to one center: lab fees, doctor fees,
+      shop rent) and <b>indirect</b> (shared: salaries, marketing, utilities).</li>
+  <li>Indirect overhead is <b>allocated to revenue centers pro-rata by revenue</b>,
+      so each center shows a <i>full-cost margin</i>, not just gross margin.</li>
+  <li>Every expense can carry a <b>cost center</b> (who) and a <b>cost element</b> (what kind) —
+      sale journal lines are tagged automatically (goods → shop center, services → clinic).</li>
+  <li><b>Budget vs Actual</b> per center shows spend against plan for the month.</li>
+</ul>
+
+<!-- ==================================================== 9d. SALES ORDERS & ADVANCES -->
+<h2 id="orders">9d. Sales Orders, deposits &amp; collecting later</h2>
+<p>Some customers don't walk out with their glasses the same day: a progressive pair goes to
+the lab, a frame must be ordered from the supplier. For these use
+<b>Operations → Sales Orders</b> instead of POS. The order reserves the promise, takes a
+<b>deposit</b> if you wish, and turns into an invoice as goods are <b>delivered</b>.</p>
+
+<h3>The order lifecycle</h3>
+<div class="flow">
+  <div class="step"><b>1. Open</b><span>Created from a quotation or fresh. Nothing has left stock yet.</span></div>
+  <div class="arrow">→</div>
+  <div class="step accent"><b>2. Deposit (optional)</b><span>Record money received in advance — dr cash, cr customer deposits.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>3. Partial</b><span>Deliver some lines (or some quantity): an invoice posts for what left, order shows <i>partial</i>.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><b>4. Completed</b><span>All quantities delivered. Every delivery posted its own invoice + stock moves.</span></div>
+  <div class="arrow">⤫</div>
+  <div class="step"><b>Cancelled</b><span>Only while nothing was delivered — otherwise refund the invoice instead.</span></div>
+</div>
+
+<h3>Worked example — Mr. Yousef's progressive pair (total 2,070 incl. VAT)</h3>
+<ol>
+  <li><b>Create the order:</b> Operations → <i>New Sales Order</i>. Pick the customer, add
+      <code>Progressive Office Lenses</code> ×2 and the frame, set an expected date, save.
+      Status: <span class="badge info">open</span>.</li>
+  <li><b>Take a deposit:</b> on the order page → <i>Collect part payment</i> → 500 cash.
+      The books record:
+      <span class="kbd">dr 1100 Cash 500 / cr 2140 Customer Deposits 500</span>. Note the payment is
+      <b>scoped to this order</b> — it will be consumed by this order's deliveries before any
+      other credit Mr. Yousef has.</li>
+  <li><b>Partial delivery:</b> the frame is ready but one lens is still at surfacing. In
+      <i>Deliver</i>, enter 1 against the frame line and save. OptiFlow creates an invoice for
+      what left (1,035), consumes 500 of the deposit toward it, and the order flips to
+      <span class="badge warn">partial</span>. The remaining 535 sits in Accounts Receivable.</li>
+  <li><b>Finish later:</b> when the second lens arrives, deliver the rest. The last invoice
+      posts, the order becomes <span class="badge ok">completed</span>, and the balance due
+      stays in AR until the customer settles.</li>
+</ol>
+
+<h3>Collecting money that's owed (settle an invoice later)</h3>
+<p>A sale paid with the <b>credit</b> method (or an under-tendered POS sale) creates an open
+<b>Receivable</b>. Collect it whenever the customer returns: open the sale from
+<b>Sales History</b> → <i>Payments</i> (or <b>Finance → Receivables</b> → open invoice) and
+record the money — cash, card, transfer, or several part-payments over weeks:</p>
+<ul>
+  <li>Each payment posts <span class="kbd">dr cash/bank / cr 1200 Accounts Receivable</span> —
+      revenue is <i>not</i> posted again (it was recognised at sale time).</li>
+  <li>Part-payments just reduce the balance; the receivable turns <span class="badge ok">paid</span>
+      automatically when the last instalment lands.</li>
+  <li>Overpaying is refused — the page always shows the exact open balance.</li>
+</ul>
+<div class="note">Deposit ≠ receivable: a <b>deposit (advance)</b> is money the customer gave
+<i>before</i> any invoice (a liability — you owe them goods or a refund). A <b>receivable</b> is
+money they owe <i>after</i> an invoice. Deliveries convert deposits into revenue; payments
+convert receivables into cash.</div>
+
+<!-- ==================================================== 9g. PURCHASE INVOICE -->
+<h2 id="purchase-invoice">9g. Purchase invoices &amp; optical line fields</h2>
+<p>Every buy has three documents: the <b>Purchase Order</b> (what you asked for), the
+<b>GRN</b> (what physically arrived), and the <b>Purchase Invoice</b> (what the supplier
+bills you). The purchase invoice is the financial document — it creates the
+<b>Payable</b> you later pay and can carry extra charges (freight, customs) into landed cost.</p>
+
+<h3>Two entry modes</h3>
+<ul>
+  <li><b>From PO/GRN:</b> pick the receipt and the lines fill themselves in — the fast path.</li>
+  <li><b>Free entry:</b> for bills that arrive without a PO (a repair job, a one-off buy).
+      Choose <i>free entry</i> mode, add lines with brand/model/colour/size and the supplier's
+      own invoice number and date.</li>
+</ul>
+
+<h3>Optical line fields (frame-level tracking)</h3>
+<p>Each line can carry the optical details that matter for eyewear, printed on the invoice
+so the supplier bill doubles as a stock checklist:</p>
+<table class="tbl">
+  <thead><tr><th>Field</th><th>Example</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td><b>Particulars</b></td><td>Frame w/ Case — Aviator</td><td>Free-text description exactly as the supplier prints it</td></tr>
+    <tr><td><b>Brand / Model</b></td><td>RayBan · RB3025</td><td>Match against the catalogue; feeds margins-by-brand</td></tr>
+    <tr><td><b>Colour / Size</b></td><td>Gold / 58-14</td><td>The full frame code (colour + eye/bridge size)</td></tr>
+    <tr><td><b>Barcode</b></td><td>805289126577</td><td>Scanned from the box; prefills the rest</td></tr>
+    <tr><td><b>Rx / Particulars</b></td><td>+1.25 −0.50 × 90</td><td>For cut lenses: the Rx power actually supplied</td></tr>
+    <tr><td><b>Sales rate</b></td><td>899.00</td><td>Planned retail price — pre-fills the POS price master</td></tr>
+  </tbody>
+</table>
+
+<h3>Print &amp; export</h3>
+<p>The invoice page has <b>⎙ Print</b> (A4, ready to staple to the supplier's paper bill),
+<b>XLSX</b> and <b>CSV</b> export buttons — the export includes every optical field, so you
+can merge it into a stock-intake workbook.</p>
+
+<!-- ==================================================== 9h. STOCK REPORT -->
+<h2 id="stock-report">9h. The date-wise stock report</h2>
+<p><b>Insights → Stock Report (Date Wise)</b> answers "for any date range, what did stock
+do, and what is it worth now?" Unlike the live <i>Stock Levels</i> page (this instant), this
+report <b>reconstructs the past</b> from the stock-movement ledger.</p>
+
+<h3>The columns, in plain words</h3>
+<table class="tbl">
+  <thead><tr><th>Column</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><b>Opening</b></td><td>On-hand <i>before</i> the From date</td></tr>
+    <tr><td><b>Purchase</b></td><td>Received from suppliers inside the range (GRN qty)</td></tr>
+    <tr><td><b>Purchase Rtn</b></td><td>Sent back to suppliers inside the range</td></tr>
+    <tr><td><b>Sales</b></td><td>Sold to customers inside the range</td></tr>
+    <tr><td><b>Sales Rtn</b></td><td>Customers returned inside the range</td></tr>
+    <tr><td><b>Closing</b></td><td>Opening + purchases − purchase returns − sales + sales returns (± adjustments)</td></tr>
+    <tr><td><b>Purch. / Sales Rate</b></td><td>Average cost and average selling price for the range</td></tr>
+    <tr><td><b>Purch. / Sales Value</b></td><td>Closing qty × the rate — stock value at cost and at retail</td></tr>
+  </tbody>
+</table>
+
+<h3>Filters that find problems</h3>
+<ul>
+  <li><b>With stock / Zero stock / Minus stock</b> — minus-stock rows mean more was sold than
+      received (a missing GRN); zero-stock rows are your reorder list.</li>
+  <li><b>Category + shop</b> — narrow to, say, Contact Lenses at one branch.</li>
+  <li><b>XLSX / CSV / ⎙ Print</b> — export with the totals row, Tally-style header included.</li>
+</ul>
+<div class="note">The live <i>Stock Levels</i> page and the report's closing must agree when the
+To date is today. If they don't, someone made an adjustment after the ledger snapshot — run a
+stock count to reconcile.</div>
+
+<!-- ==================================================== 9i. SECTION HUBS -->
+<h2 id="section-hubs">9i. Section hubs — every section has a front door</h2>
+<p>Each sidebar group title is now a link to that section's <b>hub</b> — a one-page overview
+with three things:</p>
+<ol>
+  <li><b>The process flow</b> — the natural order of pages in that section, numbered and
+      clickable (e.g. Stock: PO → GRN → Invoice → Levels → Date-wise report → Reorder).</li>
+  <li><b>Live KPIs</b> — open POs, GRNs without a bill, unpaid supplier bills,
+      today's appointments, part-paid orders, sales today.</li>
+  <li><b>Attention panels</b> — out-of-stock and minus-stock items, bills to pay, the day's
+      diary — each with a jump straight into the page that fixes it.</li>
+</ol>
+<p class="muted">If you are new to a section, start at its hub: the flow strip teaches the
+order, the panels tell you what's waiting.</p>
+
+<!-- ==================================================== 9e. PETTY CASH -->
+<h2 id="petty">9e. Petty cash (the till behind the till)</h2>
+<p>Small day-to-day spend — tea for clients, a courier, bus fare — shouldn't wait for a bank
+transfer. OptiFlow keeps an <b>imprest float</b> per shop under
+<b>Finance → Expenses &amp; Petty Cash</b> / <b>Petty Cash Floats</b>.</p>
+<ol>
+  <li><b>Fill the float once a month:</b> <i>Top-up</i> → 1,500, handled by the manager.
+      Journal: <span class="kbd">dr 1150 Petty Cash 1,500 / cr 1120 Bank 1,500</span>.</li>
+  <li><b>Spend from it:</b> <i>Record spend</i> → category <code>Tea / Coffee / Water</code>,
+      45.50, note "Client refreshments", handled by Noura. Each spend writes an expense
+      voucher <b>and</b> takes the money out of the float, so the running balance is always live.</li>
+  <li><b>Watch the balance:</b> the float page shows money in, money out and what's left.
+      When it runs low, top it back up — that's the "imprest" rhythm: fill, spend, refill.</li>
+</ol>
+<div class="je">
+  <div class="side dr">
+    <h5>Debit — the 45.50 tea spend</h5>
+    <div class="l"><span>6700 Miscellaneous / Staff Welfare</span><span class="amt">45.50</span></div>
+  </div>
+  <div class="side cr">
+    <h5>Credit</h5>
+    <div class="l"><span>1150 Petty Cash</span><span class="amt">45.50</span></div>
+  </div>
+</div>
+
+<!-- ==================================================== 9f. CLINIC WALKTHROUGH -->
+<h2 id="clinic-walkthrough">9f. Recording an eye exam &amp; a doctor's prescription</h2>
+<p>The clinical side feeds sales: today's exam is tomorrow's lens order.</p>
+<h3>Record an eye exam</h3>
+<ol>
+  <li><b>CRM &amp; Clinic → New Eye Exam</b> → choose the customer and the doctor
+      (the speciality box suggests values already used, but accepts anything new —
+      e.g. <i>contact lens specialist</i>).</li>
+  <li>Fill the refraction: per-eye <b>SPH / CYL / Axis / ADD</b>, prisms, VA, PD (distance &amp;
+      near), seg heights. The technician quick-entry steppers (±0.25 steps) make it fast.</li>
+  <li>Add health screening — diabetes, hypertension, screen hours, drives at night —
+      plus IOP and colour vision if the equipment allows.</li>
+  <li>Save. OptiFlow schedules the <b>recall</b> automatically (6 months for kids,
+      12 for Rx wearers, 24 otherwise) and you can print the Rx card from the exam page.</li>
+</ol>
+<h3>Issue a medical prescription</h3>
+<ol>
+  <li>On the exam page (or <b>Clinic → Prescriptions</b>) choose <i>New Prescription</i>.</li>
+  <li>Add lines: item name (a medicine like <code>Artificial tears</code> or a test like
+      <code>Visual field</code>), kind (medicine/test), dosage, frequency
+      ("4× daily"), duration in days, and instructions ("as needed").</li>
+  <li>Save → the printable prescription shows the bilingual header
+      (<span class="kbd">وصفة طبية</span>) with the doctor's name and clinic days.</li>
+</ol>
+<div class="note">Exams can also be sold as a POS line (<code>SVC-EyeTest</code>) or booked as an
+<b>appointment</b> first and converted into an exam after the visit — all three paths land in
+the same customer history.</div>
+
+<h3>Damage register (shrinkage with an audit trail)</h3>
+<p>When frames get crushed or a lens is chipped at edging, record it under
+<b>Stock → Damage Register</b>: product, quantity, reason (damaged / lost / expiry…), note.
+OptiFlow moves the units out of stock and posts the cost to shrinkage expense —
+<span class="kbd">dr 6800 Shrinkage / cr 1300 Inventory</span>. If a "lost" frame is found
+again, hit <i>Recover</i> and both the stock and the books reverse. Every entry keeps its own
+document number (DMG-…), so a stock count never surprises you twice.</p>
+
+<!-- ==================================================== 10. GLOSSARY -->
+<h2 id="glossary">10. Glossary</h2>
+<table class="tbl">
+  <tbody>
+    <tr><td><b>COGS</b></td><td>Cost of Goods Sold — what the items you sold originally cost you. Sale price − COGS = gross profit.</td></tr>
+    <tr><td><b>Debit / Credit</b></td><td>The two sides of every journal entry. Not "good/bad" — just left/right. Debits increase assets &amp; expenses; credits increase revenue, liabilities &amp; equity.</td></tr>
+    <tr><td><b>GRN</b></td><td>Goods Received Note — the document created when supplier boxes are counted in.</td></tr>
+    <tr><td><b>Journal entry</b></td><td>A dated, immutable accounting record with equal debits and credits.</td></tr>
+    <tr><td><b>Landed cost</b></td><td>Shipping/customs spread across received items so their true cost includes freight.</td></tr>
+    <tr><td><b>Moving average cost</b></td><td>Item cost recalculated each receipt: (old stock value + new delivery value) ÷ total quantity.</td></tr>
+    <tr><td><b>Receivable (AR)</b></td><td>Money a customer owes you from a credit sale.</td></tr>
+    <tr><td><b>Advance / deposit</b></td><td>Money a customer paid <i>before</i> receiving an invoice — held as a liability (customer deposits) and consumed by later deliveries.</td></tr>
+    <tr><td><b>Imprest float</b></td><td>A fixed petty-cash fund per shop: topped up to a set amount, spent on small items, topped up again.</td></tr>
+    <tr><td><b>Shrinkage</b></td><td>Stock that disappears through damage, loss or expiry — recorded in the Damage Register with a reversing recovery path.</td></tr>
+    <tr><td><b>Payable (AP)</b></td><td>Money you owe a supplier after receiving goods.</td></tr>
+    <tr><td><b>Trial balance</b></td><td>Proof that total debits = total credits across all accounts.</td></tr>
+    <tr><td><b>VAT payable</b></td><td>Sales tax you collected for the government, not your income.</td></tr>
+    <tr><td><b>Depreciation</b></td><td>Spreading an asset's cost over its useful life (e.g. 38,000 phoropter ÷ 60 months = 633/month).</td></tr>
+    <tr><td><b>Store-and-forward sync</b></td><td>Shops record everything locally and send to HQ when connected; nothing is lost offline.</td></tr>
+  </tbody>
+</table>
+
+<p class="muted mt">Login accounts: <span class="kbd">admin / OptiFlow#Admin1</span>
+(sees everything), <span class="kbd">manager / OptiBoss#22x</span>, <span class="kbd">cashier / Counter#Sale7</span> (POS only).</p>
+
+<!-- ==================================================== 11. SAMPLE USERS -->
+<h2 id="sample-users">11. Sample test users</h2>
+<p>These accounts are created automatically on a fresh database. Every non-admin user is
+asked to set a new password at first login (the sample password only unlocks the door once).</p>
+<table class="tbl">
+  <thead><tr><th>Username</th><th>Sample password</th><th>Role</th><th>Sees</th></tr></thead>
+  <tbody>
+    <tr><td class="kbd">admin</td><td class="kbd">OptiFlow#Admin1</td><td>Admin / owner</td>
+        <td>Everything: users, sync console, audit trail, all modules, training data</td></tr>
+    <tr><td class="kbd">manager</td><td class="kbd">OptiBoss#22x</td><td>Branch manager</td>
+        <td>POS, purchasing, stock, transfers, staff, reports, appointments, tasks, training data</td></tr>
+    <tr><td class="kbd">accountant</td><td class="kbd">Ledger#Pro55</td><td>Accountant</td>
+        <td>General ledger, journals, AR/AP, statements, budgets, cost control, taxes, payroll, assets</td></tr>
+    <tr><td class="kbd">cashier</td><td class="kbd">Counter#Sale7</td><td>Cashier</td>
+        <td>POS, own sales, customer lookup &amp; creation</td></tr>
+    <tr><td class="kbd">optometrist</td><td class="kbd">EyeExam#2026</td><td>Optometrist</td>
+        <td>Eye exams, prescriptions, quick readings, recalls, appointments, POS</td></tr>
+    <tr><td class="kbd">technician</td><td class="kbd">LensCraft#9z</td><td>Lab technician</td>
+        <td>Quick reading entry, exams, prescriptions, stock levels</td></tr>
+    <tr><td class="kbd">hr</td><td class="kbd">People#First9</td><td>HR officer</td>
+        <td>HR management, leave &amp; attendance, staff files, loans, compliance register</td></tr>
+  </tbody>
+</table>
+<div class="note mt">These are <b>sample bootstrap passwords for evaluation</b> — change them
+before real use (System → User Accounts). Too many failed logins lock the source out for
+five minutes; wait and try again rather than hammering the form.</div>
+
+<!-- ==================================================== 12. TOPBAR & NAVIGATION -->
+<h2 id="topbar">12. The top bar, search &amp; your account</h2>
+<p>The top bar is deliberately spare — everything is one click or one keystroke away:</p>
+<table class="tbl">
+  <thead><tr><th>Element</th><th>What it does</th><th>Tips</th></tr></thead>
+  <tbody>
+    <tr><td><b>Search box</b> (first, before the links)</td>
+        <td>Global search across customers, products, invoices, orders, suppliers. Press
+            <span class="kbd">⏎</span> to open the results page.</td>
+        <td><span class="kbd">⌘/Ctrl + K</span> or <span class="kbd">/</span> focuses it from
+            anywhere. On phones it moves into the ☰ drawer.</td></tr>
+    <tr><td><b>Dashboard · POS · Inventory · Purchasing</b></td>
+        <td>The four screens used hundreds of times a day, pinned for everyone.</td>
+        <td>Everything else lives under <b>More ▾</b> — one menu, always in the same place.</td></tr>
+    <tr><td><b>More ▾</b></td>
+        <td>The remaining modules (Customers, Accounting, Expenses, Assets, Staff, Freelancers,
+            Shops, Reports, Sync) <i>plus your account actions</i>: User accounts, Change
+            password, Logout.</td>
+        <td>One menu for navigation + account = fewer places to look. Keyboard friendly.</td></tr>
+    <tr><td><b>User box (right end)</b></td>
+        <td>A single identifier chip: your username and role badge. Hover for the tooltip with
+            full name and scope (all shops / this branch).</td>
+        <td>Next to it, the <span class="kbd">?</span> chip opens this guide on any page.</td></tr>
+  </tbody>
+</table>
+<div class="note">On screens narrower than 900px the four links and the More menu fold into the
+☰ drawer; the drawer keeps its own search clone at the top so mobile users never lose
+global search.</div>
+
+<!-- ==================================================== 13. SYNC EXPLAINER -->
+<h2 id="sync-help">13. How the shops stay in sync with HQ</h2>
+<p>Each OptiFlow node (HQ and every shop) keeps its own database file and an
+<b>outbox</b> (<span class="mono">change_log</span>). Every create or update is captured into
+that outbox in the same transaction as the business change itself — so if the change happened,
+the sync record exists. A sync agent then moves batches over HTTPS using the shop's token:</p>
+<ul>
+  <li><b>Push (shop → HQ, one-to-one).</b> Sales, GRNs, journals, backorders, customers,
+      exams… flow up. HQ's merge engine applies append-only documents idempotently (safe to
+      retry), merges shop-owned masters <b>last-writer-wins</b>, and <b>rejects</b> any shop
+      attempt to change HQ-owned masters (products, prices, accounts, users) — logging the
+      attempt for review instead.</li>
+  <li><b>Pull (HQ → shop).</b> The shop asks HQ for everything published since its cursor:
+      product/price changes, new suppliers, brands, categories, chart of accounts, users,
+      staff and assets. Coming down, <b>HQ wins</b> — a central price change always lands in
+      the branch.</li>
+  <li><b>Cursors, not wishful thinking.</b> <span class="mono">pushed_seq</span> (what HQ has
+      acknowledged) and <span class="mono">hqlast_seq</span> (what this shop has received)
+      advance only on success. A dropped network simply means the next run re-sends —
+      nothing is lost, nothing is duplicated.</li>
+</ul>
+<p>On the <b>HQ</b> Sync Console the <b>Fan-out simulator</b> shows the one-to-many side:
+press <b>Run fan-out check</b> and it lists, for every registered shop, exactly which entity
+changes its next pull would deliver — and what a brand-new shop would bootstrap from zero.
+The <b>What HQ propagates</b> table on the same page is the sync policy in plain words:
+what fans out to all shops (prices, masters, staff), what stays local (each shop's stock
+ledger and customers), and what moves deliberately (HQ-approved stock transfers).</p>
+<div class="note">Watch it work: on the <a href="/sync">Sync Console</a> of a shop node press
+<b>Run sync now</b>, then open the HQ console — every applied change is in the merge log with
+its shop code, entity and conflict decision.</div>
+</div>
+{% endblock %}

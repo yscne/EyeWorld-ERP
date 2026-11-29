@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mb0">Purchase Invoices</h1>
+    <p class="muted">Supplier bills reconciled against POs and goods receipts (3-way match). Stock is booked at GRN — the invoice settles what you owe.</p>
+  </div>
+  <a class="btn primary" href="/purchasing/invoices/new">+ New Purchase Invoice</a>
+</div>
+
+<div class="stat-row">
+  <div class="stat"><span class="stat-label">Billed (shown)</span><span class="stat-value">{{ "%.2f"|format(totals.billed) }}</span></div>
+  <div class="stat"><span class="stat-label">Paid</span><span class="stat-value ok">{{ "%.2f"|format(totals.paid) }}</span></div>
+  <div class="stat"><span class="stat-label">Outstanding</span><span class="stat-value warn">{{ "%.2f"|format(totals.outstanding) }}</span></div>
+  <div class="stat"><span class="stat-label">Mismatches</span><span class="stat-value {{ 'bad' if totals.mismatched else '' }}">{{ totals.mismatched }}</span></div>
+</div>
+
+<form class="filter-bar" method="get">
+  <select name="supplier_id">
+    <option value="0">All suppliers</option>
+    {% for sid, s in sups.items() %}
+    <option value="{{ sid }}" {{ 'selected' if sid == f_supplier }}>{{ s.name }}</option>
+    {% endfor %}
+  </select>
+  <select name="status">
+    <option value="">All statuses</option>
+    {% for st in ['posted','part_paid','paid','cancelled'] %}
+    <option value="{{ st }}" {{ 'selected' if st == f_status }}>{{ st.replace('_',' ').title() }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn sm">Filter</button>
+  <span class="spacer"></span>
+  <a class="btn sm secondary" href="/purchasing/invoices">Reset</a>
+</form>
+
+<table class="grid">
+  <thead><tr>
+    <th>Number</th><th>Supplier Invoice</th><th>Supplier</th><th>PO / GRN</th>
+    <th class="num">Total</th><th class="num">Paid</th><th>Match</th><th>Status</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="/purchasing/invoices/{{ r.id }}"><b>{{ r.number }}</b></a><br><span class="muted sm">{{ r.created_at.strftime('%d/%m/%Y') }}</span></td>
+      <td>{{ r.supplier_inv_no or '—' }}<br><span class="muted sm">{{ r.supplier_inv_date.strftime('%d/%m/%Y') if r.supplier_inv_date else '' }}</span></td>
+      <td>{{ sups.get(r.supplier_id).name if sups.get(r.supplier_id) else r.supplier_id }}</td>
+      <td class="sm">{% if r.po_id %}<a href="/purchasing/{{ r.po_id }}">PO#{{ r.po_id }}</a> {% endif %}{% if r.grn_id %}<a href="/purchasing/grns">GRN#{{ r.grn_id }}</a>{% endif %}{% if not r.po_id and not r.grn_id %}<span class="badge warn">direct</span>{% endif %}</td>
+      <td class="num">{{ "%.2f"|format(r.total) }}</td>
+      <td class="num">{{ "%.2f"|format(r.amount_paid) }}</td>
+      <td>{% if r.match_status == 'matched' %}<span class="badge ok">matched</span>
+          {% elif r.match_status == 'no_ref' %}<span class="badge">no ref</span>
+          {% else %}<span class="badge bad">{{ r.match_status.replace('_',' ') }}</span>{% endif %}</td>
+      <td><span class="badge {{ 'ok' if r.status == 'paid' else ('muted' if r.status == 'cancelled' else 'info') }}">{{ r.status.replace('_',' ') }}</span></td>
+      <td><a class="btn sm" href="/purchasing/invoices/{{ r.id }}">Open</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="9" class="empty">No purchase invoices yet. Create one from a GRN or enter a supplier bill directly.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

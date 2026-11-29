@@ -1,0 +1,192 @@
+"""CRUD + list render helpers shared by routers."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from datetime import datetime
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from . import auth
+from .templates_ctx import nav_context
+
+class _Identity:
+    """Delegates attribute access to config so edits are reflected after
+    restart; supports identity.name / identity.logo in templates."""
+
+    def __getattr__(self, item):
+        from . import config
+        return config.app_identity().get(item)
+
+
+def _product_img(sku: str, kind: str = "") -> str:
+    """Static image for a product SKU; falls back to a kind-based image."""
+    base = Path(__file__).parent / "static" / "img" / "product"
+    for name in (f"{sku}.jpeg", f"{sku}.jpg", f"{sku}.png"):
+        if (base / name).exists():
+            return f"/static/img/product/{name}"
+    by_kind = {"frame": "FRM-RB3025.jpeg", "lens": "LEN-BlueCut1.6.jpeg",
+               "contact_lens": "CON-ACUV-OA.jpeg", "solution": "CON-ACUV-OA.jpeg",
+               "accessory": "ACC-Case.jpeg", "service": "SVC-EyeTest.jpeg"}
+    return f"/static/img/product/{by_kind.get(kind, 'ACC-Case.jpeg')}"
+
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+def _jinja_report_layout(audience, report_title=""):
+    from .services import company as company_svc
+    return company_svc.report_layout(audience, report_title)
+
+
+def _jinja_company_profile():
+    from .services import company as company_svc
+    return company_svc.company()
+
+
+templates.env.globals["optiflow_report_layout"] = _jinja_report_layout
+templates.env.globals["optiflow_company_profile"] = _jinja_company_profile
+templates.env.filters["vchtype"] = lambda s: {
+    "sale": "Sales", "credit_note": "Credit Note", "grn": "Stock Journal",
+    "purchase_invoice": "Purchase", "payment": "Payment", "receipt": "Receipt",
+    "payroll": "Payroll", "depreciation": "Journal", "adjust": "Stock Journal",
+}.get(s, (s or "Journal").replace("_", " ").title())
+templates.env.globals["identity"] = _Identity()
+templates.env.globals["bg"] = lambda: __import__("optiflow.config", fromlist=["config"]).bg_theme()
+templates.env.globals["now"] = datetime.utcnow()
+templates.env.globals["app_mode"] = lambda: __import__("optiflow.config", fromlist=["config"]).mode()
+templates.env.globals["pimg"] = lambda sku, kind="": _product_img(sku, kind)
+def parse_date(raw, default=None):
+    """Parse a user-supplied date in dd/mm/yyyy (preferred) or YYYY-MM-DD."""
+    s = (str(raw or "").strip())
+    if not s:
+        return default
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(s[:10], fmt)
+        except ValueError:
+            continue
+    return datetime.fromisoformat(s)
+
+
+def _calc_age(birth_date, ref=None) -> str:
+    if not birth_date:
+        return "—"
+    today = ref or datetime.utcnow()
+    years = today.year - birth_date.year - (
+        (today.month, today.day) < (birth_date.month, birth_date.day)
+    )
+    return f"{max(0, years)} yrs"
+
+
+def _fmt_dmy(v) -> str:
+    if not v:
+        return "—"
+    if hasattr(v, "strftime"):
+        return v.strftime("%d/%m/%Y")
+    s = str(v).strip()
+    if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+        try:
+            return datetime.strptime(s[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
+        except ValueError:
+            pass
+    return s
+
+
+templates.env.filters["age"] = _calc_age
+templates.env.filters["dmy"] = _fmt_dmy
+templates.env.filters["dmy_hm"] = lambda v: v.strftime("%d/%m/%Y %H:%M") if hasattr(v, "strftime") else "—"
+templates.env.filters["money"] = lambda v: f"{(v or 0):,.2f}"
+templates.env.filters["inr"] = lambda v: __import__(
+    "optiflow.services.india", fromlist=["india"]).money(v or 0)
+templates.env.filters["inr_plain"] = lambda v: __import__(
+    "optiflow.services.india", fromlist=["india"]).money(v or 0, with_symbol=False)
+
+
+async def bind(request: Request, model_cls, fields: list[str]) -> dict:
+    """Bind submitted form data onto model fields with light coercion."""
+    form = await request.form()
+    out = {}
+    cols = {c.name: c for c in model_cls.__table__.columns}
+    for f in fields:
+        raw = form.get(f)
+        if raw is None or raw == "":
+            continue
+        col = cols.get(f)
+        py = getattr(col.type, "python_type", str) if col is not None else str
+        try:
+            if py is bool:
+                out[f] = raw in ("on", "true", "1", "True")
+            elif py is int:
+                out[f] = int(float(raw))
+            elif py is float:
+                out[f] = float(raw)
+            else:
+                out[f] = raw
+        except (ValueError, TypeError):
+            out[f] = raw
+    return out
+
+
+def parse_lines_json(raw, *, what: str = "line items") -> list:
+    """Parse a JSON lines/cart field from a form submit into a list.
+
+    Raises 400 with a friendly message instead of a 500 when the payload is
+    missing, empty or malformed — browsers can submit the field blank when
+    page JS fails to run."""
+    import json as _json
+    if raw is None or str(raw).strip() == "":
+        raise HTTPException(400, f"No {what} were received — please reload the form and try again.")
+    try:
+        val = _json.loads(raw)
+    except (ValueError, TypeError):
+        raise HTTPException(400, f"The {what} data was unreadable — please reload the form and enter the lines again.")
+    if not isinstance(val, list):
+        raise HTTPException(400, f"The {what} data was unreadable — please reload the form and enter the lines again.")
+    return val
+
+
+def render(request: Request, template: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
+    user = ctx.get("user")
+    base = nav_context(user)
+    # hide sidebar entries the role may not open (access matrix overrides)
+    if user is not None and user.role != "admin":
+        from .services import access as _acc
+        base["sidebar"] = _visible_sidebar(base["sidebar"], user.role, _acc)
+        base["nav_items"] = [n for n in base["nav_items"]
+                             if _acc.visible(user.role, n.get("path"))]
+        base["sidebar_json"] = json.dumps(base["sidebar"])
+    ctx.setdefault("nav_items", base["nav_items"])
+    ctx.setdefault("sidebar", base["sidebar"])
+    ctx.setdefault("sidebar_json", base["sidebar_json"])
+    # Tally-style print provenance: every page can stamp who executed it and when.
+    ctx.setdefault("printed_at", datetime.utcnow().strftime("%d/%m/%Y %H:%M:%S"))
+    if user is not None:
+        who = getattr(user, "full_name", "") or user.username
+        ctx.setdefault("printed_by", f"{who} ({user.username}) · {user.role}")
+    ctx.setdefault("active_nav", request.scope.get("route").path if request.scope.get("route") else "")
+    from .templates_ctx import PAGE_HELP
+    route_path = request.scope.get("route").path if request.scope.get("route") else ""
+    ctx.setdefault("help_tip", PAGE_HELP.get(route_path, ""))
+    return templates.TemplateResponse(request, template, ctx, status_code=status_code)
+
+
+def redirect(path: str) -> RedirectResponse:
+    return RedirectResponse(path, status_code=303)
+
+
+def _visible_sidebar(tree: list, role: str, acc) -> list:
+    out = []
+    for group in tree:
+        subs = []
+        for sub in group.get("subs", []):
+            items = [it for it in sub.get("items", [])
+                     if acc.visible(role, it.get("path"))]
+            if items:
+                subs.append({**sub, "items": items})
+        if subs:
+            out.append({**group, "subs": subs})
+    return out

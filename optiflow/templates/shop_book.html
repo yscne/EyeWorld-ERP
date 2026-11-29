@@ -1,0 +1,31 @@
+{% extends "shop_base.html" %}
+{% block shopcontent %}
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Book an eye exam or consultation</h3>
+    {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+    <form method="post" action="/shop/book">
+      <div class="field"><label>Your name</label><input name="name" required></div>
+      <div class="field"><label>Phone</label><input name="phone" required placeholder="05x xxx xxxx"></div>
+      <div class="field"><label>Preferred date &amp; time</label><input name="when" type="datetime-local"></div>
+      <div class="field"><label>Service</label>
+        <select name="service">
+          <option>Comprehensive Eye Exam</option>
+          <option>Contact Lens Fitting</option>
+          <option>Doctor Consultation</option>
+          <option>Visual Field Test</option>
+          <option>Frame Viewing &amp; Advice</option>
+        </select></div>
+      <button class="btn block" type="submit">Request appointment</button>
+    </form>
+  </div>
+  <div>
+    <img class="side-art" src="/static/img/cx/eye-exam.jpeg" alt="Eye exam">
+    <div class="card">
+      <h3>What to expect</h3>
+      <p class="muted">A 30-minute comprehensive exam: refraction, eye-pressure check,
+      and a prescription you can use at any branch. Bring your current glasses if you have them.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

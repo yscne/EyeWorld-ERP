@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <span class="sub">last {{ days }} days</span>
+  <form method="get" action="/reports" class="actions">
+    <select name="days" onchange="this.form.submit()">
+      {% for d in [7, 30, 90, 365] %}<option value="{{ d }}" {{ 'selected' if d == days }}>{{ d }} days</option>{% endfor %}
+    </select>
+  </form>
+  <a class="btn" href="/reports/export/sales.xlsx">Sales Excel</a>
+  <a class="btn" href="/reports/export/inventory.xlsx">Inventory Excel</a>
+  <a class="btn secondary" href="/accounting/pnl">Profit &amp; Loss</a>
+  <a class="btn secondary" href="/accounting/balance-sheet">Balance Sheet</a>
+</h1>
+
+<div class="card">
+  <h3>Performance by shop</h3>
+  <table class="tbl"><thead><tr><th>Shop</th><th class="num">Sales count</th><th class="num">Revenue</th><th class="num">COGS</th><th class="num">Margin</th><th class="num">Margin %</th><th class="num">VAT collected</th></tr></thead><tbody>
+  {% for sid, r in by_shop.items() %}
+  <tr><td>{{ shops[sid].name if sid in shops else sid }}</td>
+      <td class="num">{{ r.count }}</td>
+      <td class="num">{{ r.revenue|money }}</td>
+      <td class="num">{{ r.cogs|money }}</td>
+      <td class="num"><b>{{ r.margin|money }}</b></td>
+      <td class="num">{{ r.margin_pct }}%</td>
+      <td class="num">{{ r.tax|money }}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No sales in period.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{% if can_hr %}
+<div class="card">
+  <h3>Payroll &amp; people costs as overhead <span class="tag-chip">HR roles only</span></h3>
+  {% if overhead %}
+  <table class="tbl"><thead><tr><th>Month</th><th>Run</th><th class="num">Gross payroll</th><th class="num">Deductions</th><th class="num">Net paid</th><th class="num">Commissions paid</th><th class="num">Revenue (month)</th><th class="num">People cost % of revenue</th></tr></thead><tbody>
+  {% for o in overhead %}
+  <tr><td><b>{{ o.month }}</b></td>
+      <td>{{ o.number }}</td>
+      <td class="num">{{ o.gross|money }}</td>
+      <td class="num">{{ o.deductions|money }}</td>
+      <td class="num">{{ o.net|money }}</td>
+      <td class="num">{{ o.commissions|money }}</td>
+      <td class="num">{{ o.revenue|money }}</td>
+      <td class="num"><b>{{ o.pct }}%</b></td></tr>
+  {% endfor %}
+  </tbody></table>
+  <p class="muted mt">Payroll gross plus paid commissions (staff &amp; freelance) shown against same-month revenue.
+     Net payroll is posted to the Salaries expense account when a run is finalised.</p>
+  {% else %}
+  <p class="muted">No payroll runs in this period. <a href="/payroll">Run payroll</a> to include people costs.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Top sellers</h3>
+    <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Revenue</th></tr></thead><tbody>
+    {% for t in top %}
+    <tr><td>{{ t.name }} <span class="muted mono">{{ t.sku }}</span></td><td class="num">{{ t.qty }}</td><td class="num">{{ t.revenue|money }}</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">No sales in period.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>Slow movers / dead stock (value at risk)</h3>
+    <table class="tbl"><thead><tr><th>Product</th><th class="num">Stock</th><th class="num">Value</th></tr></thead><tbody>
+    {% for s in slow %}
+    <tr><td>{{ s.name }} <span class="muted mono">{{ s.sku }}</span></td><td class="num">{{ s.stock }}</td><td class="num">{{ s.value|money }}</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">Everything sold in period.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% endblock %}

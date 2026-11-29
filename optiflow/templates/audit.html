@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Audit Trail
+  <a class="btn sm ghost" href="/backup">Download database backup</a>
+</h1>
+<div class="card">
+<form method="get" action="/audit" class="form-row">
+  <div class="field"><label>Entity</label>
+    <select name="entity"><option value="">all</option>
+      {% for e in entities %}<option value="{{ e }}" {{ 'selected' if e == entity }}>{{ e }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label>Search</label><input name="q" value="{{ q }}" placeholder="text in payload"></div>
+  <div class="field"><label>&nbsp;</label><button class="btn sm ghost">Filter</button></div>
+</form>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>#</th><th>When</th><th>Entity</th><th>Op</th><th>Row</th><th>Payload</th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td class="mono">{{ r.seq }}</td><td class="small">{{ r.created_at.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+    <td><span class="badge info">{{ r.entity }}</span></td>
+    <td><span class="badge {{ 'ok' if r.op == 'insert' else 'muted' }}">{{ r.op }}</span></td>
+    <td class="mono small">{{ r.row_uuid[:8] }}</td>
+    <td class="mono small" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.payload[:120] }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No changes logged.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

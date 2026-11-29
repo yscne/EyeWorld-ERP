@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Reorder Suggestions
+  <form method="get" action="/reorder" class="actions">
+    <select name="shop">{% for s in shops %}<option value="{{ s.id }}" {{ 'selected' if s.id == shop_sel }}>{{ s.code }}</option>{% endfor %}</select>
+    <button class="btn sm ghost">Apply</button></form>
+</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Product</th><th class="num">On hand</th><th class="num">Min level</th><th class="num">Suggested qty</th><th class="num">Est. cost</th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td>{{ r.product.name }} <span class="mono muted small">{{ r.product.sku }}</span></td>
+    <td class="num {{ 'danger' if r.on_hand <= 0 }}">{{ r.on_hand }}</td>
+    <td class="num">{{ r.product.min_level }}</td>
+    <td class="num"><b>{{ r.suggest }}</b></td>
+    <td class="num">{{ (r.suggest * r.product.cost)|money }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">Nothing below minimum for this shop.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

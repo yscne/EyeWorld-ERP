@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<p class="muted small">Every item carries a unique SKU across the whole network. Click
+"Edit" to change description, cost, tax or the minimum stock level; use "Update price"
+for quick price/cost changes (both are captured to the sync ledger).</p>
+<div class="card">
+<table class="tbl"><thead><tr><th></th><th>SKU</th><th>Name</th><th>Kind</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
+{% for p in rows %}
+<tr>
+  <td><img class="pimg-thumb" src="{{ pimg(p.sku, p.kind) }}" alt="{{ p.name }}"></td>
+  <td class="mono">{{ p.sku }}</td><td>{{ p.name }}
+    {% if not p.active %}<span class="badge muted">inactive</span>{% endif %}</td>
+  <td><span class="badge muted">{{ p.kind }}</span></td>
+  <td class="num">{{ qty.get(p.id, 0) }}</td>
+  <td class="num">{{ p.cost|money }}</td><td class="num">{{ p.price|money }}</td>
+  <td class="num">{{ (p.tax_rate * 100)|round(0)|int }}%</td>
+  <td>{{ 'yes' if p.track_serial else '—' }}</td>
+  <td>
+    <form method="post" action="/products/{{ p.id }}/price" class="actions">
+      <input name="cost" type="number" step="0.01" value="{{ p.cost }}" style="width:85px">
+      <input name="price" type="number" step="0.01" value="{{ p.price }}" style="width:85px">
+      <button class="btn sm">Save</button>
+    </form>
+  </td>
+  <td class="actions"><a class="btn sm secondary" href="/products/{{ p.id }}/edit">Edit</a>
+    {% if p.kind in ('frame', 'contact_lens') %}
+    <button class="btn sm ghost" onclick='open3d({{ p.id }}, {{ p.name | tojson }})'>◈ 3D</button>
+    {% endif %}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+<h3 class="mt">Add product</h3>
+<form method="post" action="/products" class="form-row">
+  <div class="field"><label>SKU <span class="muted">(blank = auto)</span></label><input name="sku" placeholder="auto"></div>
+  <div class="field"><label>Name *</label><input name="name" required></div>
+  <div class="field"><label>Kind</label>
+    <select name="kind"><option>frame</option><option>lens</option><option>contact_lens</option><option>solution</option><option>accessory</option><option>service</option></select></div>
+  <div class="field"><label>Cost</label><input name="cost" type="number" step="0.01" value="0" min="0"></div>
+  <div class="field"><label>Price</label><input name="price" type="number" step="0.01" value="0" min="0"></div>
+  <div class="field"><label>Tax (fraction)</label><input name="tax_rate" type="number" step="0.01" value="0.15" min="0" max="1"></div>
+  <div class="field"><label>Serial-tracked</label><select name="track_serial"><option value="">no</option><option value="on">yes</option></select></div>
+  <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+</form>
+</div>
+
+<div id="modal3d" style="display:none;position:fixed;inset:0;background:rgba(15,20,30,.55);z-index:1000;align-items:center;justify-content:center" onclick="if(event.target===this)close3d()">
+  <div class="card" style="width:min(960px,94vw);padding:0;overflow:hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e3e6ea">
+      <b id="modal3dTitle">3D preview</b>
+      <button class="btn sm ghost" onclick="close3d()">✕ Close</button>
+    </div>
+    <iframe id="modal3dFrame" title="3D glasses preview" style="width:100%;height:600px;border:0;display:block"></iframe>
+  </div>
+</div>
+<script>
+function open3d(id, name) {
+  document.getElementById('modal3dTitle').textContent = '3D preview — ' + name;
+  document.getElementById('modal3dFrame').src = 'try3d?product=' + id;
+  const m = document.getElementById('modal3d');
+  m.style.display = 'flex';
+}
+function close3d() {
+  document.getElementById('modal3d').style.display = 'none';
+  document.getElementById('modal3dFrame').src = 'about:blank';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') close3d(); });
+</script>
+{% endblock %}

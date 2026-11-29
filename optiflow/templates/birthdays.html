@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Birthdays &amp; Anniversaries</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Customer</th><th>Phone</th><th>Birthday</th><th>When</th><th></th></tr></thead><tbody>
+{% for r in rows %}
+<tr>
+  <td><a href="/customers/{{ r.cust.id }}">{{ r.cust.name }}</a></td>
+  <td>{{ r.cust.phone or "&mdash;" }}</td>
+  <td>{{ r.next.strftime('%d %b') }}</td>
+  <td><span class="badge {{ 'ok' if r.in_days >= 0 else 'muted' }}">{{ 'in %d days'|format(r.in_days) if r.in_days >= 0 else '%d days ago'|format(-r.in_days) }}</span></td>
+  <td><a class="btn sm ghost" href="/messages">Send offer</a></td>
+</tr>
+{% else %}<tr><td colspan="5" class="empty">No birthdays in the &plusmn;30 day window (set birth dates on customers).</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

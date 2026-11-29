@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set print_title = "Chart of Accounts" %}
+{% set print_period = 'As of today' %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">{{ page_title }} <span class="sub">{{ rows|length }} accounts</span>
+  <a class="btn no-print" href="/coa/import">Import CSV</a>
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+</h1>
+
+<div class="kpis">
+  {% for t, label, cls in [("asset","Assets","ok"), ("liability","Liabilities","bad"), ("equity","Equity","info"), ("income","Income","ok"), ("expense","Expenses","bad")] %}
+  <div class="kpi {{ cls }}"><div class="kpi-label">{{ label }}</div><div class="kpi-value">{{ counts.get(t, 0) }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <form method="get" action="/coa" class="form-row mt">
+    <div class="field grow"><label>Search</label>
+      <input name="q" value="{{ q }}" placeholder="code or name, e.g. 4010, frames, depreciation"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn sm ghost">Filter</button></div>
+  </form>
+  <details class="mt"><summary class="muted">+ Add account</summary>
+    <form method="post" action="/coa" class="form-row mt">
+      <div class="field"><label>Code *</label><input name="code" required placeholder="6900"></div>
+      <div class="field"><label>Name *</label><input name="name" required placeholder="New expense"></div>
+      <div class="field"><label>Type</label>
+        <select name="type"><option>asset</option><option>liability</option><option>equity</option><option>income</option><option selected>expense</option></select></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+    </form>
+  </details>
+</div>
+
+{% for g in groups if g.rows %}
+<div class="card">
+  <h3 class="mt0">{{ g.type|capitalize }} accounts <span class="badge muted">{{ g.rows|length }}</span></h3>
+  <table class="tbl">
+    <thead><tr><th style="width:110px">Code</th><th>Name</th></tr></thead>
+    <tbody>
+    {% for a in g.rows %}
+      <tr><td class="mono">{{ a.code }}</td>
+          <td>{{ a.name }}{% if "(contra)" in a.name %} <span class="badge info">contra</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+<div class="note mt">Code ranges: <b>1xxx</b> assets · <b>2xxx</b> liabilities · <b>3xxx</b> equity ·
+<b>4xxx</b> revenue (4010–4047 product revenue, 4105–4140 service &amp; insurance revenue) ·
+<b>5xxx</b> cost of sales &amp; purchases · <b>6xxx</b> operating expenses ·
+<b>7xxx–9xxx</b> non-operating &amp; tax. Accounts flagged <i>contra</i> reduce the balance of
+their parent (e.g. accumulated depreciation, sales returns, purchase returns).</div>
+{% include "_print_footer.html" %}
+{% endblock %}

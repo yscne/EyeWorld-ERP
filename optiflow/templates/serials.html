@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>ID</th><th>Product</th><th>Serial</th><th>Status</th><th class="num">Cost</th></tr></thead><tbody>
+{% for s in rows %}
+<tr><td>{{ s.id }}</td><td>{{ pname[s.product_id].name if s.product_id in pname else s.product_id }}</td>
+<td class="mono">{{ s.serial or '—' }}</td>
+<td><span class="badge {{ 'ok' if s.status == 'in_stock' else 'muted' }}">{{ s.status }}</span></td>
+<td class="num">{{ s.cost|money }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No serial items yet (received frames appear here).</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

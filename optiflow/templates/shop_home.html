@@ -1,0 +1,30 @@
+{% extends "shop_base.html" %}
+{% block shopcontent %}
+<h1 class="page-title">Find your perfect pair</h1>
+<div class="grid cols-3">
+  {% for t in tiles %}
+  <a class="cat-tile" href="/shop/c/{{ t.kind }}">
+    <img src="{{ t.hero }}" alt="{{ t.label }}">
+    <span class="cap">{{ t.label }} <small>({{ t.count }})</small></span>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="grid cols-2 mt">
+  <div class="card">
+    <h3>Why OptiFlow?</h3>
+    <p>Every store in our network runs the same real-time platform — your prescription,
+       measurements and purchase history follow you to any branch.</p>
+    <ul>
+      <li>Free frame adjustments for life</li>
+      <li>Same-day lens fitting on stocked Rx</li>
+      <li>Kids' packages and corporate screening programs</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Book an appointment</h3>
+    <p>Comprehensive eye exams by licensed optometrists.</p>
+    <a class="btn" href="/shop/book">Book Eye Exam →</a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% set print_title = "Cash Book" %}
+{% set print_period = start.strftime('%d/%m/%Y') ~ ' → ' ~ end.strftime('%d/%m/%Y') %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">Cash Book
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/cash-book.xlsx?from={{ start.strftime('%Y-%m-%d') }}&to={{ end.strftime('%Y-%m-%d') }}">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/cash-book.csv?from={{ start.strftime('%Y-%m-%d') }}&to={{ end.strftime('%Y-%m-%d') }}">Export CSV</a>
+</h1>
+<div class="card no-print">
+  <form method="get" action="/accounting/cash-book" class="form-row">
+    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ start.strftime('%d/%m/%Y') }}"></div>
+    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ end.strftime('%d/%m/%Y') }}"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Show cash movement</button></div>
+  </form>
+</div>
+
+<div class="kpi-strip mt">
+  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+    <div class="kpi-body"><div class="kpi-label">Opening cash ({{ start.strftime('%b %d') }})</div>
+      <div class="kpi-num">{{ opening|money }}</div><div class="kpi-sub">accounts 1100 / 1105 / 1150</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#0ea5e9;--kc2:#0369a1">
+    <div class="kpi-body"><div class="kpi-label">Cash in (period)</div>
+      <div class="kpi-num">{{ total_in|money }}</div><div class="kpi-sub">receipts &amp; sales</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fb7185;--kc2:#e11d48">
+    <div class="kpi-body"><div class="kpi-label">Cash out (period)</div>
+      <div class="kpi-num">{{ total_out|money }}</div><div class="kpi-sub">payments &amp; expenses</div></div>
+  </div>
+  <div class="kpi-card" style="--kc1:#a3e635;--kc2:#4d7c0f">
+    <div class="kpi-body"><div class="kpi-label">Closing cash</div>
+      <div class="kpi-num">{{ closing|money }}</div><div class="kpi-sub">opening + in − out</div></div>
+  </div>
+</div>
+
+{% for d in days %}
+<div class="card mt">
+  <h3>{{ d.day }} <span class="muted small">in {{ d['in']|money }} · out {{ d['out']|money }}</span></h3>
+  <table class="tbl"><thead><tr><th>Time</th><th>JE #</th><th>Memo</th><th>Cash account</th><th class="num">In</th><th class="num">Out</th></tr></thead><tbody>
+  {% for r in d.rows %}
+    <tr><td class="mono">{{ r.entry.date.strftime('%H:%M') }}</td>
+        <td class="mono">{{ r.entry.number }}</td>
+        <td>{{ r.entry.memo }}</td>
+        <td class="mono">{{ accs[r.line.account_id].code }} {{ accs[r.line.account_id].name }}</td>
+        <td class="num ok">{{ r['amount']|money if r['amount'] >= 0 else '' }}</td>
+        <td class="num danger">{{ (-r['amount'])|money if r['amount'] < 0 else '' }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% else %}
+<div class="card mt"><p class="empty">No cash movement in this period.</p></div>
+{% endfor %}
+{% include "_print_footer.html" %}
+{% endblock %}

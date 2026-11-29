@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Service Tickets (Repairs &amp; Adjustments)</h1>
+<div class="card">
+  <details><summary class="muted">+ New ticket</summary>
+    <form method="post" action="/service/tickets" class="form-row mt">
+      <div class="field"><label>Customer *</label>
+        <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Type</label>
+        <select name="ticket_type"><option>adjustment</option><option>repair</option><option>screw</option><option>nose_pad</option><option>other</option></select></div>
+      <div class="field"><label>Description</label><input name="description" placeholder="hinge loose, left temple"></div>
+      <div class="field"><label>Charge</label><input name="charge" type="number" step="0.01" value="0"></div>
+      <div class="field"><label>Technician</label><input name="technician"></div>
+      <label class="chk" style="align-self:end"><input type="checkbox" name="is_warranty"> Warranty job</label>
+      <div class="field"><label>&nbsp;</label><button class="btn">Open ticket</button></div>
+    </form>
+  </details>
+</div>
+<div class="card">
+{% if rows %}
+<table class="tbl"><thead><tr><th>Ticket</th><th>Customer</th><th>Type</th><th>Description</th><th class="num">Charge</th><th>Warranty</th><th>Status</th><th>Set</th></tr></thead><tbody>
+{% for t in rows %}
+<tr>
+  <td class="mono">{{ t.number }}</td>
+  <td><a href="/customers/{{ t.customer_id }}">{{ custs[t.customer_id].name if t.customer_id in custs else t.customer_id }}</a></td>
+  <td>{{ t.ticket_type }}</td>
+  <td>{{ t.description or '—' }}</td>
+  <td class="num">{{ t.charge|money }}</td>
+  <td>{{ '✔' if t.is_warranty else '—' }}</td>
+  <td><span class="badge {{ 'ok' if t.status in ('ready','closed') else ('info' if t.status != 'open' else 'warn') }}">{{ t.status }}</span></td>
+  <td>
+    <form method="post" action="/service/tickets/{{ t.id }}/status" class="form-row" style="gap:6px">
+      <select name="status">{% for st in ['open','in_progress','ready','closed'] %}
+        <option value="{{ st }}" {{ 'selected' if st == t.status }}>{{ st }}</option>{% endfor %}</select>
+      <button class="btn sm">Set</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}<div class="empty">No service tickets yet.</div>{% endif %}
+</div>
+{% endblock %}

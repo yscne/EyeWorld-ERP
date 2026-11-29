@@ -1,0 +1,30 @@
+{% extends "base_head.html" %}
+{% block body %}
+<div class="shop-wrap">
+  <header class="shop-nav">
+    <span class="brand">◉ OptiFlow <small>Eyewear Store</small></span>
+    <nav>
+      <a href="/shop">Home</a>
+      <a href="/shop/c/frame">Frames</a>
+      <a href="/shop/c/sunglass">Sunglasses</a>
+      <a href="/shop/c/lens">Rx Lenses</a>
+      <a href="/shop/c/contact_lens">Contacts</a>
+      <a href="/shop/c/service">Services</a>
+      <a href="/shop/3d">3D Try-On</a>
+      <a class="cta" href="/shop/book">Book Eye Exam</a>
+    </nav>
+  </header>
+
+  <div class="hero-cx">
+    <img src="{{ hero }}" alt="OptiFlow showroom">
+    <div class="cap">Start seeing better — browse eyewear, book an exam, and our opticians will take it from there.</div>
+  </div>
+
+  {% block shopcontent %}{% endblock %}
+
+  <footer class="shop-foot">
+    <img src="{{ storefront if storefront is defined else '/static/img/cx/storefront.jpeg' }}" alt="" class="pimg-thumb">
+    OptiFlow Retail · Frames · Rx Lenses · Sunglasses · Contact Lenses · Accessories · <a href="/login">Staff login</a>
+  </footer>
+</div>
+{% endblock %}

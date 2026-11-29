@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">GST Summary (GSTR-1 view)
+  <a class="btn sm secondary" href="/taxes" style="float:right">Manage Tax &amp; GST Rates</a>
+</h1>
+<div class="card form">
+  <form method="get" action="/gst" class="actions">
+    <input type="month" name="month" value="{{ month }}">
+    <button class="btn sm ghost">Apply</button>
+  </form>
+  <p class="muted small">{{ fy }} · figures from completed sales</p>
+</div>
+<div class="grid2">
+  <div class="card">
+    <h3>Per-branch summary</h3>
+    <table class="tbl"><thead><tr><th>Branch</th><th class="num">Invoices</th><th class="num">Taxable value</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">IGST</th><th class="num">Total tax</th></tr></thead><tbody>
+    {% for r in per_shop %}
+    <tr><td>{{ r.shop.code if r.shop else '?' }}</td>
+        <td class="num">{{ r.invoices }}</td>
+        <td class="num">{{ r.taxable|inr }}</td>
+        <td class="num">{{ r.cgst|inr }}</td><td class="num">{{ r.sgst|inr }}</td><td class="num">{{ r.igst|inr }}</td>
+        <td class="num"><b>{{ r.tax|inr }}</b></td></tr>
+    {% else %}<tr><td colspan="7" class="empty">No sales in this month.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>Tax split</h3>
+    <div id="gstpie" style="height:300px"></div>
+  </div>
+</div>
+<div class="card">
+  <h3>Totals</h3>
+  <p>Taxable value: <b>{{ total_taxable|inr }}</b> · Total GST: <b>{{ total_tax|inr }}</b></p>
+</div>
+<script src="/static/vendor/echarts.min.js"></script>
+<script>
+const pie = echarts.init(document.getElementById('gstpie'));
+pie.setOption({
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0 },
+  series: [{ type: 'pie', radius: ['35%', '70%'], label: { show: true },
+    data: [
+      { name: 'CGST', value: {{ per_shop|sum(attribute='cgst') }} },
+      { name: 'SGST', value: {{ per_shop|sum(attribute='sgst') }} },
+      { name: 'IGST', value: {{ per_shop|sum(attribute='igst') }} },
+    ] }]
+});
+window.addEventListener('resize', () => pie.resize());
+</script>
+{% endblock %}

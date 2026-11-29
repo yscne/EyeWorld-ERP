@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Financial Years</h1>
+<p class="muted">Indian Apr–Mar accounting years. Opening balances carry into the next year on close; posting into a closed year is blocked everywhere (POS, purchases, vouchers, journals).</p>
+
+<div class="card">
+  <h3>Years</h3>
+  <table class="grid">
+    <thead><tr><th>Year</th><th>From</th><th>To</th><th>Status</th><th>Closed</th><th></th></tr></thead>
+    <tbody>
+      {% for fy in fys %}
+      <tr>
+        <td><b>{{ fy.name }}</b></td>
+        <td>{{ fy.start.strftime('%d/%m/%Y') }}</td>
+        <td>{{ fy.end.strftime('%d/%m/%Y') }}</td>
+        <td><span class="badge {{ 'ok' if fy.status == 'open' else 'muted' }}">{{ fy.status }}</span></td>
+        <td>{{ fy.closed_at.strftime('%d/%m/%Y') if fy.closed_at else '—' }}</td>
+        <td class="actions-row">
+          <a class="btn sm" href="/accounting/financial-years?fy={{ fy.id }}">Openings</a>
+          {% if fy.status == 'open' %}
+          <form method="post" action="/accounting/financial-years" style="display:inline"
+                data-confirm="Close FY {{ fy.name }}? Balances carry into the next year and posting into {{ fy.name }} will be blocked.">
+            <input type="hidden" name="action" value="close">
+            <input type="hidden" name="fy_id" value="{{ fy.id }}">
+            <button class="btn sm warn">Close Year</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Opening balances — {{ (fys | selectattr('id', 'equalto', selected) | list | first).name if fys else '' }}
+    {% if (fys | selectattr('id', 'equalto', selected) | list | first).status == 'closed' %}
+    <span class="badge muted">read-only (year closed)</span>
+    {% endif %}
+  </h3>
+  {% set cur = fys | selectattr('id', 'equalto', selected) | list | first %}
+  {% if cur and cur.status != 'closed' %}
+  <form method="post" action="/accounting/financial-years">
+    <input type="hidden" name="action" value="openings">
+    <input type="hidden" name="fy_id" value="{{ selected }}">
+    <p class="muted small">Debit-positive amounts brought forward (leave blank for zero).</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+      {% for a in accounts %}
+      <label class="small">{{ a.code }} — {{ a.name }}
+        <input name="ob_{{ a.code }}" type="number" step="0.01" value="{{ ob_map.get(a.id, '') }}"></label>
+      {% endfor %}
+    </div>
+    <div class="actions mt"><button class="btn primary">Save Opening Balances</button></div>
+  </form>
+  {% else %}
+  <table class="grid">
+    <thead><tr><th>Account</th><th class="num">Opening (Dr+)</th></tr></thead>
+    <tbody>
+      {% for a in accounts if ob_map.get(a.id) %}
+      <tr><td>{{ a.code }} — {{ a.name }}</td><td class="num">{{ ob_map[a.id]|inr_plain if a.id in ob_map else "" }}</td></tr>
+      {% else %}
+      <tr><td colspan="2" class="empty">No opening balances recorded for this year.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ run.number }} <span class="sub">payroll for {{ run.month }} — {{ "all shops" if run.shop_id == 0 else "SH%02d"|format(run.shop_id) }}</span></h1>
+
+<div class="card" style="max-width:640px">
+  <table class="tbl kv">
+    <tr><th>Gross payroll</th><td class="num">{{ run.gross_total|money }}</td></tr>
+    <tr><th>Deductions (EPF + advances)</th><td class="num">{{ run.deduction_total|money }}</td></tr>
+    <tr><th><b>Net payable</b></th><td class="num"><b>{{ run.net_total|money }}</b></td></tr>
+    <tr><th>Status</th><td><span class="badge {{ 'ok' if run.status == 'posted' else 'info' }}">{{ run.status }}</span></td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Payslips</h3>
+  <table class="tbl">
+    <thead><tr><th>Emp #</th><th>Name</th><th>Shop</th><th class="num">Basic</th><th class="num">Housing</th><th class="num">Transport</th><th class="num">Other</th><th class="num">Gross</th><th class="num">EPF</th><th class="num">Net</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="mono">{{ r.staff.emp_no or r.staff.id }}</td>
+        <td>{{ r.staff.name }}</td>
+        <td>SH{{ "%02d"|format(r.slip.shop_id) }}</td>
+        <td class="num">{{ r.slip.basic|money }}</td>
+        <td class="num">{{ r.slip.housing|money }}</td>
+        <td class="num">{{ r.slip.transport|money }}</td>
+        <td class="num">{{ r.slip.other_allow|money }}</td>
+        <td class="num">{{ r.slip.gross|money }}</td>
+        <td class="num">{{ r.slip.gosi|money }}</td>
+        <td class="num"><b>{{ r.slip.net|money }}</b></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="7">Totals</th><th class="num">{{ run.gross_total|money }}</th><th></th><th class="num">{{ run.net_total|money }}</th></tr></tfoot>
+  </table>
+</div>
+{% endblock %}

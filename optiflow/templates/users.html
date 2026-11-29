@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }} <span class="tag-chip">admin only</span></h1>
+  <p class="sub">Add accounts, reset passwords, deactivate users. Passwords are never stored or transmitted in plaintext — the browser pre-hashes and the server keeps an Argon2id digest.</p>
+</div>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+<div class="card">
+  <h2>Accounts ({{ rows|length }})</h2>
+  <table class="tbl">
+    <thead><tr><th>Username</th><th>Full name</th><th>Role</th><th>Shop scope</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><b>{{ r.username }}</b></td>
+        <td>{{ r.full_name or "—" }}</td>
+        <td>{{ r.role }}</td>
+        <td>{{ shops.get(r.shop_id).code if r.shop_id and shops.get(r.shop_id) else ("all shops" if not r.shop_id else "shop #" ~ r.shop_id) }}</td>
+        <td>{% if r.active %}<span class="ok">active</span>{% else %}<span class="muted">deactivated</span>{% endif %}</td>
+        <td class="row-actions">
+          {% if r.active %}
+          <details class="inline-details">
+            <summary class="btn small ghost">Reset password</summary>
+            <form method="post" action="/users/{{ r.id }}/reset-password" data-prehash class="inline-form">
+              <input type="password" name="password" placeholder="new password" required>
+              <button class="btn small" type="submit">Set</button>
+            </form>
+          </details>
+          <form method="post" action="/users/{{ r.id }}/delete" class="inline-form"
+                data-confirm="Deactivate {{ r.username }}? They will be logged out immediately.">
+            <button class="btn small danger" type="submit">Deactivate</button>
+          </form>
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card">
+  <h2>Add a user</h2>
+  <form method="post" action="/users" data-prehash data-policy="enforce" class="grid-form">
+    <div class="field"><label>Username</label><input name="username" required pattern="[A-Za-z0-9._]+" title="letters, digits, dot, underscore"></div>
+    <div class="field"><label>Full name</label><input name="full_name"></div>
+    <div class="field"><label>Role</label>
+      <select name="role">{% for rv, rl in roles %}<option value="{{ rv }}">{{ rl }}</option>{% endfor %}</select>
+    </div>
+    <div class="field"><label>Shop scope (optional)</label>
+      <select name="shop_id"><option value="">all shops</option>
+      {% for s in shops.values() %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select>
+    </div>
+    <div class="field"><label>Initial password <small>(≥10 chars, upper+lower+digit, no spaces)</small></label>
+      <input type="password" name="password" required minlength="10">
+      <div class="policy-error"></div>
+    </div>
+    <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Add user</button></div>
+  </form>
+  <p class="hint">New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
+</div>
+{% endblock %}

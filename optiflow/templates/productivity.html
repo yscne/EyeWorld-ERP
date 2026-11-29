@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Staff Productivity
+  <form method="get" action="/reports/productivity" class="actions">
+    <select name="months"><option value="1" {{ 'selected' if months == 1 }}>1 month</option>
+      <option value="3" {{ 'selected' if months == 3 }}>3 months</option>
+      <option value="6" {{ 'selected' if months == 6 }}>6 months</option></select>
+    <button class="btn sm ghost">Apply</button></form>
+</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Employee</th><th>Shop</th><th class="num">Sales</th><th class="num">Revenue</th><th class="num">Avg sale</th><th class="num">Exams</th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td>{{ r.staff.name }}</td><td>{{ r.staff.shop_id or "&mdash;" }}</td>
+    <td class="num">{{ r.sales }}</td><td class="num">{{ r.revenue|money }}</td>
+    <td class="num">{{ r.avg_sale|money }}</td><td class="num">{{ r.exams }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No data.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

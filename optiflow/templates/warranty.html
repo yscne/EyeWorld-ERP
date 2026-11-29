@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Warranties</h1>
+<p class="muted small">A warranty card extends cover beyond the manufacturer's guarantee.
+Register it against a sale, then use <b>Claim</b> when the customer reports a problem — the
+card goes to the service desk, and any replacement or refund is booked as its own
+transaction, so the original sale stays untouched.</p>
+<div class="card">
+  <details><summary class="muted">+ Register warranty on a sale</summary>
+    <form method="post" action="/warranty/register" class="form-row mt">
+      <div class="field"><label>Sale ID *</label><input name="sale_id" type="number" required placeholder="sale #"></div>
+      <div class="field"><label>Covers</label>
+        <select name="kind"><option>frame</option><option>lens</option><option>contact_lens</option></select></div>
+      <div class="field"><label>Months</label><input name="months" type="number" value="12"></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Register</button></div>
+    </form>
+    <p class="muted mt">Tip: open a sale receipt to find its ID, or register straight after checkout.</p>
+  </details>
+</div>
+<div class="card">
+{% if rows %}
+<table class="tbl"><thead><tr><th>Sale</th><th>Customer</th><th>Covers</th><th>Starts</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
+{% for w in rows %}
+<tr>
+  <td class="mono">#{{ w.sale_id }}</td>
+  <td><a href="/customers/{{ w.customer_id }}">{{ custs[w.customer_id].name if w.customer_id in custs else w.customer_id }}</a></td>
+  <td>{{ w.kind }}</td>
+  <td class="muted">{{ w.start_on.strftime('%d/%m/%Y') }}</td>
+  <td class="{{ 'danger' if w.expires_on and w.expires_on < now }}">{{ w.expires_on.strftime('%d/%m/%Y') if w.expires_on else '—' }}</td>
+  <td><span class="badge {{ 'ok' if w.status == 'active' else ('warn' if w.status == 'claimed' else 'danger') }}">{{ w.status }}</span></td>
+  <td>{% if w.status == 'active' %}
+    <form method="post" action="/warranty/{{ w.id }}/claim" data-confirm="Claim this warranty? Its status becomes \"claimed\" — the service desk then decides repair/replacement; any replacement or refund is booked as its own transaction." data-confirm-title="Warranty claim"><button class="btn sm warn">Claim</button></form>
+  {% endif %}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}<div class="empty">No warranties registered yet.</div>{% endif %}
+</div>
+{% endblock %}

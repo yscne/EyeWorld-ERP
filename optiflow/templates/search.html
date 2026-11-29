@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Search</h1>
+<div class="card">
+  <form method="get" action="/search" class="form-row">
+    <div class="field grow"><label>Look for</label>
+      <input type="search" name="q" value="{{ q }}" placeholder="customer, product, barcode, invoice #, sales order #, supplier…" autofocus></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Search</button></div>
+  </form>
+</div>
+
+{% if q %}
+<p class="muted mt">{{ hits }} result{{ '' if hits == 1 else 's' }} for <strong class="mono">{{ q }}</strong></p>
+
+<div class="dash-grid mt">
+  <div class="card"><h3>Customers</h3>
+    <table class="tbl"><tbody>
+    {% for c in results.customers %}
+      <tr><td><a href="/customers/{{ c.id }}">{{ c.name }}</a></td>
+          <td class="mono">{{ c.phone }}</td><td class="muted">{{ c.email }}</td></tr>
+    {% else %}<tr><td class="empty">No matches.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <div class="card"><h3>Products</h3>
+    <table class="tbl"><tbody>
+    {% for p in results.products %}
+      <tr><td><a href="/products">{{ p.sku }}</a> — {{ p.name }}</td>
+          <td class="mono">{{ p.barcode or '—' }}</td><td class="muted">{{ p.kind }}</td></tr>
+    {% else %}<tr><td class="empty">No matches.</td></tr>{% endfor %}
+    </tbody></table></div>
+</div>
+
+<div class="dash-grid mt">
+  <div class="card"><h3>Sales invoices</h3>
+    <table class="tbl"><tbody>
+    {% for s in results.sales %}
+      <tr><td class="mono"><a href="/pos/receipt/{{ s.id }}">{{ s.number or ('SALE-' ~ s.id) }}</a></td>
+          <td class="num">{{ s.total|money }}</td>
+          <td><span class="badge {{ 'ok' if s.status == 'completed' else 'warn' }}">{{ s.status }}</span></td></tr>
+    {% else %}<tr><td class="empty">No matches.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+  <div class="card"><h3>Sales orders</h3>
+    <table class="tbl"><tbody>
+    {% for o in results.orders %}
+      <tr><td class="mono"><a href="/orders/{{ o.id }}">{{ o.number or ('SO-' ~ o.id) }}</a></td>
+          <td class="num">{{ o.total|money }}</td>
+          <td><span class="badge {{ 'ok' if o.status == 'completed' else 'info' }}">{{ o.status }}</span></td></tr>
+    {% else %}<tr><td class="empty">No matches.</td></tr>{% endfor %}
+    </tbody></table></div>
+</div>
+
+<div class="dash-grid mt">
+  <div class="card"><h3>Suppliers</h3>
+    <table class="tbl"><tbody>
+    {% for s in results.suppliers %}
+      <tr><td>{{ s.name }}</td><td class="mono">{{ s.code }}</td><td class="muted">{{ s.phone }}</td></tr>
+    {% else %}<tr><td class="empty">No matches.</td></tr>{% endfor %}
+    </tbody></table></div>
+</div>
+{% else %}
+<div class="card mt"><p class="muted">Type a customer name/phone, product SKU/barcode, sales invoice number,
+sales order number or supplier and press Search.</p></div>
+{% endif %}
+{% endblock %}

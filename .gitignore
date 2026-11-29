@@ -1,0 +1,26 @@
+# Python & virtual environment
+__pycache__/
+*.py[cod]
+*$py.class
+runtime/venv/
+runtime/*.zip
+runtime/bin/
+runtime/lib/
+runtime/include/
+
+# Local databases & runtime state
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.sqlite*
+data/runtime-env.json
+data/config.yaml
+
+# Generated launchers
+start-optiflow.sh
+start-optiflow.bat
+stop-optiflow.bat
+
+# OS / editor
+.DS_Store
+*.log

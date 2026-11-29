@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block content %}
+<script>
+function deliverGuard(form) {
+  const inputs = form.querySelectorAll('input[name^="deliver_"]');
+  let any = 0;
+  inputs.forEach(i => { if (+i.value > 0) any += 1; });
+  if (!any) {
+    alert('Enter a delivery quantity greater than zero on at least one line (or use Cancel order).');
+    return false;
+  }
+  return true;
+}
+</script>
+<div class="page-head">
+  <div>
+    <h1 class="mb0">{{ order.number }}
+      <span class="badge {{ 'ok' if order.status == 'completed' else ('muted' if order.status == 'cancelled' else 'info') }}">{{ order.status }}</span>
+      {% if order.delivery_status == 'delivered' %}<span class="badge ok">delivered</span>
+      {% elif order.delivery_status == 'partial' %}<span class="badge info">partially delivered</span>{% endif %}
+    </h1>
+    <p class="muted">
+      Customer: <b>{{ cust.name if cust else '—' }}</b>
+      {% if quote %} · from quotation <a href="/quotations/{{ quote.id }}">{{ quote.number }}</a>{% endif %}
+      · ordered {{ order.order_date.strftime('%d/%m/%Y') if order.order_date else '' }}
+      {% if order.expected_date %} · expected {{ order.expected_date.strftime('%d/%m/%Y') }}{% endif %}
+      {% if promised %} · <span class="badge info">promised by {{ promised.strftime('%d/%m/%Y') }}</span>
+      <span class="muted small">(from linked purchase orders)</span>{% endif %}
+    </p>
+  </div>
+  <a class="btn secondary" href="/orders">← All orders</a>
+  <a class="btn secondary" href="/orders/{{ order.id }}/print" target="_blank">🖨 Print</a>
+  <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel</a>
+  {% if can_procure and shorts and order.status not in ('cancelled', 'completed') %}
+  <a class="btn primary" href="/orders/{{ order.id }}/procure">🛒 Create Purchases</a>
+  {% endif %}
+</div>
+
+<div class="stat-row">
+  <div class="stat"><span class="stat-label">Order Value</span><span class="stat-value">{{ order.total|inr_plain }}</span></div>
+  <div class="stat"><span class="stat-label">Invoiced</span><span class="stat-value">{{ order.amount_paid|inr_plain }}</span></div>
+  <div class="stat"><span class="stat-label">Balance to Invoice</span><span class="stat-value {{ 'warn' if remaining > 0.01 else 'ok' }}">{{ remaining|inr_plain }}</span></div>
+  <div class="stat"><span class="stat-label">Collected (advances)</span><span class="stat-value {{ 'ok' if collected > 0 else '' }}">{{ collected|inr_plain }}</span></div>
+  <div class="stat"><span class="stat-label">Customer Advance Balance</span><span class="stat-value {{ 'ok' if adv_balance > 0 else '' }}">{{ adv_balance|inr_plain }}</span></div>
+</div>
+
+{% if order.status in ('open', 'partial') %}
+<div class="card no-print">
+  <h3>Collect part payment (advance)</h3>
+  <p class="muted small">Money taken now is booked as a customer advance (dr cash/bank, cr customer deposits) and consumed first when the order is delivered and invoiced.</p>
+  <form method="post" action="/orders/{{ order.id }}/collect" class="form-row">
+    <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" min="0.01" required placeholder="e.g. 500"></div>
+    <div class="field"><label>Method</label>
+      <select name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI</option><option value="bank">Bank</option></select></div>
+    <div class="field grow"><label>Note</label><input name="note" placeholder="optional"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary">Collect</button></div>
+  </form>
+</div>
+{% endif %}
+
+{% if advances %}
+<div class="card">
+  <h3>Part payments on this order</h3>
+  <table class="grid">
+    <thead><tr><th>#</th><th>Date</th><th class="num">Amount</th><th class="num">Applied</th><th class="num">Refunded</th><th>Method / note</th></tr></thead>
+    <tbody>
+      {% for a in advances %}
+      <tr>
+        <td>{{ a.id }}</td>
+        <td>{{ a.created_at.strftime('%d/%m/%Y') if a.created_at else '' }}</td>
+        <td class="num">{{ "%.2f"|format(a.amount) }}</td>
+        <td class="num">{{ "%.2f"|format(a.applied) }}</td>
+        <td class="num">{{ "%.2f"|format(a.refunded) }}</td>
+        <td class="muted">{{ a.note }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if po_links %}
+<div class="card">
+  <h3>Purchases for this order</h3>
+  <p class="muted small">Created from this sales order — one purchase order per supplier.
+  Goods received on these POs go into shop stock and make the lines deliverable.</p>
+  <table class="grid">
+    <thead><tr><th>PO</th><th>Supplier</th><th>Status</th><th>Expected</th><th class="num">Total</th><th class="num">Qty</th><th class="num">Received</th></tr></thead>
+    <tbody>
+      {% for l in po_links %}
+      <tr>
+        <td><a href="/purchasing/{{ l.po.id }}">{{ l.po.number }}</a></td>
+        <td>{{ l.supplier }}</td>
+        <td><span class="badge {{ 'ok' if l.po.status == 'received' else ('info' if l.po.status in ('submitted','partial') else 'muted') }}">{{ l.po.status }}</span></td>
+        <td>{{ l.po.expected_date.strftime('%d/%m/%Y') if l.po.expected_date else '—' }}</td>
+        <td class="num">{{ "%.2f"|format(l.po.total) }}</td>
+        <td class="num">{{ "%.0f"|format(l.qty) }}</td>
+        <td class="num">{{ "%.0f"|format(l.received) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Lines</h3>
+  {% if order.status in ('open', 'partial') %}
+  <form method="post" action="/orders/{{ order.id }}/deliver"
+        onsubmit="return deliverGuard(this)">
+  {% endif %}
+  <table class="grid">
+    <thead><tr><th>Item</th><th>Optical details</th><th class="num">Ordered</th><th class="num">Delivered</th>
+      <th class="num">Price</th><th class="num">Tax %</th><th class="num">Line Total</th>
+      {% if order.status in ('open', 'partial') %}<th class="num">Deliver Now</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for l in lines %}
+      <tr>
+        <td>{{ l.description }}
+          {% set det = [] %}
+          {% if l.brand %}{% set _ = det.append('Brand: ' ~ l.brand) %}{% endif %}
+          {% if l.model %}{% set _ = det.append('Model: ' ~ l.model) %}{% endif %}
+          {% if l.colour %}{% set _ = det.append('Colour: ' ~ l.colour) %}{% endif %}
+          {% if l.size %}{% set _ = det.append('Size: ' ~ l.size) %}{% endif %}
+          {% if l.barcode %}{% set _ = det.append('BC: ' ~ l.barcode) %}{% endif %}
+          {% if l.hsn_code %}{% set _ = det.append('HSN: ' ~ l.hsn_code) %}{% endif %}
+          {% if det %}<div class="muted small">{{ det | join(' · ') }}</div>{% endif %}
+          {% if l.rx_eye or l.rx_sph is not none %}
+            <div class="muted small">Rx {{ l.rx_eye or '—' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}</div>
+          {% endif %}
+        </td>
+        <td class="num">{{ "%.0f"|format(l.qty) }}</td>
+        <td class="num">{{ "%.0f"|format(l.delivered_qty) }}</td>
+        <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
+        <td class="num">{{ l.tax_rate }}</td>
+        <td class="num">{{ "%.2f"|format(l.line_total) }}</td>
+        {% if order.status in ('open', 'partial') %}
+        <td class="num">
+          {% set pend = l.qty - l.delivered_qty %}
+          {% if pend > 0 %}
+          <input type="number" name="deliver_{{ l.id }}" min="0" max="{{ pend }}" value="0" style="width:80px">
+          {% else %}<span class="muted">done</span>{% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if order.status in ('open', 'partial') %}
+    <div class="actions mt">
+      <button class="btn primary">Deliver &amp; Invoice</button>
+      <span class="muted">Each delivery creates a tax invoice and applies any customer advance automatically.</span>
+    </div>
+  </form>
+  {% endif %}
+  {% if order.note %}<p class="muted">Note: {{ order.note }}</p>{% endif %}
+</div>
+
+{% if deliveries %}
+<div class="card">
+  <h3>Invoices / deliveries</h3>
+  <table class="grid">
+    <thead><tr><th>Invoice</th><th>Date</th><th class="num">Total</th><th>Payment</th><th></th></tr></thead>
+    <tbody>
+      {% for s in deliveries %}
+      <tr>
+        <td><b>{{ s.number }}</b></td>
+        <td>{{ s.created_at.strftime('%d/%m/%Y') }}</td>
+        <td class="num">{{ "%.2f"|format(s.total) }}</td>
+        <td><span class="badge">{{ s.payment_method }}</span></td>
+        <td><a class="btn sm" href="/pos/receipt/{{ s.id }}">Receipt</a> <a class="btn sm" href="/pos/invoice/{{ s.id }}">Tax Invoice</a> <a class="btn sm" href="/payments/{{ s.id }}">Payment</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if order.status in ('open', 'partial') and cust %}
+<div class="card">
+  <h3>Take an advance on this order</h3>
+  <form method="post" action="/advances/add" class="form-row">
+    <input type="hidden" name="customer_id" value="{{ cust.id }}">
+    <input type="hidden" name="order_id" value="{{ order.id }}">
+    <input type="hidden" name="back" value="/orders/{{ order.id }}">
+    <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" min="1" required></div>
+    <div class="field"><label>Method</label>
+      <select name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI</option><option value="bank">Bank</option></select></div>
+    <div class="field grow"><label>Note</label><input name="note" value="Advance on {{ order.number }}"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary">Receive Advance</button></div>
+  </form>
+</div>
+{% endif %}
+
+{% if order.status in ('open', 'partial') %}
+<div class="card">
+  <form method="post" action="/orders/{{ order.id }}/cancel"
+        data-confirm="Cancel this order? Nothing has been booked to the ledger.">
+    <button class="btn secondary">Cancel Order</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

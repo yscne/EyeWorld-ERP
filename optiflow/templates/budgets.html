@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Budgets</h1>
+<div class="card">
+  <h3>Set / update a monthly budget line</h3>
+  <form method="post" action="/accounting/budgets" class="form-row">
+    <div class="field"><label>Cost center</label>
+      <select name="cost_center_id">{% for c in centers %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Expense account</label>
+      <select name="account_id">{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Month</label><input type="month" name="month" required></div>
+    <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" required></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>
+  </form>
+</div>
+<div class="card">
+  <h3>Budget lines</h3>
+  {% if rows %}
+  <table class="tbl"><thead><tr><th>Month</th><th>Cost center</th><th>Account</th><th class="num">Amount</th></tr></thead><tbody>
+    {% for b in rows %}
+    <tr>
+      <td class="mono">{{ b.month }}</td>
+      <td>{{ cc_map[b.cost_center_id].name if b.cost_center_id in cc_map else b.cost_center_id }}</td>
+      <td>{{ acc_map[b.account_id].name if b.account_id in acc_map else b.account_id }}</td>
+      <td class="num">{{ b.amount|money }}</td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<div class="empty">No budget lines yet. Add one above — see Budget vs Actual on the Cost Control page.</div>{% endif %}
+</div>
+{% endblock %}

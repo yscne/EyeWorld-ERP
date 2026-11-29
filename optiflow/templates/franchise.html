@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Franchise Management</h1>
+<div class="card form">
+  <h3>New agreement</h3>
+  <form method="post" action="/franchise" class="grid2">
+    <label>Branch <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} · {{ s.name }}</option>{% endfor %}</select></label>
+    <label>Franchisee <input name="franchisee_name"></label>
+    <label>Royalty % of net sales <input type="number" step="0.01" name="royalty_pct" value="5"></label>
+    <label>Fixed monthly ₹ <input type="number" step="0.01" name="fixed_monthly" value="0"></label>
+    <label>Marketing % <input type="number" step="0.01" name="marketing_pct" value="0"></label>
+    <label><input type="checkbox" name="mark_franchise" checked> mark branch as franchise</label>
+    <label>&nbsp;<button class="btn primary">Save Agreement</button></label>
+  </form>
+</div>
+<div class="card">
+  <h3>Active agreements</h3>
+  <table class="tbl"><thead><tr><th>Branch</th><th>Franchisee</th><th class="num">Royalty %</th><th class="num">Fixed ₹/mo</th><th class="num">Marketing %</th><th>Since</th></tr></thead><tbody>
+  {% for a in agreements %}<tr><td>{{ a.shop_id }}</td><td>{{ a.franchisee_name }}</td><td class="num">{{ a.royalty_pct }}%</td>
+    <td class="num">{{ a.fixed_monthly|inr }}</td><td class="num">{{ a.marketing_pct }}%</td><td>{{ a.start_date.strftime('%d/%m/%Y') }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No agreements yet.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card">
+  <h3>Royalty statement {{ '%02d'|format(mon) }}/{{ year }}</h3>
+  <table class="tbl"><thead><tr><th>Branch</th><th class="num">Net sales (excl. GST)</th><th class="num">Royalty</th><th class="num">Marketing</th><th class="num">Total payable</th></tr></thead><tbody>
+  {% for r in royalty_rows %}<tr><td>{{ r.shop.code if r.shop else r.agreement.shop_id }}</td>
+    <td class="num">{{ r.net_sales|inr }}</td><td class="num">{{ r.royalty|inr }}</td>
+    <td class="num">{{ r.marketing|inr }}</td><td class="num"><b>{{ (r.royalty + r.marketing)|inr }}</b></td></tr>
+  {% else %}<tr><td colspan="5" class="empty">No franchised branches — nothing to bill.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

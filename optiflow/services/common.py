@@ -1,0 +1,71 @@
+"""Shared business helpers: numbering, stock levels, cost layers."""
+from __future__ import annotations
+
+import re
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..models import StockMove
+
+
+def next_number(session: Session, table, prefix: str, field: str = "number",
+                sep: str = "-", width: int = 6) -> str:
+    last = session.execute(
+        select(getattr(table, field)).order_by(getattr(table, field).desc()).limit(1)
+    ).scalar()
+    n = 1
+    if last:
+        digits = re.sub(r"\D", "", str(last))
+        if digits:
+            n = int(digits) + 1
+    return f"{prefix}{sep}{n:0{width}d}"
+
+
+def stock_on_hand(session: Session, product_id: int, shop_id: int) -> float:
+    q = (
+        select(func.sum(StockMove.qty))
+        .where(StockMove.product_id == product_id, StockMove.shop_id == shop_id)
+    )
+    return session.execute(q).scalar() or 0.0
+
+
+def stock_map(session: Session, shop_id: int | None = None) -> dict[int, float]:
+    q = select(StockMove.product_id, func.sum(StockMove.qty)).group_by(StockMove.product_id)
+    if shop_id is not None:
+        q = q.where(StockMove.shop_id == shop_id)
+    return {pid: qty or 0.0 for pid, qty in session.execute(q).all()}
+
+
+# ------------------------------------------------------------- narrations
+_JUNK_WORDS = frozenset({
+    "test", "tests", "testing", "tested", "asdf", "asdfg", "qwer", "qwert",
+    "xyz", "abc", "abcd", "demo", "dummy", "sample", "na", "none", "nil",
+    "tmp", "temp", "junk", "blah", "foo", "bar", "zzz", "aaa", "bbb",
+    "xxx", "hello",
+})
+
+
+def validate_narration(raw: str, field_label: str = "Narration") -> str:
+    """Return '' when the narration looks genuine, else a human message.
+
+    Rule (business requirement): at least two words, every word carrying at
+    least two letters, and none of the words a known placeholder such as
+    "test". Keeps accident-free audit trails on stock/credit documents.
+    """
+    text = " ".join(str(raw or "").split())
+    if not text:
+        return f"{field_label} is required — please describe the reason."
+    words = text.split(" ")
+    if len(words) < 2:
+        return (f"{field_label} must be at least two words "
+                '(e.g. "damaged during display rearrange").')
+    for w in words:
+        letters = "".join(ch for ch in w if ch.isalpha())
+        if len(letters) < 2:
+            return (f"{field_label}: every word needs at least two letters "
+                    "— please describe the reason properly.")
+        if "".join(ch for ch in letters.lower() if ch.isalpha()) in _JUNK_WORDS:
+            return (f'{field_label}: "{w}" is not a genuine description — '
+                    "please write what actually happened.")
+    return ""

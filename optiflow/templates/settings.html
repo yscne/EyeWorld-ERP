@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }} <span class="tag-chip">admin only</span></h1>
+  <p class="sub">One place for everything configurable: your company profile (printed on every
+  report and invoice), the on-screen identity, and the print layout each audience sees.
+  Saving rewrites <code>{{ config_path }}</code> — the same human-editable file you can
+  change by hand. Changes apply immediately, no restart.</p>
+</div>
+{% if saved %}<div class="alert ok">Settings saved — config.yaml rewritten and applied.</div>{% endif %}
+
+<form method="post" action="/settings">
+<div class="card">
+  <h2>Company profile</h2>
+  <p class="hint">Used on invoices, quotations, purchase orders and every report header.
+  Branch-specific address / phone / GSTIN live per shop under <b>Network → Shops</b>.</p>
+  <div class="grid-form">
+    {% for key, label in company_fields %}
+    <div class="field {% if key in ('invoice_terms',) %}wide{% endif %}">
+      <label>{{ label }}</label>
+      {% if key in ('invoice_terms', 'invoice_note', 'registered_hq') %}
+      <textarea name="company_{{ key }}" rows="2">{{ c.get(key, '') }}</textarea>
+      {% else %}
+      <input name="company_{{ key }}" value="{{ c.get(key, '') }}">
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Application identity</h2>
+  <div class="grid-form">
+    <div class="field"><label>App name (browser title, login screen)</label>
+      <input name="app_name" value="{{ app.get('name', 'OptiFlow') }}"></div>
+    <div class="field"><label>Logo path or URL <small>(served from /static/… or an https URL)</small></label>
+      <input name="app_logo" value="{{ app.get('logo', '') }}"></div>
+    <div class="field wide"><label>Tagline</label>
+      <input name="app_tagline" value="{{ app.get('tagline', '') }}"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Report print layouts — per audience</h2>
+  <p class="hint">Every printed report picks an <b>audience</b> (below) and shows the
+  header/footer elements configured here. A report can be printed for a different audience
+  with <code>?for=customer|manager|director|vendor|auditor</code> — try it: each audience
+  gets its own header note, signature line and toggles.</p>
+  <table class="tbl">
+    <thead><tr>
+      <th>Audience</th><th>Header note</th><th>Footer note</th><th>Signature line</th>
+      {% for b in layout_bools %}<th class="num">{{ b.replace('show_', '').replace('_', ' ') }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for aud in audiences %}
+    {% set lay = layouts[aud] %}
+    <tr>
+      <td><b>{{ aud }}</b></td>
+      <td><input name="lay_{{ aud }}_note" value="{{ lay.header_note }}" style="min-width:220px"></td>
+      <td><input name="lay_{{ aud }}_footer" value="{{ lay.footer_note }}"></td>
+      <td><input name="lay_{{ aud }}_sign" value="{{ lay.signature_line }}"></td>
+      {% for b in layout_bools %}
+      <td class="num"><input type="checkbox" name="lay_{{ aud }}_{{ b }}" {% if lay.get(b) %}checked{% endif %}></td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <h3>Default audience per report</h3>
+  <p class="hint">Which layout a report uses when printed without an explicit
+  <code>?for=</code> choice.</p>
+  <div class="grid-form">
+    {% for key, label in default_reports %}
+    <div class="field"><label>{{ label }}</label>
+      <select name="default_{{ key }}">
+        {% for aud in audiences %}
+        <option value="{{ aud }}" {% if report_defaults.get(key, '') == aud %}selected{% endif %}>{{ aud }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <button class="btn primary" type="submit">Save all settings</button>
+  <a class="btn secondary" href="/settings">Discard</a>
+</div>
+</form>
+{% endblock %}

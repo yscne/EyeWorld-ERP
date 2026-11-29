@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">New Voucher</h1>
+<div class="card" style="max-width:760px">
+  <form method="post" action="/vouchers/new" id="voucherForm">
+    <div class="form-row">
+      <div class="field"><label>Kind</label>
+        <select name="kind" id="kind" onchange="kindChanged()">
+          <option value="receipt">Receipt (money in)</option>
+          <option value="payment">Payment (money out)</option>
+          <option value="contra">Contra (cash ↔ bank)</option>
+        </select></div>
+      <div class="field"><label>Mode</label>
+        <select name="mode" id="mode" onchange="kindChanged()">
+          <option value="cash">Cash</option>
+          <option value="bank">Bank</option>
+          <option value="upi">UPI</option>
+          <option value="card">Card</option>
+        </select></div>
+      <div class="field" id="toModeWrap" style="display:none"><label>To Mode</label>
+        <select name="to_mode" id="to_mode">
+          <option value="bank">Bank</option>
+          <option value="cash">Cash</option>
+          <option value="upi">UPI</option>
+          <option value="card">Card</option>
+        </select></div>
+      <div class="field"><label>Amount</label><input name="amount" id="amount" type="number" step="0.01" min="0.01" required></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Party Type</label>
+        <select name="party_type" id="party_type" onchange="partyChanged()">
+          <option value="">— none —</option>
+          <option value="customer">Customer</option>
+          <option value="supplier">Supplier</option>
+          <option value="staff">Staff</option>
+          <option value="other">Other</option>
+        </select></div>
+      <div class="field" id="custWrap" style="display:none"><label>Customer</label>
+        <select name="party_customer" id="party_customer">
+          {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+        </select></div>
+      <div class="field" id="suppWrap" style="display:none"><label>Supplier</label>
+        <select name="party_supplier" id="party_supplier">
+          {% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+        </select></div>
+      <div class="field grow"><label>Note</label><input name="note" placeholder="against invoice #, rent, etc."></div>
+      <input type="hidden" name="party_id" id="party_id" value="">
+    </div>
+
+    <div id="counterWrap">
+      <h3>Counter accounts (the other side)</h3>
+      <p class="muted small">Receipts credit these accounts; payments debit them. Amounts must sum to the voucher amount.</p>
+      <div id="clines"></div>
+      <button type="button" class="btn sm secondary" onclick="addLine()">+ Add counter line</button>
+    </div>
+    <input type="hidden" name="counter" id="counterField" value="[]">
+
+    <div class="actions mt">
+      <button class="btn primary">Post Voucher</button>
+      <span class="muted">Posting is blocked into closed financial years.</span>
+    </div>
+  </form>
+</div>
+<script>
+const ACCS = [
+  {% for a in accounts %}{"code": "{{ a.code }}", "name": "{{ a.name|e }}"}{% if not loop.last %},{% endif %}{% endfor %}
+];
+let n = 0;
+function kindChanged() {
+  const kind = document.getElementById('kind').value;
+  document.getElementById('toModeWrap').style.display = kind === 'contra' ? '' : 'none';
+  document.getElementById('counterWrap').style.display = kind === 'contra' ? 'none' : '';
+}
+function partyChanged() {
+  const t = document.getElementById('party_type').value;
+  document.getElementById('custWrap').style.display = t === 'customer' ? '' : 'none';
+  document.getElementById('suppWrap').style.display = t === 'supplier' ? '' : 'none';
+  const sel = t === 'customer' ? document.getElementById('party_customer')
+            : t === 'supplier' ? document.getElementById('party_supplier') : null;
+  document.getElementById('party_id').value = sel && sel.value ? sel.value : '';
+}
+document.getElementById('party_type').addEventListener('change', partyChanged);
+document.getElementById('party_customer').addEventListener('change', () => {
+  if (document.getElementById('party_type').value === 'customer') partyChanged(); });
+document.getElementById('party_supplier').addEventListener('change', () => {
+  if (document.getElementById('party_type').value === 'supplier') partyChanged(); });
+function addLine() {
+  n++;
+  const div = document.createElement('div');
+  div.className = 'form-row';
+  div.id = 'cl' + n;
+  div.innerHTML = `
+    <div class="field grow"><label>Account</label>
+      <select id="cacc${n}">${ACCS.map(a => `<option value="${a.code}">${a.code} — ${a.name}</option>`).join('')}</select></div>
+    <div class="field"><label>Amount</label><input id="camt${n}" type="number" step="0.01" min="0"></div>
+    <div class="field"><label>&nbsp;</label><button type="button" class="btn sm danger" onclick="document.getElementById('cl${n}').remove()">x</button></div>`;
+  document.getElementById('clines').appendChild(div);
+}
+document.getElementById('voucherForm').addEventListener('submit', () => {
+  if (document.getElementById('kind').value === 'contra') { return; }
+  const out = [];
+  for (let i = 1; i <= 50; i++) {
+    const acc = document.getElementById('cacc' + i);
+    if (!acc || !document.getElementById('cl' + i)) continue;
+    const amt = parseFloat(document.getElementById('camt' + i).value || 0);
+    if (acc.value && amt > 0) out.push({account: acc.value, amount: amt});
+  }
+  document.getElementById('counterField').value = JSON.stringify(out);
+});
+kindChanged();
+addLine();
+</script>
+{% endblock %}

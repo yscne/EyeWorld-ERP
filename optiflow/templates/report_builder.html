@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Ad-hoc Report Builder <span class="sub">pick a dataset, group it, aggregate it — no SQL needed</span></h1>
+
+<div class="card" style="max-width:860px">
+  <form method="post" action="/reports/builder/run">
+    <div class="form-row">
+      <div class="field"><label>Dataset</label>
+        <select name="dataset">
+          {% for k, label in datasets %}
+          <option value="{{ k }}" {% if ds_key == k %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field"><label>Group by (multi)</label>
+        <select name="group_by" multiple size="4">
+          {% for key, (label, attr) in columns.items() %}
+          <option value="{{ key }}" {% if key in group_keys %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field"><label>Aggregate</label>
+        <select name="agg_fn">
+          {% for fn in ("sum", "count", "avg", "max", "min") %}
+          <option value="{{ fn }}" {% if agg_fn == fn %}selected{% endif %}>{{ fn }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field"><label>of column</label>
+        <select name="agg_col">
+          {% for key, (label, attr) in columns.items() %}
+          <option value="{{ key }}" {% if agg_col == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}"></div>
+      <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}"></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Run report</button></div>
+    </div>
+  </form>
+  <p class="muted small">Tips: group by <b>shop</b> for branch comparisons; by <b>category</b> to see where money goes; add a date range for month closings. Multiple group keys stack (e.g. shop + category). Output is sorted by the aggregate descending and exportable as CSV.</p>
+</div>
+
+{% if ran %}
+<div class="card">
+  <h3>Result — {{ agg_label }}{% if headers %} by {{ headers|join(" + ")|lower }}{% endif %}</h3>
+  <table class="tbl">
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}<th class="num">{{ agg_label }}</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>{% for v in r %}<td class="{{ 'num' if loop.last else '' }}">{{ v }}</td>{% endfor %}</tr>
+      {% else %}<tr><td class="empty" colspan="2">No data for this selection.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Showing {{ rows|length }} group(s) — <a href="/reports/builder/export.csv?{{ export_q }}">download CSV</a></p>
+</div>
+{% endif %}
+{% endblock %}

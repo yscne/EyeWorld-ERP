@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Promotions &amp; Offers</h1>
+<p class="muted small">Promotions apply automatically at POS as a line discount while they
+are active — no cashier action needed. Scope them to one shop or the whole chain, set the
+date window, and end early any time; completed sales keep their original discount.</p>
+<div class="card">
+<details><summary class="muted">+ Create promotion</summary>
+  <form method="post" action="/promotions" class="form-row mt">
+    <div class="field"><label>Name *</label><input name="name" required placeholder="Summer frames -15%"></div>
+    <div class="field"><label>Shop</label><select name="shop_id"><option value="">all shops</option>{% for s in shops %}<option value="{{ s.id }}">{{ s.code }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Type</label><select name="kind"><option value="percent">percent off</option><option value="fixed">fixed amount off</option></select></div>
+    <div class="field"><label>Value</label><input name="value" type="number" step="0.01" required></div>
+    <div class="field"><label>Product (optional)</label><select name="product_id"><option value="">any product</option>{% for p in products %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Starts</label><input name="starts_on" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
+    <div class="field"><label>Ends</label><input name="ends_on" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Create</button></div>
+  </form>
+</details>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>Name</th><th>Scope</th><th>Discount</th><th>Window</th><th>Status</th><th></th></tr></thead><tbody>
+{% for p in rows %}
+<tr>
+  <td><b>{{ p.name }}</b></td>
+  <td>{{ p.shop_id or "all shops" }}{% if p.product_id %} &middot; product #{{ p.product_id }}{% endif %}</td>
+  <td>{{ p.value }}{{ '%' if p.kind == 'percent' else ' ₹' }}</td>
+  <td class="small">{{ p.starts_on.strftime('%d/%m/%Y') }} &rarr; {{ p.ends_on.strftime('%d/%m/%Y') if p.ends_on else 'open' }}</td>
+  <td><span class="badge {{ 'ok' if p.active else 'muted' }}">{{ 'active' if p.active else 'ended' }}</span></td>
+  <td>{% if p.active %}<form method="post" action="/promotions/{{ p.id }}/end" data-confirm="End promotion now? Items added to POS afterwards are charged at full price again." data-confirm-title="End promotion"><button class="btn sm danger">End now</button></form>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No promotions yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

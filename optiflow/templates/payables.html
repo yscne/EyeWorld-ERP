@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Invoice</th><th>Supplier</th><th class="num">Amount</th><th class="num">Paid</th><th>Status</th><th>Pay</th></tr></thead><tbody>
+{% for p in rows %}
+<tr>
+  <td class="mono">{{ p.number }}</td>
+  <td>{{ sups[p.supplier_id].name if p.supplier_id in sups else p.supplier_id }}</td>
+  <td class="num">{{ p.amount|money }}</td>
+  <td class="num">{{ p.paid|money }}</td>
+  <td><span class="badge {{ 'ok' if p.status == 'paid' else ('warn' if p.status == 'partial' else 'bad') }}">{{ p.status }}</span></td>
+  <td>
+    {% if p.status != 'paid' %}
+    <form method="post" action="/accounting/payables/{{ p.id }}/pay" class="actions">
+      <input name="amount" type="number" step="0.01" placeholder="amount" style="width:100px" required>
+      <button class="btn sm">Pay</button>
+    </form>
+    {% endif %}
+  </td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No payables — receive goods to create supplier invoices.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

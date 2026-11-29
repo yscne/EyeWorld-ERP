@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Contact Lens Subscriptions</h1>
+{% if due_soon %}
+<div class="card">
+  <h3>⏰ Due / due soon (next 14 days)</h3>
+  <table class="tbl"><tbody>
+  {% for s in due_soon %}<tr><td>{{ customers[s.customer_id].name if s.customer_id in customers else s.customer_id }}</td>
+      <td>{{ prods[s.product_id].name if s.product_id in prods else s.product_id }}</td>
+      <td class="num">{{ s.qty_per_cycle }} pcs</td>
+      <td class="{{ 'danger' if s.next_due <= now }}">due {{ s.next_due.strftime('%d/%m/%Y') }}</td>
+      <td class="actions">
+        <form method="post" action="/subscriptions/{{ s.id }}/status"><input type="hidden" name="status" value="paused"><button class="btn sm secondary">Pause</button></form>
+      </td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+<div class="card form">
+  <h3>New subscription</h3>
+  <form method="post" action="/subscriptions" class="grid2">
+    <label>Customer <select name="customer_id">{% for cid, c in customers.items() %}<option value="{{ cid }}">{{ c.name }}</option>{% endfor %}</select></label>
+    <label>Product <select name="product_id">{% for pid, p in prods.items() %}<option value="{{ pid }}">{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Cycle (months) <select name="cycle_months"><option>1</option><option>2</option><option>3</option><option>6</option><option>12</option></select></label>
+    <label>Qty per cycle <input type="number" step="0.01" name="qty_per_cycle" value="1"></label>
+    <label>Next due <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="next_due"></label>
+    <label>&nbsp;<button class="btn primary">Save</button></label>
+  </form>
+</div>
+<div class="card">
+  <table class="tbl"><thead><tr><th>Customer</th><th>Product</th><th>Cycle</th><th class="num">Qty</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>
+  {% for s in rows %}<tr><td>{{ customers[s.customer_id].name if s.customer_id in customers else s.customer_id }}</td>
+    <td>{{ prods[s.product_id].name if s.product_id in prods else s.product_id }}</td>
+    <td>{{ s.cycle_months }} mo</td><td class="num">{{ s.qty_per_cycle }}</td>
+    <td>{{ s.next_due.strftime('%d/%m/%Y') }}</td>
+    <td><span class="badge {{ 'success' if s.status=='active' else '' }}">{{ s.status }}</span></td>
+    <td class="actions">
+      {% if s.status == 'active' %}<form method="post" action="/subscriptions/{{ s.id }}/status"><input type="hidden" name="status" value="paused"><button class="btn sm secondary">Pause</button></form>
+      {% elif s.status == 'paused' %}<form method="post" action="/subscriptions/{{ s.id }}/status"><input type="hidden" name="status" value="active"><button class="btn sm success">Resume</button></form>{% endif %}
+    </td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No subscriptions yet.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

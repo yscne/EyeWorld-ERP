@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <form method="get" action="/reports/budgets" class="actions">
+    <input name="month" type="month" value="{{ month }}">
+    <button class="btn sm ghost">Show</button></form>
+</h1>
+<div class="card">
+  <details><summary class="muted">+ Set budget line</summary>
+    <form method="post" action="/reports/budgets" class="form-row mt">
+      <input type="hidden" name="month" value="{{ month }}">
+      <div class="field"><label>Account</label><select name="account_code">{% for a in accounts %}<option value="{{ a.code }}">{{ a.code }} &mdash; {{ a.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Shop</label><select name="shop_id"><option value="">all shops</option>{% for s in shops %}<option value="{{ s.id }}">{{ s.code }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" required></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>
+    </form>
+  </details>
+</div>
+<div class="card">
+<table class="tbl"><thead><tr><th>Account</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Variance</th><th>Used</th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td class="mono">{{ r.account.code }} &mdash; {{ r.account.name }}</td>
+    <td class="num">{{ r.budget|money }}</td><td class="num">{{ r.actual|money }}</td>
+    <td class="num {{ 'ok' if r.variance >= 0 else 'danger' }}">{{ r.variance|money }}</td>
+    <td>{% if r.pct is not none %}<span class="badge {{ 'ok' if r.pct <= 90 else ('warn' if r.pct <= 100 else 'danger') }}">{{ r.pct }}%</span>{% else %}&mdash;{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No budget lines for this month &mdash; add some above.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

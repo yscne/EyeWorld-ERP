@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+{% set print_title = "SALES ORDER" %}
+{% include "_print_header.html" with context %}
+<div class="card doc-sheet">
+  <div class="doc-head">
+    <div>
+      <h2 class="mb0">{{ order.number or ('Order #' ~ order.id) }}</h2>
+      <div class="muted">Status: {{ order.status }}{% if order.expected_date %} · expected {{ order.expected_date.strftime('%d/%m/%Y') }}{% endif %}</div>
+    </div>
+    <table class="tbl mono" style="max-width:340px">
+      <tr><td>Customer</td><td>{% if cust %}#{{ cust.id }} — {{ cust.name }}{% if cust.phone %} ({{ cust.phone }}){% endif %}{% else %}Walk-in{% endif %}</td></tr>
+      <tr><td>Date</td><td>{{ order.order_date.strftime('%d/%m/%Y') if order.order_date else order.created_at.strftime('%d/%m/%Y') }}</td></tr>
+    </table>
+  </div>
+  <table class="tbl mt">
+    <thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th>
+      <th class="num">Tax %</th><th class="num">Line total</th></tr></thead>
+    <tbody>
+      {% for l in lines %}
+      <tr><td>{{ loop.index }}</td><td>{{ l.description }}</td>
+        <td class="num">{{ "%.0f"|format(l.qty) }}</td>
+        <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
+        <td class="num">{{ l.tax_rate }}</td>
+        <td class="num">{{ "%.2f"|format(l.line_total) }}</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="5" class="num">Subtotal</td><td class="num">{{ "%.2f"|format(order.subtotal or 0) }}</td></tr>
+      <tr><td colspan="5" class="num">Tax</td><td class="num">{{ "%.2f"|format(order.tax or 0) }}</td></tr>
+      <tr class="grand"><td colspan="5" class="num"><b>TOTAL</b></td><td class="num"><b>{{ order.total|inr }}</b></td></tr>
+    </tfoot>
+  </table>
+  {% if order.note %}<p class="muted">Note: {{ order.note }}</p>{% endif %}
+  <div class="mt" style="display:flex;gap:120px;padding-top:40px">
+    <div class="muted small">Customer signature</div>
+    <div class="muted small">For {{ identity.name }}</div>
+  </div>
+</div>
+<div class="actions mt no-print">
+  <button class="btn primary" onclick="window.print()">🖨 Print</button>
+  <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
+  <a class="btn ghost" href="/orders/{{ order.id }}">← Back to order</a>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

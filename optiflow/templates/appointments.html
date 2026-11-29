@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Appointments <span class="sub">next 7 days</span></h1>
+<div class="card diag-band" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+  <div><b>Appointment Diary</b>
+    <span class="muted small" style="display:block">Gantt-style day view — one column per doctor, 30-minute slots</span></div>
+  <a class="btn" href="/appointments/day">☰ Open day diary</a>
+</div>
+<div class="card">
+  <details><summary class="muted">+ Book appointment</summary>
+    <form method="post" action="/appointments" class="form-row mt">
+      <div class="field"><label>Customer *</label>
+        <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Doctor</label>
+        <select name="doctor_id"><option value="">—</option>{% for d in doctors %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Slot *</label><input type="datetime-local" name="slot" required></div>
+      <div class="field"><label>Purpose</label>
+        <select name="purpose"><option>exam</option><option>fitting</option><option>consult</option><option>fieldtest</option><option>pickup</option></select></div>
+      <div class="field"><label>&nbsp;</label><button class="btn">Book</button></div>
+    </form>
+  </details>
+</div>
+<div class="card">
+{% if rows %}
+<table class="tbl"><thead><tr><th>Slot</th><th>Customer</th><th>Doctor</th><th>Purpose</th><th>Reminder</th><th>Status</th><th>Set</th></tr></thead><tbody>
+{% for a in rows %}
+<tr>
+  <td class="mono">{{ a.slot.strftime('%a %d %b %H:%M') }}</td>
+  <td><a href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else a.customer_id }}</a></td>
+  <td>{{ doctors[a.doctor_id].name if a.doctor_id in doctors else '—' }}</td>
+  <td>{{ a.purpose }}</td>
+  <td><span class="badge info">{{ a.reminder_channel }}</span></td>
+  <td><span class="badge {{ 'ok' if a.status == 'completed' else ('info' if a.status == 'booked' else 'danger') }}">{{ a.status }}</span></td>
+  <td>
+    <form method="post" action="/appointments/{{ a.id }}/status" class="form-row" style="gap:6px">
+      <select name="status">{% for st in ['booked','completed','no_show','cancelled'] %}
+        <option value="{{ st }}" {{ 'selected' if st == a.status }}>{{ st }}</option>{% endfor %}</select>
+      <button class="btn sm">Set</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}<div class="empty">No appointments this week.</div>{% endif %}
+</div>
+{% endblock %}

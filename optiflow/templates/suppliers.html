@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>Code</th><th>Name</th><th>Contact</th><th>Phone</th><th>Terms</th></tr></thead><tbody>
+{% for s in rows %}
+<tr><td class="mono">{{ s.code }}</td><td>{{ s.name }}</td><td>{{ s.contact }}</td><td>{{ s.phone }}</td><td class="muted">{{ s.payment_terms }}</td></tr>
+{% endfor %}
+</tbody></table>
+<h3 class="mt">Add supplier</h3>
+<form method="post" action="/suppliers" class="form-row">
+  <div class="field"><label>Code</label><input name="code" required></div>
+  <div class="field"><label>Name</label><input name="name" required></div>
+  <div class="field"><label>Contact</label><input name="contact"></div>
+  <div class="field"><label>Phone</label><input name="phone"></div>
+  <div class="field"><label>Terms</label><input name="payment_terms" value="30 days"></div>
+  <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+</form>
+</div>
+{% endblock %}

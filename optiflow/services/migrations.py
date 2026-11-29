@@ -1,0 +1,133 @@
+"""Lightweight runtime migrations for existing SQLite databases.
+
+create_all() only adds missing TABLES; it never adds columns to tables that
+already exist. When a phase ships new columns on existing tables, the additive
+list below ALTERs them in on startup so old nodes (e.g. an HQ database created
+before the finance phase) keep working without a rebuild.
+"""
+from __future__ import annotations
+
+import logging
+import sqlite3
+
+log = logging.getLogger("optiflow.migrate")
+
+# (table, column, sqlite type, default) — additive only, order-stable.
+ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
+    # phase 4 — employee master & payroll
+    ("staff", "emp_no", "VARCHAR(30)", "''"),
+    ("staff", "national_id", "VARCHAR(40)", "''"),
+    ("staff", "designation", "VARCHAR(80)", "''"),
+    ("staff", "joined_on", "DATETIME", "NULL"),
+    ("staff", "iban", "VARCHAR(40)", "''"),
+    ("staff", "bank", "VARCHAR(80)", "''"),
+    ("staff", "basic_salary", "FLOAT", "0"),
+    ("staff", "housing_allow", "FLOAT", "0"),
+    ("staff", "transport_allow", "FLOAT", "0"),
+    ("staff", "other_allow", "FLOAT", "0"),
+    ("staff", "gosi_rate", "FLOAT", "0.0975"),
+    ("staff", "advance_balance", "FLOAT", "0"),
+    # phase 4 — configurable taxation
+    ("products", "tax_rate_id", "INTEGER", "NULL"),
+    # phase 4 — input VAT on supplier invoices
+    ("grns", "vat_amount", "FLOAT", "0"),
+    # phase 5 — sales attribution, purchase commission, freelancers
+    ("sales", "seller_id", "INTEGER", "NULL"),
+    ("sales", "freelancer_id", "INTEGER", "NULL"),
+    ("grns", "purchaser_id", "INTEGER", "NULL"),
+    ("commissions", "payee_type", "VARCHAR(12)", "'staff'"),
+    ("commissions", "kind", "VARCHAR(12)", "'sale'"),
+    ("commissions", "paid", "INTEGER", "0"),
+    ("commissions", "note", "VARCHAR(160)", "''"),
+    # phase 7 — forced first-login password change
+    ("users", "must_change_password", "INTEGER", "0"),
+    ("customers", "referred_by", "INTEGER", "NULL"),
+    # phase 7 — asset register upgrades
+    ("assets", "asset_type_id", "INTEGER", "NULL"),
+    ("assets", "assigned_to", "VARCHAR(120)", "''"),
+    # phase 8 — purchase invoices link payables to the supplier invoice
+    ("payables", "invoice_id", "INTEGER", "NULL"),
+    # phase 8 — sales orders link invoices; advances track refunds
+    ("sales", "order_id", "INTEGER", "NULL"),
+    ("customer_advances", "refunded", "FLOAT", "0"),
+    ("quotations", "order_id", "INTEGER", "NULL"),
+    # phase 8 — Rx values captured per invoice/quotation line
+    ("sale_lines", "rx_eye", "VARCHAR(4)", "''"),
+    ("sale_lines", "rx_sph", "FLOAT", "NULL"),
+    ("sale_lines", "rx_cyl", "FLOAT", "NULL"),
+    ("sale_lines", "rx_axis", "FLOAT", "NULL"),
+    ("sale_lines", "rx_add", "FLOAT", "NULL"),
+    ("sale_lines", "rx_dia", "FLOAT", "NULL"),
+    ("sale_lines", "rx_bc", "FLOAT", "NULL"),
+    ("quotation_lines", "rx_eye", "VARCHAR(4)", "''"),
+    ("quotation_lines", "rx_sph", "FLOAT", "NULL"),
+    ("quotation_lines", "rx_cyl", "FLOAT", "NULL"),
+    ("quotation_lines", "rx_axis", "FLOAT", "NULL"),
+    ("quotation_lines", "rx_add", "FLOAT", "NULL"),
+    ("quotation_lines", "rx_dia", "FLOAT", "NULL"),
+    ("quotation_lines", "rx_bc", "FLOAT", "NULL"),
+    # advances may be scoped to a sales order (applied first on delivery)
+    ("customer_advances", "order_id", "INTEGER", "NULL"),
+    # phase 9 — richer purchase invoices (paper-invoice fields, image 1/2)
+    ("purchase_invoices", "purchase_mode", "VARCHAR(12)", "'credit'"),
+    ("purchase_invoice_lines", "particulars", "VARCHAR(200)", "''"),
+    ("purchase_invoice_lines", "brand", "VARCHAR(60)", "''"),
+    ("purchase_invoice_lines", "model", "VARCHAR(60)", "''"),
+    ("purchase_invoice_lines", "colour", "VARCHAR(40)", "''"),
+    ("purchase_invoice_lines", "size", "VARCHAR(20)", "''"),
+    ("purchase_invoice_lines", "barcode", "VARCHAR(40)", "''"),
+    ("purchase_invoice_lines", "sales_rate", "FLOAT", "0"),
+    ("purchase_invoice_lines", "rx_eye", "VARCHAR(4)", "''"),
+    ("purchase_invoice_lines", "rx_sph", "FLOAT", "NULL"),
+    ("purchase_invoice_lines", "rx_cyl", "FLOAT", "NULL"),
+    ("purchase_invoice_lines", "rx_axis", "FLOAT", "NULL"),
+    ("purchase_invoice_lines", "rx_add", "FLOAT", "NULL"),
+    # phase 9 — product master carries model/colour/size
+    ("products", "model", "VARCHAR(60)", "''"),
+    ("products", "colour", "VARCHAR(40)", "''"),
+    ("products", "size", "VARCHAR(20)", "''"),
+    # phase 10 — sales order lines carry the same optical/paper fields
+    ("sales_order_lines", "brand", "VARCHAR(60)", "''"),
+    ("sales_order_lines", "model", "VARCHAR(60)", "''"),
+    ("sales_order_lines", "colour", "VARCHAR(40)", "''"),
+    ("sales_order_lines", "size", "VARCHAR(20)", "''"),
+    ("sales_order_lines", "barcode", "VARCHAR(40)", "''"),
+    ("sales_order_lines", "hsn_code", "VARCHAR(12)", "''"),
+    ("sales_order_lines", "rx_eye", "VARCHAR(4)", "''"),
+    ("sales_order_lines", "rx_sph", "FLOAT", "NULL"),
+    ("sales_order_lines", "rx_cyl", "FLOAT", "NULL"),
+    ("sales_order_lines", "rx_axis", "FLOAT", "NULL"),
+    ("sales_order_lines", "rx_add", "FLOAT", "NULL"),
+    # phase 10c — back-to-back procurement (SO → multiple POs)
+    ("po_lines", "source_so_line_id", "INTEGER", "NULL"),
+    # phase 10b — separate doctor / optometrist on eye exams
+    ("eye_exams", "optometrist_id", "INTEGER", "NULL"),
+]
+
+
+def _table_columns(con: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
+
+
+def run(engine) -> None:
+    """Apply pending additive column migrations on the given engine."""
+    raw = engine.raw_connection()
+    try:
+        con = raw.cursor if hasattr(raw, "cursor") else raw
+        # sqlite3 DBAPI connection vs SQLAlchemy raw connection proxy
+        conn = raw.connection if hasattr(raw, "connection") else raw
+        cur = conn.cursor()
+        changed = 0
+        for table, column, ctype, default in ADDITIVE_COLUMNS:
+            existing = {row[1] for row in cur.execute(f"PRAGMA table_info({table})").fetchall()}
+            if not existing:
+                continue  # table not created yet; create_all handles it
+            if column in existing:
+                continue
+            cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ctype} DEFAULT {default}")
+            changed += 1
+        if changed:
+            conn.commit()
+            log.info("schema migration: added %d column(s)", changed)
+    finally:
+        raw.close()

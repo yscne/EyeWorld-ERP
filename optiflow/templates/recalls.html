@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Recall Due List <span class="sub">next 60 days</span></h1>
+<div class="card">
+{% if rows %}
+<table class="tbl"><thead><tr><th>Due</th><th>Customer</th><th>Phone</th><th>Last exam</th><th>Channel</th><th></th></tr></thead><tbody>
+{% for r in rows %}
+<tr>
+  <td class="{{ 'danger' if r.exam.recall_date < now }}">{{ r.exam.recall_date.strftime('%d/%m/%Y') }}</td>
+  <td><a href="/customers/{{ r.customer.id }}">{{ r.customer.name }}</a></td>
+  <td class="mono">{{ r.customer.phone or '—' }}</td>
+  <td class="muted">{{ r.exam.exam_date.strftime('%d/%m/%Y') }}</td>
+  <td><span class="badge info">{{ r.customer.preferred_channel }}</span></td>
+  <td><a class="btn sm secondary" href="/appointments">Book</a></td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<div class="empty">No recalls due in the next 60 days.</div>
+{% endif %}
+</div>
+{% endblock %}

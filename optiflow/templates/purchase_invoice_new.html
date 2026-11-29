@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+{% if grn %}
+<div class="callout info">Prefilled from <b>{{ grn.number }}</b> — check quantities and prices against the supplier's paper bill, then set the invoice number.</div>
+{% elif po %}
+<div class="callout info">Prefilled from <b>PO lines</b> — no goods receipt exists yet; the bill will be booked as a payable without stock movement.</div>
+{% endif %}
+<div class="card">
+  <form method="post" action="/purchasing/invoices/new" id="pinvForm">
+    <div class="form-row">
+      <div class="field"><label>Supplier</label>
+        <select name="supplier_id" {% if grn %}data-locked="{{ grn.supplier_id }}"{% endif %}>
+          {% for s in suppliers %}<option value="{{ s.id }}" {{ 'selected' if grn and s.id == grn.supplier_id }}>{{ s.name }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label>Supplier Invoice No</label><input name="supplier_inv_no" required placeholder="e.g. INV-2291"></div>
+      <div class="field"><label>Invoice Date</label><input name="supplier_inv_date" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
+      <div class="field"><label>Due Date</label><input name="due_date" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Linked Order (PO)</label>
+        {% if po or grn %}
+        <select disabled><option>#{{ (grn.po_id if grn else po.id) }} — fixed by flow</option></select>
+        <input type="hidden" name="po_id" value="{{ (grn.po_id if grn else po.id) or 0 }}">
+        {% else %}
+        <select name="po_id" id="poSel">
+          <option value="0">— none (free invoice) —</option>
+          {% for p in open_pos %}<option value="{{ p.id }}">{{ p.number }} · {{ '%.2f'|format(p.total) }}</option>{% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      <div class="field"><label>Purchase Mode</label>
+        <select name="purchase_mode"><option value="credit">Credit</option><option value="cash">Cash</option></select></div>
+      <div class="field"><label>Invoice Discount (amount)</label><input name="discount" type="number" step="0.01" value="0"></div>
+      <div class="field"><label>Freight / Charges</label><input name="charges" type="number" step="0.01" value="0"></div>
+      <div class="field grow"><label>Note</label><input name="note"></div>
+      <input type="hidden" name="grn_id" value="{{ grn.id if grn else 0 }}">
+      {% if po or grn %}{% else %}<input type="hidden" name="po_id" id="poHidden" value="0">{% endif %}
+    </div>
+    <h3>Lines</h3>
+    <div id="lines"></div>
+    <div class="actions mt">
+      <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>
+      <button class="btn primary">Post Invoice</button>
+    </div>
+    <input type="hidden" name="lines" id="linesField">
+  </form>
+</div>
+<script>
+let n = 0;
+const PRODS = [
+  {% for p in products %}{"id": {{ p.id }}, "name": {{ p.name | tojson }}, "sku": {{ p.sku | tojson }}, "cost": {{ '%.2f' | format(p.cost or 0) }}, "tax": {{ '%.2f' | format((p.tax_rate or 0) * 100) }}, "hsn": {{ p.hsn_code | tojson }}, "brand": {{ (p.brand.name if p.brand else '') | tojson }}, "model": {{ p.model | tojson }}, "colour": {{ p.colour | tojson }}, "size": {{ p.size | tojson }}, "barcode": {{ p.barcode | tojson }}, "price": {{ '%.2f' | format(p.price or 0) }}, "cat": {{ ((p.category.name if p.category else '') ~ ((' / ' ~ p.category.parent.name) if p.category and p.category.parent else '')) | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
+];
+const PREFILL = {{ prefill | tojson }};
+const PO_DATA = {{ po_data | tojson }};
+function addLine(pre) {
+  n++;
+  const div = document.createElement('div');
+  div.className = 'form-row';
+  div.id = 'ln' + n;
+  div.innerHTML = `
+    <div class="field grow"><label>Product</label>
+      <select id="prod${n}">${PRODS.map(p => `<option value="${p.id}" data-cost="${p.cost}" data-tax="${p.tax}" data-hsn="${p.hsn}" data-brand="${p.brand}" data-model="${p.model}" data-colour="${p.colour}" data-size="${p.size}" data-barcode="${p.barcode}" data-price="${p.price}" data-cat="${p.cat}">${p.sku} — ${p.name}</option>`).join('')}</select></div>
+    <div class="field"><label>Qty</label><input id="qty${n}" type="number" min="0" step="1" value="1"></div>
+    <div class="field"><label>Unit cost</label><input id="cost${n}" type="number" step="0.01"></div>
+    <div class="field"><label>Sales rate</label><input id="srate${n}" type="number" step="0.01"></div>
+    <div class="field"><label>Disc %</label><input id="disc${n}" type="number" step="0.01" value="0"></div>
+    <div class="field"><label>Tax %</label><input id="tax${n}" type="number" step="0.01"></div>
+    <div class="field"><label>HSN</label><input id="hsn${n}"></div>
+    <div class="field"><label>Brand</label><input id="brand${n}"></div>
+    <div class="field"><label>Model</label><input id="model${n}"></div>
+    <div class="field"><label>Colour</label><input id="colour${n}"></div>
+    <div class="field"><label>Size</label><input id="size${n}"></div>
+    <div class="field"><label>Barcode</label><input id="barcode${n}"></div>
+    <div class="field"><label>Category</label><input id="cat${n}" readonly title="category / sub-category from product master"></div>
+    <div class="field"><label>L/R</label><input id="eye${n}" maxlength="4" placeholder="L/R"></div>
+    <div class="field"><label>SPH</label><input id="sph${n}" type="number" step="0.25"></div>
+    <div class="field"><label>Cyl</label><input id="cyl${n}" type="number" step="0.25"></div>
+    <div class="field"><label>Axis</label><input id="axis${n}" type="number" step="1" min="0" max="179"></div>
+    <div class="field"><label>+Add</label><input id="add${n}" type="number" step="0.25"></div>
+    <div class="field"><label>Line gross</label><span id="linetotal${n}" class="line-total">0.00</span></div>`;
+  document.getElementById('lines').appendChild(div);
+  const sel = div.querySelector('select');
+  const costIn = div.querySelector('input[id^=cost]');
+  const taxIn = div.querySelector('input[id^=tax]');
+  const hsnIn = div.querySelector('input[id^=hsn]');
+  const totalOut = div.querySelector('span[id^=linetotal]');
+  // pre.unit_cost / pre.tax_rate only seed the FIRST render — after that the
+  // picked product drives cost/tax, so changed products refresh the totals.
+  let pinned = !!(pre && (pre.unit_cost !== undefined || pre.tax_rate !== undefined));
+  const recompute = () => {
+    const q = +div.querySelector('input[id^=qty]').value || 0;
+    const c = +costIn.value || 0;
+    const d = +div.querySelector('input[id^=disc]').value || 0;
+    const gross = q * c * (1 - d / 100);
+    totalOut.textContent = gross.toLocaleString(undefined, {minimumFractionDigits: 2});
+  };
+  const sync = () => {
+    const o = sel.selectedOptions[0].dataset;
+    costIn.value = pinned && pre.unit_cost ? Number(pre.unit_cost).toFixed(2) : o.cost;
+    if (!(pinned && pre.tax_rate)) taxIn.value = o.tax;
+    hsnIn.value = o.hsn;
+    if (!(pre && pre.brand)) div.querySelector('input[id^=brand]').value = o.brand;
+    if (!(pre && pre.model)) div.querySelector('input[id^=model]').value = o.model;
+    if (!(pre && pre.colour)) div.querySelector('input[id^=colour]').value = o.colour;
+    if (!(pre && pre.size)) div.querySelector('input[id^=size]').value = o.size;
+    if (!(pre && pre.barcode)) div.querySelector('input[id^=barcode]').value = o.barcode;
+    div.querySelector('input[id^=cat]').value = o.cat;
+    if (!(pre && pre.sales_rate)) div.querySelector('input[id^=srate]').value = o.price;
+    recompute();  // product changed → line gross must follow
+  };
+  sel.onchange = sync;
+  if (pre) {
+    if (pre.qty !== undefined) div.querySelector('input[id^=qty]').value = pre.qty;
+    if (pre.tax_rate !== undefined) taxIn.value = pre.tax_rate;
+    if (pre.product_id) sel.value = pre.product_id;
+    for (const k of ["brand", "model", "colour", "size"]) {
+      if (pre[k]) { const el = document.getElementById(k + n); if (el && !el.value) el.value = pre[k]; }
+    }
+    if (pre.sales_rate) div.querySelector('input[id^=srate]').value = pre.sales_rate;
+    if (pre.rx_eye) div.querySelector('input[id^=eye]').value = pre.rx_eye;
+    if (pre.rx_sph !== undefined && pre.rx_sph !== null) div.querySelector('input[id^=sph]').value = pre.rx_sph;
+    if (pre.rx_cyl !== undefined && pre.rx_cyl !== null) div.querySelector('input[id^=cyl]').value = pre.rx_cyl;
+    if (pre.rx_axis !== undefined && pre.rx_axis !== null) div.querySelector('input[id^=axis]').value = pre.rx_axis;
+    if (pre.rx_add !== undefined && pre.rx_add !== null) div.querySelector('input[id^=add]').value = pre.rx_add;
+  }
+  sync();
+  pinned = false;  // seed only — later product picks drive cost/tax
+  div.querySelector('input[id^=qty]').addEventListener('input', recompute);
+  costIn.addEventListener('input', recompute);
+  div.querySelector('input[id^=disc]').addEventListener('input', recompute);
+}
+function collect() {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const prod = document.getElementById('prod' + i);
+    if (!prod) continue;
+    const num = id => { const el = document.getElementById(id + i); return el && el.value !== '' ? +el.value : null; };
+    out.push({product_id: +prod.value, qty: +document.getElementById('qty' + i).value,
+              unit_cost: +document.getElementById('cost' + i).value,
+              sales_rate: num('srate') || 0,
+              discount: +document.getElementById('disc' + i).value,
+              tax_rate: +document.getElementById('tax' + i).value,
+              hsn_code: document.getElementById('hsn' + i).value,
+              brand: document.getElementById('brand' + i).value,
+              model: document.getElementById('model' + i).value,
+              colour: document.getElementById('colour' + i).value,
+              size: document.getElementById('size' + i).value,
+              barcode: document.getElementById('barcode' + i).value,
+              rx_eye: document.getElementById('eye' + i).value,
+              rx_sph: num('sph'), rx_cyl: num('cyl'), rx_axis: num('axis'), rx_add: num('add')});
+  }
+  document.getElementById('linesField').value = JSON.stringify(out);
+}
+document.getElementById('pinvForm').addEventListener('submit', function(e) {
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const prod = document.getElementById('prod' + i);
+    if (!prod) continue;
+    const num = id => { const el = document.getElementById(id + i); return el && el.value !== '' ? +el.value : null; };
+    const qty = +document.getElementById('qty' + i).value;
+    if (!qty || qty <= 0) continue;
+    out.push({product_id: +prod.value, qty: qty,
+              unit_cost: +document.getElementById('cost' + i).value,
+              sales_rate: num('srate') || 0,
+              discount: +document.getElementById('disc' + i).value,
+              tax_rate: +document.getElementById('tax' + i).value,
+              hsn_code: document.getElementById('hsn' + i).value,
+              brand: document.getElementById('brand' + i).value,
+              model: document.getElementById('model' + i).value,
+              colour: document.getElementById('colour' + i).value,
+              size: document.getElementById('size' + i).value,
+              barcode: document.getElementById('barcode' + i).value,
+              rx_eye: document.getElementById('eye' + i).value,
+              rx_sph: num('sph'), rx_cyl: num('cyl'), rx_axis: num('axis'), rx_add: num('add')});
+  }
+  if (!out.length) {
+    e.preventDefault();
+    alert('Add at least one product line with a quantity greater than zero before saving.');
+    return false;
+  }
+  document.getElementById('linesField').value = JSON.stringify(out);
+});
+if (PREFILL.length) PREFILL.forEach(p => addLine(p)); else addLine();
+
+// Picking a PO loads its lines into the grid and pins the supplier —
+// the invoice should mirror the order, then be adjusted to the paper bill.
+const poSel = document.getElementById('poSel');
+if (poSel) poSel.addEventListener('change', function () {
+  const po = PO_DATA[this.value];
+  if (!po) return;
+  document.getElementById('lines').innerHTML = '';
+  n = 0;
+  (po.lines && po.lines.length ? po.lines : [null]).forEach(l => addLine(l));
+  const sup = document.querySelector('select[name="supplier_id"]');
+  if (sup && po.supplier_id) sup.value = String(po.supplier_id);
+});
+</script>
+{% endblock %}

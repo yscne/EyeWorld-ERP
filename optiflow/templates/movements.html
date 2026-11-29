@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }} <span class="sub">append-only ledger</span></h1>
+<div class="card">
+<table class="tbl"><thead><tr><th>When</th><th>Product</th><th class="num">Qty</th><th class="num">Unit cost</th><th>Reason</th><th>Ref</th><th>Note</th></tr></thead><tbody>
+{% for m in rows %}
+<tr>
+  <td class="muted">{{ m.moved_at.strftime('%d/%m/%Y %H:%M') }}</td>
+  <td>{{ pname[m.product_id].name if m.product_id in pname else m.product_id }}</td>
+  <td class="num">{{ m.qty }}</td>
+  <td class="num">{{ m.unit_cost|money }}</td>
+  <td><span class="badge info">{{ m.reason }}</span></td>
+  <td class="muted">{{ m.ref_type }}#{{ m.ref_id }}</td>
+  <td class="muted">{{ m.note }}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

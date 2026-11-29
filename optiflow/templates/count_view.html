@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Count {{ sc.number }} <span class="badge {{ 'ok' if sc.status == 'posted' else 'warn' }}">{{ sc.status }}</span></h1>
+{% if sc.status == 'posted' %}
+<div class="kpis"><div class="kpi"><div class="kpi-label">Posted variance value</div>
+  <div class="kpi-value {{ 'danger' if sc.variance_value < 0 }}">{{ sc.variance_value|money }}</div></div></div>
+{% endif %}
+<div class="card">
+<form method="post" action="/counts/{{ sc.id }}/save">
+<table class="tbl"><thead><tr><th>Product</th><th class="num">System</th><th class="num">Counted</th><th class="num">Unit cost</th><th class="num">Variance</th></tr></thead><tbody>
+{% for ln in lines %}
+<tr>
+  <td>{{ ln.name }} <span class="mono muted small">{{ ln.sku }}</span></td>
+  <td class="num">{{ ln.system_qty }}</td>
+  <td class="num">{% if sc.status == 'open' %}<input name="qty_{{ ln.product_id }}" type="number" step="0.01" value="{{ ln.counted_qty }}" style="width:100px">{% else %}{{ ln.counted_qty }}{% endif %}</td>
+  <td class="num">{% if sc.status == 'open' %}<input name="cost_{{ ln.product_id }}" type="number" step="0.01" value="{{ ln.unit_cost }}" style="width:110px">{% else %}{{ ln.unit_cost|money }}{% endif %}</td>
+  <td class="num {{ 'danger' if ln.variance < 0 else ('ok' if ln.variance > 0 else '') }}">{{ ln.variance }}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% if sc.status == 'open' %}
+<button class="btn ghost">Save counted quantities</button>
+{% endif %}
+</form>
+{% if sc.status == 'open' %}
+<form method="post" action="/counts/{{ sc.id }}/post" class="mt">
+  <button class="btn warn">Post count &mdash; adjust stock &amp; ledger</button>
+</form>
+{% endif %}
+</div>
+{% endblock %}

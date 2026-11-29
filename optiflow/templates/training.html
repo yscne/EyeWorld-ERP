@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if reset_done %}
+<div class="alert" style="background:#e8f7ee;border-left:4px solid #1a7f4b">
+  <b>Reset complete.</b> {{ reset_total }} transaction rows cleared — the chart of accounts and all
+  master data (products, customers, suppliers, staff, shops, users, cost centers, tax settings) are untouched.
+  The ledger is back to a clean slate: opening balances (if any) remain, so the trial balance still nets to 0.00.
+  <ul style="margin:8px 0 0 18px">{% for line in reset_summary %}<li>{{ line }}</li>{% endfor %}</ul>
+  Next: post your first document — start with a
+  <a href="/pos">POS sale</a> or a <a href="/purchasing/new">purchase order</a>,
+  or follow the <a href="/help/training">guided training</a>.
+</div>
+{% endif %}
+<div class="card" style="max-width:760px">
+  <h3>What this does</h3>
+  <p>Generates a realistic <b>trading history</b> for this node so you can explore every report with meaningful numbers:</p>
+  <ul>
+    <li>Opening stock delivery + monthly supplier restocks (with landed costs)</li>
+    <li>6–12 sales per day across frames, sunglasses, lenses, contact lenses, solutions, accessories
+        <b>and the five services</b> (eye test, doctor consultation, contact-lens fitting,
+        frame adjustment, visual field test)</li>
+    <li>Some sales on customer credit (accounts receivable), plus a few <b>refunds</b></li>
+    <li><b>Eye exams</b> with optometry fields + recalls, <b>contact-lens fits</b>
+        (one already expired), <b>spectacle prescriptions</b> on customer files, and
+        <b>medical prescriptions</b> (doctor-issued, with medicines/tests master)</li>
+    <li><b>Warranties</b> on frame sales with claims, <b>repair/service tickets</b> (free warranty &amp; paid),
+        <b>lab jobs</b> for progressive lens orders</li>
+    <li><b>Insurance claims</b> across Bupa / Tawuniya / MedGulf in every state
+        (paid, approved, rejected, submitted)</li>
+    <li>Upcoming <b>appointments</b> and <b>loyalty</b> points earned + one redemption</li>
+    <li><b>Back-office ops</b> — approval rules &amp; requests (pending/approved/rejected),
+        follow-up <b>tasks</b>, message <b>templates &amp; logs</b> (SMS/WhatsApp),
+        customer <b>communication history</b>, date-ranged <b>promotions</b> and the
+        <b>price-change audit trail</b></li>
+    <li><b>People &amp; compliance</b> — leave requests in every workflow state with
+        yearly <b>entitlement balances</b>, 45 days of <b>attendance</b>, a staff loan, and
+        <b>staff documents</b> (Iqama/passport/certificates) feeding the Compliance Register</li>
+    <li><b>Franchise &amp; royalties</b> — one branch operates as a franchise with
+        royalty % + fixed monthly terms</li>
+    <li><b>All branches trade</b> — the loader provisions the chain up to
+        <b>6 shops</b> (each with manager, sales staff and a purchaser), then
+        generates trading for every branch: opening stock, restocks, daily sales</li>
+    <li><b>Commissions &amp; incentives</b> — ~80% of sales carry a named
+        salesperson (margin %), ~12% credit a freelance promoter (sale-value %),
+        and every purchase earns the buyer their purchase commission</li>
+    <li>Month-end expenses <b>tagged to cost centers &amp; cost elements</b>
+        (direct vs indirect — see Cost Control), plus depreciation</li>
+    <li><b>Budget headers &amp; lines</b> for the current month (Budget vs Actual),
+        and the <b>tax settings</b> profile (VAT/GST) preconfigured</li>
+  </ul>
+  <div class="note" style="background:var(--brand-softer);border-left:4px solid var(--brand);padding:12px 16px;border-radius:0 8px 8px 0">
+    <b>The P&amp;L story:</b> month 1 trades steadily, month 2 is a <i>renovation month</i>
+    (fewer customers, renovation &amp; relaunch costs → a loss), month 3 is the
+    <i>post-launch boom</i> (+35% traffic, extra lab fees → strong profit).
+    Open <a href="/accounting/pnl">Profit &amp; Loss</a> afterwards to see the arc.
+  </div>
+  <form method="post" action="/reports/training/load" class="actions mt">
+    <select name="months" style="width:120px">
+      <option value="1">1 month</option>
+      <option value="2">2 months</option>
+      <option value="3" selected>3 months</option>
+    </select>
+    <select name="shops" style="width:150px">
+      <option value="0">this shop only</option>
+      <option value="3">3 shops (existing)</option>
+      <option value="6" selected>6 shops (full chain)</option>
+    </select>
+    <label class="chk"><input type="checkbox" name="reset"> Reset ledger first (wipe sales &amp; journals, keep customers &amp; products)</label>
+    <button class="btn">Load trading history</button>
+    <a class="btn secondary" href="/help/training">Open the training guide</a>
+  </form>
+  <p class="muted mt">Takes ~1–3 minutes for the 6-shop chain. Afterwards you'll be returned to the Dashboard and
+  can open <a href="/accounting/pnl">Profit &amp; Loss</a>, the
+  <a href="/accounting/costing">Cost Control</a> page or the
+  <a href="/reports">Management Reports</a>.</p>
+</div>
+
+<div class="card" style="max-width:760px;margin-top:16px;border:1px solid #e4b6b6">
+  <h3 style="color:#a12626">Reset data — clear all transactions</h3>
+  <p>Wipes <b>every transaction</b> on this node: sales, purchases, journals, vouchers, expenses,
+  exams, orders, stock movements, payroll… — everything posted after go-live.
+  <b>Master data is kept</b>: chart of accounts, products &amp; prices, customers, suppliers,
+  staff, shops, users, cost centers/elements, doctors, insurance providers and tax settings.</p>
+  <ul>
+    <li>Use this to <b>start the training exercises from a clean slate</b> (see the
+        <a href="/help/training">training guide</a>), or to clear practice postings before go-live.</li>
+    <li>Customer loyalty points &amp; tiers are zeroed back to silver.</li>
+    <li>Cannot be undone — export anything you want to keep first
+        (<a href="/reports/export/sales.xlsx">sales</a>,
+        <a href="/accounting/export/gl.xlsx">ledger (xlsx)</a>,
+        <a href="/backup">backup</a>).</li>
+  </ul>
+  <form method="post" action="/reports/training/reset" class="actions mt"
+        data-confirm="Wipe ALL transactions on this node? Master data is kept. This cannot be undone.">
+    <input name="confirm" placeholder="Type RESET to confirm" required
+           style="width:220px;text-transform:uppercase">
+    <button class="btn" style="background:#a12626">Reset all transactions</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,14 @@
+runtime/ — optional Python runtime drop folder
+==============================================
+
+You do NOT need anything here if the machine already has Python 3.10+,
+or if the machine is online (Windows installer downloads the runtime
+automatically).
+
+For OFFLINE Windows machines, put one of these here (do not unpack):
+
+  python-3.12.10-embed-amd64.zip
+  https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+
+install.py will detect it, unpack it, bootstrap pip from the bundled
+wheel and install all dependencies from wheels\win\ — fully offline.

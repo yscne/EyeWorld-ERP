@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set print_title = "General Ledger" %}
+{% set print_period = 'Last 100 entries · as of today' %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">{{ page_title }}
+  <a class="btn secondary no-print" href="/accounting/trial-balance">Trial Balance</a>
+  <a class="btn secondary no-print" href="/accounting/pnl">P&L</a>
+  <a class="btn secondary no-print" href="/accounting/balance-sheet">Balance Sheet</a>
+  <a class="btn no-print" href="/accounting/journal">Manual Journal</a>
+  <a class="btn no-print" href="/accounting/journal/import">Import CSV</a>
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/gl.xlsx">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/gl.csv">Export CSV</a>
+</h1>
+{% if request.query_params.get('imported') %}
+<div class="card no-print" style="border-left:4px solid var(--brand)">
+  <b>{{ request.query_params.get('imported') }}</b> journal entr{{ 'y' if request.query_params.get('imported') == '1' else 'ies' }} imported
+  {% if request.query_params.get('skipped') %} · <b>{{ request.query_params.get('skipped') }}</b> skipped (see the import page rules){% endif %}
+</div>
+{% endif %}
+<div class="card">
+<table class="tbl"><thead><tr><th>Entry</th><th>Date</th><th>Memo</th><th>Source</th><th>Lines (Dr/Cr)</th></tr></thead><tbody>
+{% for e in entries %}
+<tr>
+  <td class="mono">{{ e.number }}</td>
+  <td class="muted">{{ e.date.strftime('%d/%m/%Y') }}</td>
+  <td>{{ e.memo }}</td>
+  <td><span class="badge info">{{ e.source }}</span></td>
+  <td>
+    {% for l in lines_by_entry[e.id] %}
+      <div class="mono">{{ accs[l.account_id].code if l.account_id in accs else l.account_id }}
+        {{ accs[l.account_id].name if l.account_id in accs else '' }}
+        <b>{{ l.debit|money }} Dr</b> / <b>{{ l.credit|money }} Cr</b></div>
+    {% endfor %}
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="5" class="empty">No journal entries yet — make a sale or post a journal.</td></tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

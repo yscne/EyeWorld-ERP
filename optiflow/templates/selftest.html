@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Use-Case Self-Test</h1>
+<p class="muted">Runs the full operational battery &mdash; purchasing, POS, orders,
+refunds, credit notes, expenses, petty cash, journals, stock transfer, counts,
+damage, assets, depreciation, payroll, serials and GL integrity &mdash; against
+<strong>this live database</strong>. Every step commits real transactions, exactly
+as the screens would.</p>
+
+<div class="card">
+  <form method="post" action="/selftest" class="form-row">
+    <div class="field"><label>&nbsp;</label>
+      <button class="btn" {% if running %}disabled{% endif %}>Run all use-cases</button>
+    </div>
+  </form>
+  <p class="muted small">Caution: this writes self-test documents (numbered ST-prefixed
+  suppliers, serials, assets and new documents) into the current database. Best run on
+  the training/demo dataset.</p>
+</div>
+
+{% if report %}
+<div class="card">
+  <h2>Last run &mdash; {{ report.finished_at.strftime('%d/%m/%Y %H:%M:%S') }}</h2>
+  <p>
+    <span class="badge {{ 'ok' if report.failed == 0 else 'danger' }}">
+      {{ report.passed }} passed</span>
+    {% if report.failed %}
+    <span class="badge danger">{{ report.failed }} failed</span>
+    {% endif %}
+    <span class="badge">{{ report.duration_s }}s</span>
+  </p>
+  <table class="tbl">
+    <thead><tr><th>#</th><th>Use-case</th><th>Result</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for r in report.results %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td class="mono">{{ r.name }}</td>
+      <td><span class="badge {{ 'ok' if r.ok else 'danger' }}">{{ 'PASS' if r.ok else 'FAIL' }}</span></td>
+      <td>
+        {{ r.detail }}
+        {% if not r.ok and r.error %}<pre class="error small">{{ r.error }}</pre>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card"><p class="muted">No run yet. Press <em>Run all use-cases</em> to verify
+the installation end-to-end.</p></div>
+{% endif %}
+{% endblock %}

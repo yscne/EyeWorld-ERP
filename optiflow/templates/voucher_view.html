@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mb0">{{ v.number }}
+      <span class="badge {{ 'ok' if v.kind == 'receipt' else ('warn' if v.kind == 'payment' else 'info') }}">{{ v.kind }}</span>
+    </h1>
+    <p class="muted">
+      {{ v.mode }}{% if v.kind == 'contra' %} → {{ v.to_mode }}{% endif %}
+      · {{ v.voucher_date.strftime('%d/%m/%Y') if v.voucher_date }}
+      {% if v.party_id %} · {{ v.party_type }}: <b>{{ party }}</b>{% endif %}
+      {% if ref %} · linked: {{ ref }}{% endif %}
+    </p>
+  </div>
+  <a class="btn secondary" href="/vouchers">← All vouchers</a>
+</div>
+
+<div class="card" style="max-width:640px">
+  {% if v.note %}<p>{{ v.note }}</p>{% endif %}
+  <table class="grid">
+    <thead><tr><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+    <tbody>
+      {% for code, name, dr, cr in lines %}
+      <tr><td>{{ code }} — {{ name }}</td>
+          <td class="num">{{ dr|inr_plain if dr else '' }}</td>
+          <td class="num">{{ cr|inr_plain if cr else '' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="mt"><b>Total: {{ v.amount|inr }}</b></div>
+  <div class="actions mt"><button class="btn" onclick="window.print()">Print</button></div>
+</div>
+{% endblock %}

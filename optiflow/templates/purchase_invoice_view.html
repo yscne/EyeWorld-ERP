@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mb0">{{ inv.number }} <span class="badge {{ 'ok' if inv.status == 'paid' else ('muted' if inv.status == 'cancelled' else 'info') }}">{{ inv.status.replace('_',' ') }}</span>
+      {% if inv.match_status == 'matched' %}<span class="badge ok">3-way matched</span>
+      {% elif inv.match_status == 'no_ref' %}<span class="badge">no PO/GRN ref</span>
+      {% else %}<span class="badge bad">{{ inv.match_status.replace('_',' ') }}</span>{% endif %}
+    </h1>
+    <p class="muted">Supplier: <b>{{ supplier.name if supplier else inv.supplier_id }}</b> · Supplier invoice <b>{{ inv.supplier_inv_no or '—' }}</b>
+      {{ inv.supplier_inv_date.strftime('%d/%m/%Y') if inv.supplier_inv_date else '' }}
+      {% if inv.po_id %} · <a href="/purchasing/{{ inv.po_id }}">PO#{{ inv.po_id }}</a>{% endif %}
+      {% if inv.grn_id %} · <a href="/purchasing/grns">GRN#{{ inv.grn_id }}</a>{% endif %}
+    </p>
+  </div>
+  <div>
+    <a class="btn secondary" href="/purchasing/invoices">← Register</a>
+    <a class="btn" href="/purchasing/invoices/{{ inv.id }}/print">⎙ Print invoice</a>
+    <a class="btn" href="/purchasing/invoices/{{ inv.id }}/export.xlsx">Export XLSX</a>
+    <a class="btn" href="/purchasing/invoices/{{ inv.id }}/export.csv">Export CSV</a>
+  </div>
+</div>
+
+<div class="stat-row">
+  <div class="stat"><span class="stat-label">Goods</span><span class="stat-value">{{ "%.2f"|format(inv.goods_total) }}</span></div>
+  <div class="stat"><span class="stat-label">Tax</span><span class="stat-value">{{ "%.2f"|format(inv.tax_amount) }}</span></div>
+  <div class="stat"><span class="stat-label">Charges</span><span class="stat-value">{{ "%.2f"|format(inv.charges) }}</span></div>
+  <div class="stat"><span class="stat-label">Invoice Total</span><span class="stat-value">{{ "%.2f"|format(inv.total) }}</span></div>
+  <div class="stat"><span class="stat-label">Booked at GRN</span><span class="stat-value muted">{{ "%.2f"|format(inv.grn_total) }}</span></div>
+  <div class="stat"><span class="stat-label">Paid</span><span class="stat-value {{ 'ok' if inv.amount_paid >= inv.total and inv.total else '' }}">{{ "%.2f"|format(inv.amount_paid) }}</span></div>
+</div>
+
+<div class="card">
+  <h3>Lines</h3>
+  <table class="grid">
+    <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Unit Cost</th>
+      <th class="num">Disc %</th><th class="num">Tax %</th><th>HSN</th><th class="num">Line Total</th></tr></thead>
+    <tbody>
+      {% for l in lines %}
+      <tr>
+        <td>{{ products.get(l.product_id).name if products.get(l.product_id) else l.product_id }}</td>
+        <td class="num">{{ l.qty|round(2) }}</td>
+        <td class="num">{{ "%.2f"|format(l.unit_cost) }}</td>
+        <td class="num">{{ l.discount }}</td>
+        <td class="num">{{ l.tax_rate }}</td>
+        <td>{{ l.hsn_code or '—' }}</td>
+        <td class="num">{{ "%.2f"|format(l.line_total) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if inv.note %}<p class="muted">Note: {{ inv.note }}</p>{% endif %}
+</div>
+
+{% if journals %}
+<div class="card">
+  <h3>Accounting postings</h3>
+  <table class="grid">
+    <thead><tr><th>Journal</th><th>Date</th><th>Memo</th></tr></thead>
+    <tbody>
+      {% for j in journals %}
+      <tr><td>{{ j.number }}</td><td>{{ j.date.strftime('%d/%m/%Y') }}</td><td>{{ j.memo }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted sm">Stock and input VAT were posted on goods receipt. This invoice reconciles the supplier bill — any difference above is booked as purchase variance and the payable is adjusted to the bill total.</p>
+</div>
+{% endif %}
+
+{% if inv.status not in ('cancelled', 'paid') %}
+<div class="card">
+  <h3>Payment</h3>
+  {% if payable %}<p class="muted">Linked payable <b>{{ payable.number }}</b> · amount {{ "%.2f"|format(payable.amount) }} · paid {{ "%.2f"|format(payable.paid) }}</p>{% endif %}
+  <form method="post" action="/purchasing/invoices/{{ inv.id }}/pay" class="form-row">
+    <div class="field"><label>Amount</label>
+      <input name="amount" type="number" step="0.01" max="{{ '%.2f'|format(inv.total - inv.amount_paid) }}" value="{{ '%.2f'|format(inv.total - inv.amount_paid) }}"></div>
+    <div class="field"><label>Method</label>
+      <select name="method"><option value="bank">Bank</option><option value="cash">Cash</option></select></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary">Record Payment</button></div>
+  </form>
+  <form method="post" action="/purchasing/invoices/{{ inv.id }}/cancel" class="mt"
+        data-confirm="Cancel this invoice? The variance posting will be reversed.">
+    <button class="btn secondary">Cancel Invoice</button>
+  </form>
+</div>
+{% elif inv.status == 'cancelled' %}
+<div class="callout warn">This invoice is cancelled. {% if journals %}Reversal postings were recorded.{% endif %}</div>
+{% else %}
+<div class="callout ok">Paid in full — {{ "%.2f"|format(inv.amount_paid) }}.</div>
+{% endif %}
+{% endblock %}

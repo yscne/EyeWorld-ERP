@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Photo Try-On & Measurement
+  <span class="sub">· <a href="/try3d">◈ 3D Glasses Studio</a></span></h1>
+<div class="card form">
+  <form method="get" action="/tryon" class="grid2">
+    <label>Customer
+      <select name="customer">
+        <option value="0">—</option>
+        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if cust and c.id == cust.id }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
+      </select></label>
+    <label>&nbsp;<button class="btn primary">Load</button></label>
+  </form>
+</div>
+<div class="grid2">
+  <div class="card">
+    <h3>1 · Customer photo</h3>
+    <p class="muted small">Photo stays in this browser — nothing is uploaded or stored on the server.</p>
+    <input type="file" id="photo" accept="image/*">
+    <div class="tryon-stage" id="stage">
+      <img id="photoImg" alt="" style="display:none">
+      <img id="frameImg" alt="" style="display:none">
+    </div>
+    <div class="actions">
+      <button class="btn sm ghost" id="scaleUp">Frame bigger</button>
+      <button class="btn sm ghost" id="scaleDown">Frame smaller</button>
+      <button class="btn sm ghost" id="nudgeUp">↑</button>
+      <button class="btn sm ghost" id="nudgeDown">↓</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>2 · Pick a frame</h3>
+    <div class="frame-list">
+      {% for f in frames %}
+      <button class="btn sm ghost frame-pick" data-img="{{ f.sku }}" title="{{ f.name }}">{{ f.name }} · {{ f.price|inr }}</button>
+      {% endfor %}
+    </div>
+    <h3 style="margin-top:1rem">3 · Guided measurement</h3>
+    <table class="tbl"><tbody>
+      <tr><td>PD (pupillary distance) mm</td><td><input id="m_pd" type="number" style="width:100px"></td></tr>
+      <tr><td>Frame width mm</td><td><input id="m_fw" type="number" style="width:100px"></td></tr>
+      <tr><td>Bridge mm</td><td><input id="m_br" type="number" style="width:100px"></td></tr>
+      <tr><td>Temple length mm</td><td><input id="m_tp" type="number" style="width:100px"></td></tr>
+    </tbody></table>
+    <p class="muted small">Values can be copied into the customer prescription / order notes.</p>
+  </div>
+</div>
+<script>
+const stage = document.getElementById('stage');
+const photoImg = document.getElementById('photoImg');
+const frameImg = document.getElementById('frameImg');
+let fscale = 0.5, fx = 0, fy = 0;
+function place() {
+  frameImg.style.width = (stage.clientWidth * fscale) + 'px';
+  frameImg.style.transform = `translate(${fx}px, ${fy}px)`;
+}
+document.getElementById('photo').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  photoImg.src = URL.createObjectURL(f);
+  photoImg.style.display = 'block';
+});
+document.querySelectorAll('.frame-pick').forEach(b => b.addEventListener('click', () => {
+  frameImg.src = '/static/frame-cache/' + b.dataset.img + '.png';
+  frameImg.style.display = 'block';
+  frameImg.onerror = () => { frameImg.style.display = 'none';
+    alert('No transparent PNG cached for this frame SKU yet. Add one at /static/frame-cache/' + b.dataset.img + '.png'); };
+  place();
+}));
+document.getElementById('scaleUp').onclick = () => { fscale = Math.min(fscale + 0.05, 1.2); place(); };
+document.getElementById('scaleDown').onclick = () => { fscale = Math.max(fscale - 0.05, 0.2); place(); };
+document.getElementById('nudgeUp').onclick = () => { fy -= 4; place(); };
+document.getElementById('nudgeDown').onclick = () => { fy += 4; place(); };
+</script>
+{% endblock %}

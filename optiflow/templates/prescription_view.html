@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  <a class="btn sm" href="/prescriptions/{{ rx.id }}/print">🖨 Print</a>
+  <a class="btn sm secondary" href="/prescriptions">All prescriptions</a>
+</h1>
+<div class="grid-2">
+  <div class="card">
+    <h3>Patient</h3>
+    <table class="kv">
+      <tr><th>Name</th><td><b>{{ cust.name if cust else rx.customer_id }}</b>{% if cust and cust.code %} <span class="muted mono">({{ cust.code }})</span>{% endif %}</td></tr>
+      <tr><th>Age / DOB</th><td>{{ cust.birth_date|age if cust and cust.birth_date else "—" }}{% if cust and cust.birth_date %} <span class="muted">({{ cust.birth_date|dmy }})</span>{% endif %}</td></tr>
+      {% if cust and cust.phone %}<tr><th>Phone</th><td>{{ cust.phone }}</td></tr>{% endif %}
+      <tr><th>Issued</th><td>{{ rx.issued_on|dmy if rx.issued_on else "—" }}</td></tr>
+      <tr><th>Doctor</th><td>{{ doctor.name if doctor else "—" }}{% if doctor and doctor.speciality %} <span class="muted">({{ doctor.speciality }})</span>{% endif %}</td></tr>
+      <tr><th>Diagnosis</th><td>{{ rx.diagnosis or "—" }}</td></tr>
+      {% if rx.exam_id %}<tr><th>Linked exam</th><td><a href="/exams/{{ rx.exam_id }}">Exam #{{ rx.exam_id }}</a></td></tr>{% endif %}
+    </table>
+  </div>
+  <div class="card">
+    <h3>Advice</h3>
+    <p>{{ rx.notes or "—" }}</p>
+  </div>
+</div>
+<div class="card">
+  <h3>Items ({{ lines|length }})</h3>
+  <table class="tbl">
+    <thead><tr><th>#</th><th>Item</th><th>Type</th><th>Dosage</th><th>Frequency</th><th class="num">Days</th><th>Instructions</th></tr></thead>
+    <tbody>
+    {% for ln in lines %}
+      <tr>
+        <td>{{ ln.seq + 1 }}</td>
+        <td><b>{{ ln.item_name }}</b></td>
+        <td><span class="badge {{ 'info' if ln.kind == 'medicine' else 'muted' }}">{{ ln.kind }}</span></td>
+        <td>{{ ln.dosage or "—" }}</td>
+        <td>{{ ln.frequency or "—" }}</td>
+        <td class="num">{{ ln.duration_days or "—" }}</td>
+        <td>{{ ln.instructions or "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

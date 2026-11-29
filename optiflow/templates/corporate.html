@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Corporate Accounts</h1>
+<div class="card form">
+  <h3>New account</h3>
+  <form method="post" action="/corporate" class="grid2">
+    <label>Name <input name="name" required></label>
+    <label>Type <select name="kind"><option>company</option><option>school</option><option>hospital</option><option>government</option></select></label>
+    <label>Contact person <input name="contact_person"></label>
+    <label>Phone <input name="phone"></label>
+    <label>GSTIN <input name="gstin"></label>
+    <label>State <input name="state" value="Kerala"></label>
+    <label>Contract discount % <input type="number" step="0.01" name="discount_pct" value="0"></label>
+    <label>Credit days <input type="number" name="credit_days" value="30"></label>
+    <label class="span2">Address <input name="address"></label>
+    <label>&nbsp;<button class="btn primary">Add Account</button></label>
+  </form>
+</div>
+<div class="card">
+  <table class="tbl"><thead><tr><th>Account</th><th>Type</th><th>Employees</th><th class="num">Lifetime sales</th><th class="num">Contract disc.</th><th class="num">Credit days</th><th>GSTIN</th></tr></thead><tbody>
+  {% for ca in rows %}
+  <tr><td><b>{{ ca.name }}</b><br><span class="muted small">{{ ca.contact_person }} {{ ca.phone }}</span></td>
+      <td><span class="badge info">{{ ca.kind }}</span></td>
+      <td class="num">{{ stats[ca.id].employees if ca.id in stats else 0 }}</td>
+      <td class="num">{{ (stats[ca.id].sales if ca.id in stats else 0)|inr }}</td>
+      <td class="num">{{ ca.discount_pct }}%</td><td class="num">{{ ca.credit_days }}</td><td class="mono small">{{ ca.gstin }}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No corporate accounts yet.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

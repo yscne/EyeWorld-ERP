@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% set print_title = "Profit & Loss" %}
+{% set print_period = ((from_s or 'Beginning') ~ ' → ' ~ (to_s or 'Today')) if (from_s or to_s) else 'All time' %}
+{% if shop_sel %}{% set print_period = print_period ~ ' · shop SH' ~ ("%02d"|format(shop_sel)) %}{% endif %}
+{% block content %}
+{% include "_print_header.html" %}
+<h1 class="page-title">{{ page_title }}
+  <form method="get" action="/accounting/pnl" class="actions no-print">
+    <select name="shop" style="width:auto">
+      <option value="0">Consolidated (all shops)</option>
+      {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }} only</option>{% endfor %}
+    </select>
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}" style="width:auto">
+    <span class="muted">to</span>
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}" style="width:auto">
+    <button class="btn sm">Apply</button>
+    {% if from_s or to_s or shop_sel %}<a class="btn sm secondary" href="/accounting/pnl">All time</a>{% endif %}
+  </form>
+  <a class="btn no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+  <a class="btn no-print" href="/accounting/export/pnl.xlsx?shop={{ shop_sel }}&from={{ from_s }}&to={{ to_s }}">Export XLSX</a>
+  <a class="btn no-print" href="/accounting/export/pnl.csv?shop={{ shop_sel }}&from={{ from_s }}&to={{ to_s }}">Export CSV</a>
+  <a class="btn secondary no-print" href="/reports/export/pnl.pdf">Export PDF</a>
+</h1>
+<p class="muted">The Profit &amp; Loss statement answers one question: <b>did the business make money during the period?</b> It compares everything you sold (revenue) with everything it cost you (direct costs + operating expenses). Leave the dates empty for all time{% if shop_sel %} — showing shop SH{{ "%02d"|format(shop_sel) }} only{% endif %}.</p>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Profit &amp; Loss{% if shop_sel %} — SH{{ "%02d"|format(shop_sel) }}{% endif %} <span class="muted small">(Tally-style T-format)</span></h3>
+    <p class="muted small no-print">Left: expenses &amp; losses (Dr). Right: incomes &amp; gains (Cr). Gross Profit carries down; Net Profit closes the statement.</p>
+    <table class="tbl t-format">
+      <thead><tr><th>Expenses / Losses (Dr)</th><th class="num">Amount</th><th>Incomes / Gains (Cr)</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td>Direct Expenses</td><td></td><td>Sales Accounts</td><td></td></tr>
+        <tr><td style="padding-left:22px">Cost of Goods Sold</td><td class="num">{{ d.cogs|money }}</td>
+            <td style="padding-left:22px">Goods revenue <span class="muted">(frames, lenses, contacts…)</span></td><td class="num">{{ d.goods_revenue|money }}</td></tr>
+        {% if d.lab_fees %}<tr><td style="padding-left:22px">Lab &amp; surfacing fees</td><td class="num">{{ d.lab_fees|money }}</td>
+            <td style="padding-left:22px">Service revenue <span class="muted">(eye tests, fitting, doctor fees…)</span></td><td class="num">{{ d.service_revenue|money }}</td></tr>
+        {% else %}
+        <tr><td></td><td></td><td style="padding-left:22px">Service revenue <span class="muted">(eye tests, fitting, doctor fees…)</span></td><td class="num">{{ d.service_revenue|money }}</td></tr>
+        {% endif %}
+        {% if d.other_income %}
+        <tr><td></td><td></td><td class="grp">Other Income</td><td></td></tr>
+        <tr><td></td><td></td><td style="padding-left:22px">Other income</td><td class="num">{{ d.other_income|money }}</td></tr>
+        {% endif %}
+        {% if d.gross_profit >= 0 %}
+        <tr class="grp"><td>Indirect Expenses <span class="muted small">(Gross Profit c/f: {{ d.gross_profit|money }})</span></td><td></td><td></td><td></td></tr>
+        {% else %}
+        <tr class="grp"><td>Indirect Expenses</td><td></td><td></td><td></td></tr>
+        {% endif %}
+        {% for r in d.opex_rows %}
+        <tr><td style="padding-left:22px" class="mono"><a href="/pnl-detail?account={{ r.code }}" title="Drill into every journal line for this account">{{ r.code }} {{ r.name }}</a></td><td class="num">{{ r.balance|money }}</td>
+            <td></td><td></td></tr>
+        {% endfor %}
+        {% if d.net_profit >= 0 %}
+        <tr class="totals-row"><td><b>Net Profit</b> <span class="muted small">(transferred to Capital A/c)</span></td><td class="num"><b>{{ d.net_profit|money }}</b></td><td></td><td></td></tr>
+        {% else %}
+        <tr class="totals-row"><td></td><td></td><td class="neg"><b>Net Loss</b></td><td class="num neg"><b>{{ (-d.net_profit)|money }}</b></td></tr>
+        {% endif %}
+      </tbody>
+      <tfoot><tr><th>Total</th><th class="num">{{ (d.direct_cost + d.expense + (d.net_profit if d.net_profit >= 0 else 0))|money }}</th>
+        <th>Total</th><th class="num">{{ (d.income + (-d.net_profit if d.net_profit < 0 else 0))|money }}</th></tr></tfoot>
+    </table>
+  </div>
+  <div class="card">
+    <h3>How to read it</h3>
+    <table class="tbl">
+      <tr><td><b>Gross margin %</b><br><span class="muted">gross profit ÷ revenue</span></td>
+          <td class="num">{{ d.gross_margin_pct }}%</td></tr>
+      <tr><td><b>Service share of revenue</b><br><span class="muted">services don't consume stock — usually high margin</span></td>
+          <td class="num">{{ (100 * d.service_revenue / d.income)|round(1) if d.income else 0 }}%</td></tr>
+      <tr><td><b>Payroll load</b><br><span class="muted">salaries + GOSI + commissions</span></td>
+          <td class="num">{{ d.payroll_total|money }}</td></tr>
+      <tr><td><b>Occupancy load</b><br><span class="muted">rent + electricity + water + internet</span></td>
+          <td class="num">{{ d.occupancy_total|money }}</td></tr>
+      <tr><td><b>Expense ratio</b><br><span class="muted">operating expenses ÷ revenue</span></td>
+          <td class="num">{{ (100 * d.expense / d.income)|round(1) if d.income else 0 }}%</td></tr>
+    </table>
+    <div class="note mt" style="background:var(--brand-softer);border-left:4px solid var(--brand);padding:12px 16px;border-radius:0 8px 8px 0;font-size:14px">
+      A healthy optical shop typically runs a gross margin of 55–65% (frames carry the
+      biggest markup; lenses less). If your gross margin is fine but net profit is low,
+      look at the expense rows above — rent and salaries are the usual suspects.
+    </div>
+    {% if branches %}
+    <h3>Branch performance</h3>
+    <table class="tbl">
+      <thead><tr><th>Shop</th><th class="num">Revenue</th><th class="num">Gross</th><th class="num">Opex</th><th class="num">Net</th><th class="num">Margin</th></tr></thead>
+      <tbody>
+        {% for b in branches %}
+        <tr>
+          <td>{{ b.shop.code }} <span class="muted">{{ b.shop.name }}</span></td>
+          <td class="num">{{ b.income|money }}</td>
+          <td class="num">{{ b.gross_profit|money }}</td>
+          <td class="num">({{ b.expense|money }})</td>
+          <td class="num {{ '' if b.net_profit >= 0 else 'neg' }}"><b>{{ b.net_profit|money }}</b></td>
+          <td class="num">{{ (100 * b.net_profit / b.income)|round(1) if b.income else 0 }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

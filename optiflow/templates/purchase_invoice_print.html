@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% set print_title = "Purchase Invoice " ~ inv.number %}
+{% set print_period = (supplier.name if supplier else inv.supplier_id) ~ ' · ' ~ (inv.supplier_inv_date.strftime('%d/%m/%Y') if inv.supplier_inv_date else '') %}
+{% block content %}
+<div class="pi-sheet">
+  <div class="pi-co">{{ identity.name }}</div>
+  <div class="pi-addr">{{ identity.tagline }}</div>
+  <div class="pi-rule"></div>
+
+  <div class="pi-meta">
+    <div class="pi-left">
+      <div class="pi-label">SUPPLIER NAME &amp; ADDRESS</div>
+      <div class="pi-strong">{{ supplier.name if supplier else inv.supplier_id }}</div>
+      {% if supplier and supplier.phone %}<div>{{ supplier.phone }}</div>{% endif %}
+      <div class="pi-gap"></div>
+      <div><span class="pi-label">CASH / CREDIT</span> &nbsp; <b>{{ inv.purchase_mode|upper }}</b></div>
+    </div>
+    <div class="pi-mid">
+      <div class="pi-title">PURCHASE INVOICE</div>
+    </div>
+    <div class="pi-right">
+      <table class="pi-kv">
+        <tr><td class="pi-label">BILL NO :</td><td class="mono">{{ inv.supplier_inv_no or inv.number }}</td></tr>
+        <tr><td class="pi-label">BILL DATE :</td><td>{{ inv.supplier_inv_date.strftime('%d/%m/%Y') if inv.supplier_inv_date else '—' }}</td></tr>
+        <tr><td class="pi-label">PURCHASE NO:</td><td>{{ inv.number }}</td></tr>
+        {% if inv.po_id %}<tr><td class="pi-label">PO NO:</td><td><a class="no-print" href="/purchasing/{{ inv.po_id }}">PO#{{ inv.po_id }}</a><span class="print-only">PO#{{ inv.po_id }}</span></td></tr>{% endif %}
+        {% if inv.due_date %}<tr><td class="pi-label">DUE DATE :</td><td>{{ inv.due_date.strftime('%d/%m/%Y') }}</td></tr>{% endif %}
+      </table>
+    </div>
+  </div>
+
+  <table class="tbl pi-lines">
+    <thead><tr>
+      <th>SNO.</th><th style="text-align:left">PARTICULARS</th><th>HSN.CODE</th>
+      <th>L/R</th><th>SPH</th><th>CYL</th><th>AXIS</th><th>+ADD</th>
+      <th>GST%</th><th>DISCOUNT</th><th>UNIT</th><th class="num">RATE</th><th class="num">GROSS VALUE</th>
+    </tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="num">{{ r.no }}</td>
+        <td>
+          <div>{{ r.l.particulars or (r.product.name if r.product else '—') }}</div>
+          {% if r.l.barcode %}<div class="pi-sub">BARCODE: {{ r.l.barcode }}</div>{% endif %}
+          {% if r.l.brand or r.l.model or r.l.colour or r.l.size %}
+          <div class="pi-sub">{{ r.desc }}</div>
+          {% endif %}
+          {% if r.category %}<div class="pi-sub">{{ r.category }}</div>{% endif %}
+        </td>
+        <td class="mono">{{ r.l.hsn_code or '' }}</td>
+        <td>{{ r.l.rx_eye or '' }}</td>
+        <td>{{ r.l.rx_sph if r.l.rx_sph is not none else '' }}</td>
+        <td>{{ r.l.rx_cyl if r.l.rx_cyl is not none else '' }}</td>
+        <td>{{ r.l.rx_axis if r.l.rx_axis is not none else '' }}</td>
+        <td>{{ r.l.rx_add if r.l.rx_add is not none else '' }}</td>
+        <td>{{ '%g'|format(r.l.tax_rate) }}-%</td>
+        <td>{{ '%g'|format(r.l.discount) }}-%</td>
+        <td class="num">{{ '%g'|format(r.l.qty) }}</td>
+        <td class="num">{{ '%.2f'|format(r.l.unit_cost) }}</td>
+        <td class="num">{{ (r.l.qty * r.l.unit_cost) | money }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="pi-totals">
+    <table class="pi-kv pi-sum">
+        <tr><td class="pi-label">Total Units</td><td class="num">{{ '%g'|format(rows|sum(attribute='l.qty')) }}</td></tr>
+        <tr><td class="pi-label">Gross Value</td><td class="num">{{ (inv.goods_total) | money }}</td></tr>
+        <tr><td class="pi-label">Discount Value</td><td class="num">{{ (inv.discount) | money }}</td></tr>
+        <tr><td class="pi-label">Tax Total</td><td class="num">{{ (inv.tax_amount) | money }}</td></tr>
+        {% if inv.charges %}<tr><td class="pi-label">Charges</td><td class="num">{{ (inv.charges) | money }}</td></tr>{% endif %}
+        <tr class="pi-grand"><td class="pi-label">Grand Total</td><td class="num">{{ (inv.total) | money }}</td></tr>
+    </table>
+    <div class="pi-note">
+      {% if inv.note %}<div>Note: {{ inv.note }}</div>{% endif %}
+      <div class="pi-sub">Booked at GRN: {{ (inv.grn_total) | money }} · Status: {{ inv.status.replace('_',' ') }} · Paid: {{ (inv.amount_paid) | money }}</div>
+    </div>
+  </div>
+
+  <div class="pi-actions no-print">
+    <a class="btn" href="javascript:window.print()">⎙ Print / PDF</a>
+    <a class="btn" href="/purchasing/invoices/{{ inv.id }}/export.xlsx">Export XLSX</a>
+    <a class="btn" href="/purchasing/invoices/{{ inv.id }}/export.csv">Export CSV</a>
+    <a class="btn secondary" href="/purchasing/invoices/{{ inv.id }}">← Back to invoice</a>
+  </div>
+</div>
+{% endblock %}

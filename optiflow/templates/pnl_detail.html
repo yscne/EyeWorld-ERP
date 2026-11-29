@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ acc.code }} &mdash; {{ acc.name }} <span class="muted">{{ month }}</span></h1>
+<div class="kpis"><div class="kpi"><div class="kpi-label">Net movement (dr &minus; cr)</div><div class="kpi-value">{{ total|money }}</div></div></div>
+<div class="card">
+<table class="tbl"><thead><tr><th>Date</th><th>Memo</th><th>Source</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
+{% for jl, je in rows %}
+<tr><td>{{ je.date.strftime('%d/%m/%Y') }}</td><td>{{ je.memo }}</td><td><span class="badge muted">{{ je.source }}</span></td>
+    <td class="num">{{ jl.debit|money }}</td><td class="num">{{ jl.credit|money }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No lines this month.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

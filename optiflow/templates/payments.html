@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Split Payments · Sale {{ sale.number or sale.id }}</h1>
+<div class="card">
+  <p>Grand total: <b>{{ sale.total|inr }}</b> · status {{ sale.status }}</p>
+  <table class="tbl"><thead><tr><th>Method</th><th class="num">Amount</th><th>Reference</th><th>Date</th></tr></thead><tbody>
+  {% for p in pays %}<tr><td><span class="badge info">{{ p.method }}</span></td><td class="num">{{ p.amount|inr }}</td><td>{{ p.reference }}</td><td>{{ p.created_at.strftime('%d/%m/%Y %H:%M') }}</td></tr>
+  {% else %}<tr><td colspan="4" class="empty">No split payments recorded.</td></tr>{% endfor %}
+  </tbody></table>
+  {% set paid = pays|sum(attribute='amount') %}
+  {% set applied = sale.advance_applied or 0 %}
+  <p>Collected so far: <b>{{ paid|inr }}</b>{% if applied %} · advance applied: <b>{{ applied|inr }}</b>{% endif %}
+     · Balance: <b>{{ (sale.total - paid - applied)|inr }}</b></p>
+</div>
+<div class="card form">
+  <h3>Add payment</h3>
+  <form method="post" action="/payments/{{ sale.id }}" class="grid2">
+    <label>Method
+      <select name="method">{% for m in methods %}<option>{{ m }}</option>{% endfor %}</select></label>
+    <label>Amount <input type="number" step="0.01" name="amount" required></label>
+    <label>Reference (UTR / auth code) <input name="reference"></label>
+    <label>&nbsp;<button class="btn primary">Record Payment</button></label>
+  </form>
+</div>
+{% endblock %}

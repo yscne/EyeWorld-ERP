@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Damage Register</h1>
+<p class="muted">Record damaged or lost stock. Posting a damage moves the units out of the
+ledger and writes the cost to <span class="mono">5170 Inventory Shrinkage</span> immediately;
+write-off confirms the loss, recovery reverses it when goods come back.</p>
+
+<div class="kpi-strip mt">
+  <div class="kpi-card" style="--kc1:#fb7185;--kc2:#e11d48">
+    <div class="kpi-ico">⚠</div>
+    <div class="kpi-body">
+      <div class="kpi-label">Total loss value (all time)</div>
+      <div class="kpi-num">{{ loss_total|money }}</div>
+      <div class="kpi-sub">at cost, all reasons</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#fbbf24;--kc2:#d97706">
+    <div class="kpi-body">
+      <div class="kpi-label">Open (recorded) cases</div>
+      <div class="kpi-num">{{ rows|selectattr('status', 'equalto', 'recorded')|list|length }}</div>
+      <div class="kpi-sub">awaiting write-off / recovery</div>
+    </div>
+  </div>
+  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+    <div class="kpi-body">
+      <div class="kpi-label">Recovered cases</div>
+      <div class="kpi-num">{{ rows|selectattr('status', 'equalto', 'recovered')|list|length }}</div>
+      <div class="kpi-sub">stock restored</div>
+    </div>
+  </div>
+</div>
+
+<div class="dash-grid mt">
+  <div class="card">
+    <h3>Record a damage</h3>
+    <form method="post" action="/inventory/damages" class="form-col">
+      <div class="field"><label>Product</label>
+        <select name="product_id" required>
+          <option value="">— choose product —</option>
+          {% for p in products.values() | sort(attribute='name') %}
+          <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }} ({{ p.kind }})</option>
+          {% endfor %}
+        </select></div>
+      <div class="form-row">
+        <div class="field"><label>Quantity</label><input type="number" name="qty" step="1" min="1" value="1" required></div>
+        <div class="field"><label>Reason</label>
+          <select name="reason">
+            {% for r in reasons %}<option value="{{ r }}">{{ r|capitalize }}</option>{% endfor %}
+          </select></div>
+      </div>
+      <div class="field"><label>Note (what happened?) <b class="danger">*</b>
+          <span class="muted">min. two words, genuine description</span></label>
+        <input type="text" name="note" maxlength="300" data-narration required placeholder="e.g. dropped while display rearrange">
+        <div class="of-err" data-for="note"></div></div>
+      <button class="btn">Record damage</button>
+    </form>
+  </div>
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Loss value by reason</h3><span class="chart-badge">all time</span></div>
+    <div id="ch-damage" class="chart-box"></div>
+  </div>
+</div>
+
+<div class="card mt">
+  <h3>Register</h3>
+  <table class="tbl"><thead><tr><th>Number</th><th>Product</th><th class="num">Qty</th>
+    <th class="num">Unit cost</th><th class="num">Loss value</th><th>Reason</th>
+    <th>Status</th><th>Recorded</th><th>Note</th><th></th></tr></thead><tbody>
+  {% for d in rows %}
+  {% set p = products.get(d.product_id) %}
+  <tr>
+    <td class="mono">{{ d.number }}</td>
+    <td>{% if p %}<a href="/products">{{ p.sku }}</a> — {{ p.name }}{% else %}#{{ d.product_id }}{% endif %}</td>
+    <td class="num">{{ d.qty|money }}</td>
+    <td class="num">{{ d.unit_cost|money }}</td>
+    <td class="num danger">{{ (d.qty * d.unit_cost)|money }}</td>
+    <td><span class="badge info">{{ d.reason }}</span></td>
+    <td><span class="badge {{ 'warn' if d.status == 'recorded' else ('ok' if d.status == 'recovered' else '') }}">{{ d.status }}</span></td>
+    <td>{{ d.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+    <td class="muted">{{ d.note }}</td>
+    <td>
+      {% if d.status == 'recorded' %}
+      <form method="post" action="/inventory/damages/{{ d.id }}/writeoff" class="inline"
+            data-confirm="Write off {{ d.number }}? The loss of {{ (d.qty * d.unit_cost)|money }} is confirmed in the books and cannot be reversed (except by a recovery).">
+        <button class="btn sm" title="Confirm the loss in the books">Write off</button></form>
+      <form method="post" action="/inventory/damages/{{ d.id }}/recover" class="inline"
+            data-confirm="Recover {{ d.number }}? Stock is restored and the shrinkage posting is reversed.">
+        <button class="btn sm ghost" title="Goods came back — restore stock and reverse GL">Recover</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="10" class="empty">No damages recorded. Good!</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+<script src="/static/vendor/echarts.min.js"></script>
+<script>
+  const DMG = {{ totals | tojson }};
+  const el = document.getElementById('ch-damage');
+  if (el) {
+    const c = echarts.init(el);
+    c.setOption({
+      tooltip: {trigger: 'item', valueFormatter: v => Number(v).toLocaleString(undefined, {minimumFractionDigits: 2})},
+      legend: {bottom: 0, textStyle: {fontSize: 11}},
+      series: [{
+        type: 'pie', radius: ['42%', '70%'], center: ['50%', '44%'],
+        itemStyle: {borderRadius: 6, borderColor: '#0c2d48', borderWidth: 2},
+        label: {show: false},
+        data: Object.entries(DMG).map(([k, v]) => ({name: k, value: v})),
+      }],
+    });
+    window.addEventListener('resize', () => c.resize());
+  }
+</script>
+{% endblock %}

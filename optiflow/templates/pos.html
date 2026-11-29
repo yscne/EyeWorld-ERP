@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Point of Sale
+  <span class="sub">
+    {% if open_shift %}Shift #{{ open_shift.id }} open (float {{ open_shift.opening_float|money }}){% else %}No open shift{% endif %}
+  </span>
+</h1>
+
+{% if not open_shift %}
+<div class="card">
+  <h3>Open a shift to start selling</h3>
+  <form method="post" action="/pos/shift/open" class="form-row" style="max-width:420px">
+    <div class="field"><label>Opening cash float</label><input name="float" type="number" step="0.01" value="200"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Open shift</button></div>
+  </form>
+</div>
+{% endif %}
+
+<div class="pos-layout">
+  <div class="card">
+    <div class="pos-search">
+      <input id="posq" placeholder="Scan barcode or search product… (F2)" autofocus>
+      <button class="btn" onclick="search()">Add</button>
+    </div>
+    <div id="searchResults" class="grid cols-3"></div>
+    <h3 class="mt">Quick add <span class="sub muted">— live stock; use search for everything else</span></h3>
+    <div class="grid cols-4" id="quickAdd">
+      {% for p in products[:12] %}
+      <button class="btn secondary" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, {{ stock_of.get(p.id, 0) }})'>{{ p.name }}<br><small>{{ p.price|money }}</small></button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card cart">
+    <h3>Cart</h3>
+    <table class="tbl"><thead><tr><th>Item</th><th>Qty</th><th class="num">Price</th><th></th></tr></thead>
+      <tbody id="cartBody"><tr><td colspan="4" class="empty">Cart is empty</td></tr></tbody></table>
+    <div class="totals mt">
+      <div class="row"><span>Subtotal</span><span id="tSub" class="mono">0.00</span></div>
+      <div class="row"><span>Discount</span><input id="tDisc" type="number" step="0.01" value="0" style="width:90px" onchange="renderCart()"></div>
+      <div class="row"><span>GST</span><span id="tTax" class="mono">0.00</span></div>
+      <div class="row grand"><span>TOTAL</span><span id="tTotal" class="mono">0.00</span></div>
+    </div>
+    <div class="field mt"><label>Customer (optional)</label>
+      <select id="custSel" onchange="onCust()"><option value="">Walk-in</option>
+      {% for c in customers %}<option value="{{ c.id }}" data-pts="{{ c.loyalty_points or 0 }}">#{{ c.id }} · {{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}</select>
+    </div>
+    <div id="walkinBox" class="field">
+      <label>Walk-in customer details <span class="muted">(optional — saved with the sale)</span></label>
+      <div class="form-row">
+        <input id="walkinName" placeholder="Name" style="flex:1">
+        <input id="walkinPhone" placeholder="Phone" inputmode="tel" style="flex:1">
+      </div>
+    </div>
+    <div class="field"><label>Served by (salesperson)</label>
+      <select id="sellerSel"><option value="">— none —</option>
+      {% for s in sellers %}<option value="{{ s.id }}">{{ s.name }}{% if s.commission_rate %} ({{ (s.commission_rate * 100)|round(1) }}%){% endif %}</option>{% endfor %}</select>
+    </div>
+    <div class="field"><label>Freelance promoter (optional)</label>
+      <select id="promoSel"><option value="">— none —</option>
+      {% for f in promoters %}<option value="{{ f.id }}">{{ f.name }} ({{ (f.commission_rate * 100)|round(1) }}%)</option>{% endfor %}</select>
+    </div>
+    <div class="field" id="loyaltyBox" style="display:none">
+      <label>Loyalty balance: <span id="ptsBal" class="badge info">0</span> pts (1 pt = 0.01)</label>
+      <div class="row"><input id="redeemPts" type="number" min="0" value="0" style="width:90px"
+             onchange="renderCart()" oninput="renderCart()"> <span class="muted">pts to redeem</span></div>
+    </div>
+    <div id="rxWarnings" class="mt"></div>
+    <div class="pay-methods">
+      <div class="pm sel" data-m="cash" onclick="selPay(this)">Cash</div>
+      <div class="pm" data-m="card" onclick="selPay(this)">Card</div>
+      <div class="pm" data-m="transfer" onclick="selPay(this)">Transfer</div>
+      <div class="pm" data-m="credit" onclick="selPay(this)">Credit</div>
+    </div>
+    <button class="btn block mt" style="font-size:17px;padding:13px" onclick="checkout()">CHECKOUT</button>
+    {% if open_shift %}
+    <details class="mt"><summary class="muted">Close shift (cashup)</summary>
+      <form method="post" action="/pos/shift/close" class="form-row mt">
+        <div class="field"><label>Counted cash</label><input name="counted" type="number" step="0.01"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn warn">Close shift</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+
+<form id="checkoutForm" method="post" action="/pos/checkout" style="display:none">
+  <input name="cart" id="cartField">
+</form>
+
+<script>
+let cart = [];
+let payMethod = 'cash';
+const TAX = 0.15;
+
+function stockPill(stock) {
+  if (stock <= 0.009) return '<span class="stock-pill stock-out">out of stock</span>';
+  if (stock <= 2) return `<span class="stock-pill stock-low">stock ${stock}</span>`;
+  return `<span class="stock-pill stock-in">stock ${stock}</span>`;
+}
+
+function addProduct(id, name, price, promoOff, stock) {
+  promoOff = promoOff || 0; stock = (stock === undefined || stock === null) ? null : stock;
+  if (stock !== null && stock <= 0.009) {
+    OF.confirm('"' + name + '" is out of stock. Add anyway (backorder)?', {title: 'No stock'})
+      .then(ok => { if (ok) { pushLine(id, name, price, promoOff); } });
+    return;
+  }
+  pushLine(id, name, price, promoOff);
+}
+function pushLine(id, name, price, promoOff) {
+  const ex = cart.find(i => i.id === id);
+  if (ex) { ex.qty += 1; ex.disc = (ex.disc || 0) + promoOff; }
+  else { cart.push({id, name, price, qty: 1, disc: promoOff, promo: promoOff > 0}); }
+  renderCart();
+}
+async function search() {
+  const q = document.getElementById('posq').value.trim();
+  if (!q) return;
+  const res = await fetch((window.OF_BASE || '') + '/api/products/search?q=' + encodeURIComponent(q));
+  const items = await res.json();
+  const box = document.getElementById('searchResults');
+  if (!items.length) { box.innerHTML = '<div class="muted">No matches</div>'; return; }
+  if (items.length === 1) {
+    const p = items[0];
+    addProduct(p.id, p.name.replace(/</g, '&lt;'), p.price, p.promo_off, p.stock);
+    document.getElementById('posq').value = '';
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = items.map(p => {
+    const safe = p.name.replace(/</g, '&lt;').replace(/'/g, '');
+    const img = p.img ? (window.OF_BASE || '') + p.img : '';
+    const eff = p.promo_off > 0 ? (p.price - p.promo_off).toFixed(2) : null;
+    return `<button class="btn secondary search-result" onclick="addProduct(${p.id},'${safe}',${p.price},${p.promo_off || 0},${p.stock ?? 'null'})">` +
+      (img ? `<img src="${img}" alt="">` : '') +
+      `<span>${safe}<br><small>${p.sku} · ${p.price.toFixed(2)}${eff ? ' <span class="stock-pill promo-badge">promo ' + eff + '</span>' : ''} · </small>` +
+      stockPill(p.stock) + `</span></button>`;
+  }).join('');
+}
+document.getElementById('posq').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+document.addEventListener('keydown', e => { if (e.key === 'F2') { e.preventDefault(); document.getElementById('posq').focus(); } });
+
+function selPay(el) {
+  document.querySelectorAll('.pm').forEach(x => x.classList.remove('sel'));
+  el.classList.add('sel'); payMethod = el.dataset.m;
+}
+function onCust() {
+  const sel = document.getElementById('custSel');
+  const opt = sel.options[sel.selectedIndex];
+  const pts = parseInt(opt?.dataset.pts || 0);
+  const box = document.getElementById('loyaltyBox');
+  box.style.display = sel.value ? 'block' : 'none';
+  document.getElementById('ptsBal').textContent = pts;
+  document.getElementById('redeemPts').max = pts;
+  document.getElementById('walkinBox').style.display = sel.value ? 'none' : 'block';
+}
+function renderCart() {
+  const body = document.getElementById('cartBody');
+  if (!cart.length) { body.innerHTML = '<tr><td colspan="5" class="empty">Cart is empty</td></tr>'; }
+  else {
+    body.innerHTML = cart.map((i, ix) =>
+      `<tr><td>${i.name}${i.promo ? ' <span class="stock-pill promo-badge">promo −' + i.disc.toFixed(2) + '</span>' : ''}</td>` +
+      `<td><input type="number" min="1" step="1" value="${i.qty}" onchange="setQty(${ix}, this.value)" style="width:64px"></td>` +
+      `<td class="num mono">${(i.price*i.qty - i.disc).toFixed(2)}</td>` +
+      `<td><button class="btn sm secondary" onclick="openRx(${ix})">Rx</button></td>` +
+      `<td><button class="btn sm danger" onclick="delLine(${ix})">x</button></td></tr>` +
+      (i.rx ? `<tr class="muted"><td colspan="5" style="font-size:12px">Rx ${i.rx.eye.toUpperCase()}: SPH ${i.rx.sph} · CYL ${i.rx.cyl} · AX ${i.rx.axis}${i.rx.add ? ' · ADD ' + i.rx.add : ''}${i.rx.dia ? ' · DIA ' + i.rx.dia : ''}${i.rx.bc ? ' · BC ' + i.rx.bc : ''}</td></tr>` : '')
+    ).join('');
+  }
+  const disc = parseFloat(document.getElementById('tDisc').value || 0);
+  const redeem = Math.min(parseInt(document.getElementById('redeemPts')?.value || 0) * 0.01,
+                          parseInt(document.getElementById('ptsBal')?.textContent || 0) * 0.01);
+  const sub = cart.reduce((a, i) => a + i.price * i.qty - i.disc, 0) - disc - redeem;
+  const tax = sub * TAX;
+  document.getElementById('tSub').textContent = (sub + disc + redeem).toFixed(2);
+  document.getElementById('tTax').textContent = tax.toFixed(2);
+  document.getElementById('tTotal').textContent = (sub + tax).toFixed(2);
+}
+function setQty(ix, v){ cart[ix].qty = Math.max(1, parseInt(v)||1); renderCart(); }
+function delLine(ix){ cart.splice(ix,1); renderCart(); }
+function checkout() {
+  if (!cart.length) { alert('Cart is empty'); return; }
+  const disc = parseFloat(document.getElementById('tDisc').value || 0);
+  const redeemPts = Math.min(parseInt(document.getElementById('redeemPts')?.value || 0),
+                             parseInt(document.getElementById('ptsBal')?.textContent || 0));
+  const redeem = redeemPts * 0.01;
+  const sub = cart.reduce((a,i)=>a+i.price*i.qty-i.disc,0) - disc - redeem;
+  const total = sub * (1 + TAX);
+  const custSel = document.getElementById('custSel').value;
+  document.getElementById('cartField').value = JSON.stringify({
+    items: cart.map(i => ({product_id: i.id, qty: i.qty, unit_price: i.price,
+                           discount: +(i.disc.toFixed(2)), rx: i.rx || null})),
+    payments: [{method: payMethod, amount: +(total.toFixed(2))}],
+    customer_id: custSel || null,
+    walkin_name: custSel ? '' : (document.getElementById('walkinName')?.value || ''),
+    walkin_phone: custSel ? '' : (document.getElementById('walkinPhone')?.value || ''),
+    seller_id: document.getElementById('sellerSel').value || null,
+    freelancer_id: document.getElementById('promoSel').value || null,
+    discount: disc, redeem_points: redeemPts, shop_id: 1
+  });
+  document.getElementById('checkoutForm').submit();
+}
+function openRx(ix) {
+  const r = cart[ix].rx || {eye: 'od', sph: '', cyl: '', axis: '', add: '', dia: '', bc: ''};
+  const html = `
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:left">
+      <label>Eye<br><select id="rxEye">
+        <option value="od" ${r.eye=='od'?'selected':''}>Right (OD)</option>
+        <option value="os" ${r.eye=='os'?'selected':''}>Left (OS)</option>
+        <option value="ou" ${r.eye=='ou'?'selected':''}>Both (OU)</option>
+      </select></label>
+      <label>SPH<br><input id="rxSph" type="number" step="0.25" value="${r.sph}"></label>
+      <label>CYL<br><input id="rxCyl" type="number" step="0.25" value="${r.cyl}"></label>
+      <label>Axis<br><input id="rxAxis" type="number" min="0" max="180" step="1" value="${r.axis}"></label>
+      <label>ADD<br><input id="rxAdd" type="number" step="0.25" value="${r.add}"></label>
+      <label>DIA<br><input id="rxDia" type="number" step="0.1" value="${r.dia}"></label>
+      <label>BC<br><input id="rxBc" type="number" step="0.1" value="${r.bc}"></label>
+    </div>`;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<div style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:50">
+    <div class="card" style="max-width:520px"><h3>Lens Rx for ${cart[ix].name}</h3>${html}
+    <div class="actions mt"><button class="btn primary" id="rxSave">Save Rx</button>
+    <button class="btn secondary" id="rxClear">Clear</button>
+    <button class="btn secondary" id="rxCancel">Close</button></div></div></div>`;
+  document.body.appendChild(wrap);
+  wrap.querySelector('#rxSave').onclick = () => {
+    const v = id => wrap.querySelector(id).value;
+    const rx = {eye: v('#rxEye'), sph: v('#rxSph'), cyl: v('#rxCyl'), axis: v('#rxAxis'),
+                add: v('#rxAdd'), dia: v('#rxDia'), bc: v('#rxBc')};
+    if (rx.sph === '' && rx.cyl === '' && rx.dia === '') { cart[ix].rx = null; }
+    else { cart[ix].rx = rx; }
+    document.body.removeChild(wrap); renderCart();
+  };
+  wrap.querySelector('#rxClear').onclick = () => { cart[ix].rx = null; document.body.removeChild(wrap); renderCart(); };
+  wrap.querySelector('#rxCancel').onclick = () => document.body.removeChild(wrap);
+}
+renderCart();
+</script>
+{% endblock %}

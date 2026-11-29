@@ -1,0 +1,28 @@
+{# Tally-style report banner: logo, company, report title, period, date/time stamp, executed-by. Renders as a styled banner on screen and a clean A4 header on print. Expects: print_title, print_period (optional), and global printed_at / printed_by. Audience-driven layout: ?for=customer|manager|director|vendor|auditor overrides the configured default for this report (System → Settings). #}
+{% set _aud_req = request.query_params.get('for') if request is defined else none %}
+{% set _layout = optiflow_report_layout(_aud_req, print_title | default('', true)) %}
+{% set _aud = _layout.audience %}
+{% set _prof = optiflow_company_profile() %}
+{% if _layout.header_note %}<div class="ph-audnote no-print">Printed for: <b>{{ _aud }}</b> — {{ _layout.header_note }} <span class="muted small">({{ print_title | default('', true) }} layout; change in System → Settings or add <code>?for=…</code>)</span></div>{% endif %}
+<div class="print-head" id="print-head">
+  {% if _layout.show_logo %}<div class="ph-logo"><img src="{{ identity.logo }}" alt="logo"></div>{% endif %}
+  <div class="ph-main">
+    <div class="ph-company">{{ _prof.trade_name }}</div>
+    {% if _layout.show_tagline %}<div class="ph-tagline">{{ identity.tagline }}</div>{% endif %}
+    {% if _layout.show_address and (_prof.address_line1 or _prof.city) %}<div class="ph-addr">{{ _prof.address_line1 }}{% if _prof.address_line2 %}, {{ _prof.address_line2 }}{% endif %}{% if _prof.city %}, {{ _prof.city }}{% endif %}{% if _prof.pincode %} — {{ _prof.pincode }}{% endif %}</div>{% endif %}
+    {% if _layout.show_contacts and _prof.phone %}<div class="ph-addr">{{ _prof.phone }}{% if _prof.email %} · {{ _prof.email }}{% endif %}{% if _prof.website %} · {{ _prof.website }}{% endif %}</div>{% endif %}
+    {% if print_period %}<div class="ph-period">{{ print_period }}</div>{% endif %}
+  </div>
+  <div class="ph-meta">
+    <div class="ph-title">{{ print_title }}</div>
+    <table class="ph-table">
+      {% if _layout.show_printed_by %}
+      <tr><td>Printed on</td><td class="mono">{{ printed_at }} UTC</td></tr>
+      <tr><td>Executed by</td><td>{{ printed_by }}</td></tr>
+      {% endif %}
+      {% if _layout.show_gstin and _prof.gstin %}<tr><td>GSTIN</td><td class="mono">{{ _prof.gstin }}</td></tr>{% endif %}
+      {% if _layout.show_bank and _prof.bank_name %}<tr><td>Bank</td><td>{{ _prof.bank_name }}{% if _prof.bank_account %} · A/c {{ _prof.bank_account }}{% endif %}{% if _prof.bank_ifsc %} · {{ _prof.bank_ifsc }}{% endif %}</td></tr>{% endif %}
+    </table>
+  </div>
+</div>
+<div class="ph-rule no-print"></div>

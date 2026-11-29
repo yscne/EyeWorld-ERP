@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }} <span class="sub">commissions for {{ month }}</span></h1>
+
+<div class="card">
+  <h3>Team</h3>
+  <table class="tbl"><thead><tr><th>Name</th><th>Role</th><th>Shop</th><th class="num">Commission %</th>
+    <th class="num">Earned ({{ month }})</th><th class="num">Unpaid total</th>{% if can_hr %}<th></th><th></th>{% endif %}</tr></thead><tbody>
+  {% for s in rows %}
+  <tr><td>{{ s.name }}</td><td><span class="badge {{ 'info' if s.role == 'purchaser' else 'muted' }}">{{ s.role }}</span></td>
+  <td>{{ shops[s.shop_id].code if s.shop_id in shops else '—' }}</td>
+  <td class="num">{{ (s.commission_rate * 100)|round(1) }}%</td>
+  <td class="num">{{ comm.get(s.id, 0)|money }}</td>
+  <td class="num">{{ unpaid.get(s.id, 0)|money }}</td>
+  {% if can_hr %}<td>{% if unpaid.get(s.id, 0) > 0 %}
+      <form method="post" action="/staff/{{ s.id }}/pay-commissions">
+        <button class="btn sm secondary">Pay out</button></form>{% endif %}</td>
+  <td><a class="btn sm ghost" href="/staff/{{ s.id }}">Employee file</a></td>{% endif %}</tr>
+  {% endfor %}
+  </tbody></table>
+  <p class="muted mt">Salespeople earn <b>% of gross margin</b> on sales they are named on (POS → “Served by”).
+     Purchasers earn <b>% of landed purchase value</b> on receipts they source (Goods Receipts → “Purchaser”).
+     With no salesperson named, commissions split shop-wide as before. Payouts post a Commissions expense voucher.</p>
+
+  <h3 class="mt">Add staff</h3>
+  <form method="post" action="/staff" class="form-row">
+    <div class="field"><label>Name</label><input name="name" required></div>
+    <div class="field"><label>Role</label>
+      <select name="role">
+        <option value="sales">sales (earns sale commission)</option>
+        <option value="purchaser">purchaser (earns purchase commission)</option>
+        <option value="manager">manager</option>
+        <option value="optometrist">optometrist</option>
+        <option value="cashier">cashier</option>
+        <option value="lab">lab technician</option>
+      </select></div>
+    <div class="field"><label>Shop</label>
+      <select name="shop_id">
+      {% for sid, sh in shops.items() %}<option value="{{ sid }}">{{ sh.code }} — {{ sh.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Phone</label><input name="phone"></div>
+    <div class="field"><label>Commission rate (0.02 = 2%)</label><input name="commission_rate" type="number" step="0.005" value="0"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Import Journal Entries</h1>
+{% include "_print_header.html" %}
+<p class="muted">Bulk-post journal entries from a CSV file (Excel → <i>Save As → CSV</i> works).
+Rows sharing the same <b>date + memo</b> become one journal entry; every entry must balance
+(debits = credits) or it is skipped. Account columns use the account <b>code</b> from the
+Chart of Accounts.</p>
+
+<div class="card">
+  <h3>Expected columns</h3>
+  <p class="mono small">date, memo, account, debit, credit[, cost_center_id][, cost_element_id][, shop_id]</p>
+  <form method="post" action="/accounting/journal/import" enctype="multipart/form-data" class="mt">
+    <div class="form-row">
+      <div class="field"><label>CSV file</label><input type="file" name="file" accept=".csv,text/csv"></div>
+    </div>
+    <div class="field"><label>…or paste rows</label>
+      <textarea name="csv" rows="6" class="mono" placeholder="date,memo,account,debit,credit&#10;2026-07-01,Petty cash top-up,1150,1500.00,0&#10;2026-07-01,Petty cash top-up,1120,0,1500.00"></textarea></div>
+    <button class="btn">Import entries</button>
+    <a class="btn sm secondary" href="/accounting/journal">Manual journal instead</a>
+  </form>
+</div>
+
+<div class="card mt">
+  <h3>Sample</h3>
+  <table class="tbl"><thead><tr><th>date</th><th>memo</th><th>account</th><th>debit</th><th>credit</th></tr></thead><tbody>
+    <tr><td class="mono">2026-07-01</td><td>Petty cash top-up</td><td class="mono">1150</td><td class="num">1500.00</td><td class="num">0</td></tr>
+    <tr><td class="mono">2026-07-01</td><td>Petty cash top-up</td><td class="mono">1120</td><td class="num">0</td><td class="num">1500.00</td></tr>
+    <tr><td class="mono">2026-07-02</td><td>Fareed rent accrual</td><td class="mono">6100</td><td class="num">12000.00</td><td class="num">0</td></tr>
+    <tr><td class="mono">2026-07-02</td><td>Fareed rent accrual</td><td class="mono">2100</td><td class="num">0</td><td class="num">12000.00</td></tr>
+  </tbody></table>
+  <p class="muted small">Entries that fail validation (unknown account, unbalanced, fewer than two lines) are reported and skipped — nothing partial is posted.</p>
+</div>
+{% include "_print_footer.html" %}
+{% endblock %}

@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title"><span class="mono">#{{ cust.id }}</span> {{ cust.name }}
+  <span class="sub mono">{{ cust.code or '' }}{% if cust.birth_date %} · {{ cust.birth_date|age }}{% endif %}{% if cust.phone %} · {{ cust.phone }}{% endif %}</span>
+  <a class="btn sm secondary" href="/customers/{{ cust.id }}/edit">✎ Edit</a>
+</h1>
+<div class="card">
+  <h3>Customer details</h3>
+  <div class="form-row">
+    <div><span class="muted">Age:</span> <b>{{ cust.birth_date|age }}</b></div>
+    <div><span class="muted">DOB:</span> <b>{{ cust.birth_date|dmy if cust.birth_date else '—' }}</b></div>
+    <div><span class="muted">Phone:</span> <b>{{ cust.phone or '—' }}</b></div>
+    <div><span class="muted">Email:</span> <b>{{ cust.email or '—' }}</b></div>
+    <div><span class="muted">State:</span> <b>{{ cust.state or '—' }}</b></div>
+    <div><span class="muted">Loyalty:</span> <b>{{ cust.loyalty_tier|capitalize }} ({{ cust.loyalty_points }} pts)</b></div>
+  </div>
+  {% if cust.notes %}<p class="muted small mt">{{ cust.notes }}</p>{% endif %}
+</div>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Prescriptions</h3>
+    {% if rx %}
+    <table class="tbl"><thead><tr><th>Date</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
+    {% for p in rx %}
+    <tr><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}</td>
+      <td class="mono">{{ p.right_sphere }} / {{ p.right_cylinder }} / {{ p.right_axis }}</td>
+      <td class="mono">{{ p.left_sphere }} / {{ p.left_cylinder }} / {{ p.left_axis }}</td>
+      <td class="num">{{ p.pd }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">No prescriptions on file.</div>{% endif %}
+    <details class="mt"><summary class="muted">Add prescription</summary>
+      <form method="post" action="/customers/{{ cust.id }}/prescription" class="mt">
+        <div class="form-row">
+          <div class="field"><label>R Sphere</label><input name="right_sphere" type="number" step="0.25"></div>
+          <div class="field"><label>R Cylinder</label><input name="right_cylinder" type="number" step="0.25"></div>
+          <div class="field"><label>R Axis</label><input name="right_axis" type="number" min="0" max="180"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>L Sphere</label><input name="left_sphere" type="number" step="0.25"></div>
+          <div class="field"><label>L Cylinder</label><input name="left_cylinder" type="number" step="0.25"></div>
+          <div class="field"><label>L Axis</label><input name="left_axis" type="number" min="0" max="180"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>R Add</label><input name="right_add" type="number" step="0.25"></div>
+          <div class="field"><label>L Add</label><input name="left_add" type="number" step="0.25"></div>
+          <div class="field"><label>PD (mm)</label><input name="pd" type="number" step="0.5"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Optometrist</label><input name="optometrist"></div>
+          <div class="field"><label>Notes</label><input name="notes"></div>
+        </div>
+        <button class="btn">Save prescription</button>
+      </form>
+    </details>
+  </div>
+  <div class="card">
+    <h3>Purchase history</h3>
+    {% if sales %}
+    <table class="tbl"><thead><tr><th>Number</th><th>Date</th><th class="num">Total</th></tr></thead><tbody>
+    {% for s in sales %}
+    <tr><td><a href="/pos/receipt/{{ s.id }}">{{ s.number }}</a></td>
+        <td class="muted">{{ s.created_at.strftime('%d/%m/%Y') }}</td>
+        <td class="num">{{ s.total|money }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">No purchases yet.</div>{% endif %}
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Eye exams <span class="sub muted">clinical history</span></h3>
+    {% if exams %}
+    <table class="tbl"><thead><tr><th>Date</th><th>Doctor</th><th>OD</th><th>OS</th><th>Recall</th><th></th></tr></thead><tbody>
+    {% for e in exams %}
+    <tr>
+      <td class="muted">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
+      <td>{{ doc_names.get(e.doctor_id, '—') }}</td>
+      <td class="mono">{{ e.od_sphere if e.od_sphere is not none else '—' }}/{{ e.od_cylinder if e.od_cylinder is not none else '—' }}/{{ e.od_axis if e.od_axis is not none else '—' }}</td>
+      <td class="mono">{{ e.os_sphere if e.os_sphere is not none else '—' }}/{{ e.os_cylinder if e.os_cylinder is not none else '—' }}/{{ e.os_axis if e.os_axis is not none else '—' }}</td>
+      <td class="muted">{{ e.recall_date.strftime('%d/%m/%Y') if e.recall_date else '—' }}</td>
+      <td><a class="btn sm secondary" href="/exams/{{ e.id }}">Open</a> <a class="btn sm secondary" href="/exams/{{ e.id }}/print" target="_blank">Rx</a></td>
+    </tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">No eye exams recorded. <a href="/exams/new">Record one</a>.</div>{% endif %}
+  </div>
+  <div class="card">
+    <h3>Contact-lens Rx <span class="sub muted">validity-tracked</span></h3>
+    {% if clrx %}
+    <table class="tbl"><thead><tr><th>Issued</th><th>Brand</th><th>Power</th><th>BC/DIA</th><th>Expires</th></tr></thead><tbody>
+    {% for r in clrx %}
+    <tr>
+      <td class="muted">{{ r.issued_on.strftime('%d/%m/%Y') if r.issued_on }}</td>
+      <td>{{ r.od_brand or r.os_brand }}</td>
+      <td class="mono">{{ r.od_power or '—' }} / {{ r.os_power or '—' }}</td>
+      <td class="mono">{{ r.od_bc or '—' }} / {{ r.od_dia or '—' }}</td>
+      <td class="{{ 'danger' if r.expires_on and r.expires_on < now }}">{{ r.expires_on.strftime('%d/%m/%Y') if r.expires_on else '—' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<div class="empty">No contact-lens fits.</div>{% endif %}
+    <details class="mt"><summary class="muted">Add contact-lens fit</summary>
+      <form method="post" action="/customers/{{ cust.id }}/clrx" class="mt">
+        <div class="form-row">
+          <div class="field"><label>Brand</label><input name="od_brand" placeholder="Acuvue Oasys"></div>
+          <div class="field"><label>OD power</label><input name="od_power" type="number" step="0.25"></div>
+          <div class="field"><label>OS power</label><input name="os_power" type="number" step="0.25"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>BC</label><input name="od_bc" placeholder="8.4"></div>
+          <div class="field"><label>DIA</label><input name="od_dia" placeholder="14.0"></div>
+          <div class="field"><label>Valid months</label><input name="valid_months" type="number" value="12"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Fitter</label><input name="fitter"></div>
+          <div class="field"><label>Wear schedule</label>
+            <select name="wear_schedule"><option value="daily">daily</option><option value="biweekly">biweekly</option><option value="monthly">monthly</option></select></div>
+        </div>
+        <button class="btn">Save fit</button>
+      </form>
+    </details>
+  </div>
+</div>
+
+<div class="grid cols-3">
+  <div class="card">
+    <h3>Loyalty</h3>
+    <div class="kpi"><div class="value">{{ cust.loyalty_points or 0 }} <small>pts</small></div>
+      <div class="delta"><span class="badge {{ 'ok' if cust.loyalty_tier == 'platinum' else ('info' if cust.loyalty_tier == 'gold' else 'muted') }}">{{ cust.loyalty_tier|capitalize }}</span></div></div>
+    {% if loyalty %}
+    <table class="tbl mt"><tbody>
+    {% for l in loyalty %}
+      <tr><td class="muted">{{ l.created_at.strftime('%d/%m/%Y') if l.created_at }}</td>
+          <td>{{ l.reason }}</td>
+          <td class="num {{ 'ok' if l.points > 0 else 'danger' }}">{{ l.points }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h3>Service &amp; warranty</h3>
+    {% if tickets %}
+    <table class="tbl"><tbody>
+      {% for t in tickets %}
+      <tr><td class="mono">{{ t.number }}</td><td>{{ t.ticket_type }}</td>
+          <td><span class="badge info">{{ t.status }}</span></td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% else %}<div class="muted">No repair tickets.</div>{% endif %}
+    {% if warranties %}
+    <table class="tbl mt"><tbody>
+      {% for w in warranties %}
+      <tr><td>Sale #{{ w.sale_id }}</td><td>{{ w.kind }}</td>
+          <td><span class="badge {{ 'ok' if w.status == 'active' else 'warn' }}">{{ w.status }}</span></td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h3>Insurance &amp; appointments</h3>
+    {% if claims %}
+    <table class="tbl"><tbody>
+      {% for c in claims %}
+      <tr><td class="mono">{{ c.number }}</td><td>{{ ins_names.get(c.provider_id, '—') }}</td>
+          <td class="num">{{ c.billed|money }}</td>
+          <td><span class="badge info">{{ c.status }}</span></td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% else %}<div class="muted">No insurance claims.</div>{% endif %}
+    {% if appointments %}
+    <table class="tbl mt"><tbody>
+      {% for a in appointments %}
+      <tr><td class="mono">{{ a.slot.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ a.purpose }}</td>
+          <td><span class="badge {{ 'ok' if a.status == 'completed' else 'info' }}">{{ a.status }}</span></td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

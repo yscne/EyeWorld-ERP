@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">VAT Return <span class="sub">monthly filing summary — output minus input VAT</span></h1>
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>Period</th><th class="num">Output VAT (sales)</th><th class="num">Input VAT (purchases + expenses)</th><th class="num">Net</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for p in periods %}
+      <tr>
+        <td>{{ p.since.strftime("%B %Y") }}</td>
+        <td class="num">{{ p.output_vat|money }}</td>
+        <td class="num">{{ p.input_vat|money }}</td>
+        <td class="num"><b>{{ p.net_payable|money }}</b></td>
+        <td><span class="badge {{ 'warn' if p.status == 'payable' else ('ok' if p.status == 'refund' else 'info') }}">{{ p.status }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Output VAT accrues in <span class="mono">2200 VAT Payable</span> at the point of sale; input VAT is captured in <span class="mono">1450 Input VAT Recoverable</span> from supplier invoices (GRN) and expense vouchers. Net payable = output − input for the calendar month.</p>
+</div>
+{% endblock %}

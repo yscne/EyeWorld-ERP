@@ -1,0 +1,256 @@
+"""Sync console + products admin."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import auth, config
+from ..db import get_main_session, session_scope
+from ..models import (ChangeLog, MergeLog, Product, Shop, SyncState,
+                      Brand, Category)
+from ..services import sync_client
+from ..services.sync_capture import get_cursor, register_sync_models
+from ..web import render, redirect, bind
+
+router = APIRouter()
+
+
+@router.get("/sync")
+def sync_console(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    pending = db.execute(select(func.count(ChangeLog.seq))).scalar() or 0
+    merges = db.execute(select(MergeLog).order_by(MergeLog.id.desc()).limit(50)).scalars().all()
+    shops = db.execute(select(Shop)).scalars().all()
+    cursors = db.execute(select(SyncState)).scalars().all()
+    return render(request, "sync.html", {
+        "user": user, "pending": pending, "merges": merges, "shops": shops,
+        "cursors": cursors, "mode": config.mode(),
+        "sync_cfg": config.sync_config(), "page_title": "Sync Console",
+    })
+
+
+@router.post("/sync/run")
+def sync_run(user=Depends(auth.require_user)):
+    pushed = sync_client.push_to_hq()
+    pulled = sync_client.pull_from_hq()
+    return redirect("/sync")
+
+
+@router.post("/sync/simulate-fanout")
+async def simulate_fanout(request: Request, user=Depends(auth.require_user),
+                          db: Session = Depends(get_main_session)):
+    """One-to-many dry run: what would each shop receive from HQ right now?
+
+    Read-only — mirrors the /sync/pull filter (HQ_OWNED + assets + staff)
+    without writing anything.
+    """
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Only admin/manager can run the simulator")
+    body = await _json_body_local(request)
+    since_default = int(body.get("since", 0) or 0)
+    from ..models import ChangeLog as CL
+    from ..services.merge import HQ_OWNED
+    entities = HQ_OWNED | {"assets", "staff"}
+    rows = db.execute(
+        select(CL).where(CL.entity.in_(entities)).order_by(CL.seq)
+    ).scalars().all()
+    latest = rows[-1].seq if rows else 0
+    per_shop = []
+    for shop in shops_list(db):
+        # a registered shop's cursor lives on the shop node; simulate two
+        # cases: its tracked cursor if we ever recorded one, and full bootstrap
+        since = since_default
+        per_shop.append({
+            "code": shop.code, "name": shop.name, "since": since,
+            "would_receive": _fanout_counts(rows, since),
+            "bootstrap": _fanout_counts(rows, 0),
+        })
+    return {
+        "ok": True, "latest": latest,
+        "entities_propagated": sorted(entities),
+        "per_shop": per_shop,
+    }
+
+
+async def _json_body_local(request: Request) -> dict:
+    try:
+        return await request.json()
+    except Exception:
+        return {}
+
+
+def _fanout_counts(rows, since: int) -> dict:
+    out: dict[str, int] = {}
+    for r in rows:
+        if r.seq > since:
+            out[r.entity] = out.get(r.entity, 0) + 1
+    return out
+
+
+def shops_list(db: Session):
+    return db.execute(select(Shop).order_by(Shop.code)).scalars().all()
+
+
+# ---------------------------------------------------------------- shops admin
+@router.get("/shops")
+def shops_page(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Only admin/manager can manage shops")
+    from ..models import Staff
+    rows = db.execute(select(Shop).order_by(Shop.code)).scalars().all()
+    staff_rows = db.execute(select(Staff).where(Staff.active == True)).scalars().all()  # noqa: E712
+    staff_by_shop: dict[int, list] = {}
+    for st in staff_rows:
+        staff_by_shop.setdefault(st.shop_id, []).append(st)
+    # per-shop health: sales count + revenue
+    from ..models import Sale
+    from sqlalchemy import func as _f
+    sales_stats = {
+        r[0]: (int(r[1]), float(r[2])) for r in db.execute(
+            select(Sale.shop_id, _f.count(Sale.id), _f.coalesce(_f.sum(Sale.total), 0.0))
+            .where(Sale.ref_sale_id.is_(None))
+            .group_by(Sale.shop_id)).all()
+    }
+    return render(request, "shops.html", {
+        "user": user, "rows": rows, "staff_by_shop": staff_by_shop,
+        "sales_stats": sales_stats, "mode": config.mode(),
+        "page_title": "Shops & Branches"})
+
+
+@router.post("/shops")
+async def shop_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    if user.role != "admin":
+        raise HTTPException(403, "Only admin can add shops")
+    from ..services.shops import ensure_shop
+    form = await request.form()
+    name = (form.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "shop name required")
+    shop = ensure_shop(
+        db, name=name, code=(form.get("code") or "").strip(),
+        address=form.get("address", ""), phone=form.get("phone", ""),
+        manager_name=(form.get("manager_name") or "").strip(),
+    )
+    return redirect("/shops")
+
+
+@router.get("/products")
+def products(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    rows = db.execute(select(Product).order_by(Product.sku)).scalars().all()
+    from ..services.common import stock_map
+    qty = stock_map(db)
+    return render(request, "products.html", {"user": user, "rows": rows, "qty": qty,
+                                             "page_title": "Products & Prices"})
+
+
+@router.post("/products")
+async def product_save(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    from urllib.parse import quote
+    data = await bind(request, Product, ["sku", "name", "kind", "cost", "price",
+                                         "tax_rate", "barcode", "min_level", "track_serial"])
+    name = str(data.get("name", "") or "").strip()
+    if not name:
+        raise HTTPException(400, "product name is required")
+    price = float(data.get("price", 0) or 0)
+    cost = float(data.get("cost", 0) or 0)
+    if price < 0 or cost < 0:
+        raise HTTPException(400, "cost and price cannot be negative")
+    tax = float(data.get("tax_rate", 0.15) or 0)
+    if not (0 <= tax <= 1):
+        raise HTTPException(400, "tax rate must be between 0 and 1 (e.g. 0.15 for 15%)")
+    if data.get("sku"):
+        dup = db.execute(select(Product).where(Product.sku == data["sku"])).scalars().first()
+        if dup:
+            raise HTTPException(409, f"SKU {data['sku']} already exists (used by {dup.name})")
+    if not data.get("sku"):
+        n = (db.execute(select(func.count(Product.id))).scalar() or 0) + 1
+        data["sku"] = f"{data.get('kind', 'item')[:3].upper()}-{n:05d}"
+    p = Product(**data)
+    from ..services.sync_capture import capture, txn
+    with txn() as t:
+        db.add(p)
+        db.flush()
+        capture(db, p, "insert", t)
+    db.commit()
+    return redirect("/products")
+
+
+@router.get("/products/{pid}/edit")
+def product_edit(pid: int, request: Request, user=Depends(auth.require_user),
+                 db: Session = Depends(get_main_session)):
+    p = db.get(Product, pid)
+    if not p:
+        raise HTTPException(404)
+    brands = db.execute(select(Brand).where(Brand.active == True).order_by(Brand.name)).scalars().all()  # noqa: E712
+    cats = db.execute(select(Category).where(Category.active == True).order_by(Category.name)).scalars().all()  # noqa: E712
+    return render(request, "product_edit.html", {
+        "user": user, "p": p, "brands": brands, "cats": cats,
+        "page_title": f"Edit {p.sku}"})
+
+
+@router.post("/products/{pid}/edit")
+async def product_edit_save(pid: int, request: Request, user=Depends(auth.require_user),
+                            db: Session = Depends(get_main_session)):
+    from urllib.parse import quote
+    from ..services.sync_capture import capture, txn
+    p = db.get(Product, pid)
+    if not p:
+        raise HTTPException(404)
+    form = await request.form()
+    name = str(form.get("name", "") or "").strip()
+    sku = str(form.get("sku", "") or "").strip()
+    price = float(form.get("price", 0) or 0)
+    cost = float(form.get("cost", 0) or 0)
+    tax = float(form.get("tax_rate", p.tax_rate) or 0)
+    min_level = float(form.get("min_level", p.min_level) or 0)
+    if not name:
+        return redirect(f"/products/{pid}/edit?error={quote('Product name is required.')}")
+    if price < 0 or cost < 0 or min_level < 0:
+        return redirect(f"/products/{pid}/edit?error={quote('Cost, price and minimum level cannot be negative.')}")
+    if not (0 <= tax <= 1):
+        return redirect(f"/products/{pid}/edit?error={quote('Tax rate must be between 0 and 1 (e.g. 0.15 for 15%).')}")
+    if sku and sku != p.sku:
+        dup = db.execute(select(Product).where(Product.sku == sku, Product.id != pid)).scalars().first()
+        if dup:
+            return redirect(f"/products/{pid}/edit?error={quote('SKU ' + sku + ' is already used by ' + dup.name + '.')}")
+    p.name = name
+    p.sku = sku or p.sku
+    p.kind = str(form.get("kind", p.kind) or p.kind)
+    p.barcode = str(form.get("barcode", "") or "").strip()
+    p.cost, p.price, p.tax_rate, p.min_level = cost, price, tax, min_level
+    p.unit = str(form.get("unit", "") or p.unit or "pcs")
+    p.model = str(form.get("model", "") or "")
+    p.colour = str(form.get("colour", "") or "")
+    p.size = str(form.get("size", "") or "")
+    p.hsn_code = str(form.get("hsn_code", "") or "")
+    p.description = str(form.get("description", "") or "")
+    p.track_serial = form.get("track_serial") in ("on", "true", "1")
+    p.active = form.get("active") in ("on", "true", "1")
+    brand_id = int(form.get("brand_id", 0) or 0)
+    cat_id = int(form.get("category_id", 0) or 0)
+    p.brand_id = brand_id or None
+    p.category_id = cat_id or None
+    repl = int(form.get("replacement_months", 0) or 0)
+    p.replacement_months = max(0, repl)
+    with txn() as t:
+        capture(db, p, "update", t)
+    db.commit()
+    return redirect("/products")
+
+
+@router.post("/products/{pid}/price")
+async def product_price(pid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    p = db.get(Product, pid)
+    if p:
+        price = float(form.get("price", p.price) or p.price)
+        cost = float(form.get("cost", p.cost) or p.cost)
+        if price < 0 or cost < 0:
+            raise HTTPException(400, "cost and price cannot be negative")
+        p.price = price
+        p.cost = cost
+        from ..services.sync_capture import capture, txn
+        with txn() as t:
+            capture(db, p, "update", t)
+        db.commit()
+    return redirect("/products")

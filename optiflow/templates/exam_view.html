@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Exam — {{ cust.name if cust else 'Unknown' }}
+  <a class="btn sm" href="/exams/{{ exam.id }}/print" target="_blank" style="float:right">🖨 Print Rx</a>
+  <a class="btn sm secondary" href="/prescriptions/new?exam_id={{ exam.id }}&customer_id={{ exam.customer_id }}" style="float:right;margin-right:6px">℞ Medical prescription</a>
+</h1>
+<div class="card">
+  <div class="form-row">
+    <div><span class="muted">Doctor (ophthalmologist):</span> <b>{{ doctor.name if doctor else '—' }}</b></div>
+    <div><span class="muted">Optometrist:</span> <b>{{ optom.name if optom else '—' }}</b></div>
+    <div><span class="muted">Exam date:</span> <b>{{ exam.exam_date.strftime('%d/%m/%Y') if exam.exam_date else '—' }}</b></div>
+    <div><span class="muted">Recall:</span> <b>{{ exam.recall_date.strftime('%d/%m/%Y') if exam.recall_date else '—' }}</b></div>
+  </div>
+</div>
+<div class="grid cols-2">
+  <div class="card">
+    <h3>Refraction</h3>
+    <table class="tbl"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>AX</th><th>ADD</th><th>Prism</th><th>VA</th><th>IOP</th></tr></thead><tbody>
+      <tr><td><b>OD (R)</b></td><td class="mono">{{ exam.od_sphere if exam.od_sphere is not none else '—' }}</td>
+          <td class="mono">{{ exam.od_cylinder if exam.od_cylinder is not none else '—' }}</td>
+          <td class="mono">{{ exam.od_axis if exam.od_axis is not none else '—' }}</td>
+          <td class="mono">{{ exam.od_add if exam.od_add is not none else '—' }}</td>
+          <td>{{ exam.od_prism or '—' }}</td><td>{{ exam.od_va or '—' }}</td>
+          <td class="num">{{ exam.od_iop if exam.od_iop is not none else '—' }}</td></tr>
+      <tr><td><b>OS (L)</b></td><td class="mono">{{ exam.os_sphere if exam.os_sphere is not none else '—' }}</td>
+          <td class="mono">{{ exam.os_cylinder if exam.os_cylinder is not none else '—' }}</td>
+          <td class="mono">{{ exam.os_axis if exam.os_axis is not none else '—' }}</td>
+          <td class="mono">{{ exam.os_add if exam.os_add is not none else '—' }}</td>
+          <td>{{ exam.os_prism or '—' }}</td><td>{{ exam.os_va or '—' }}</td>
+          <td class="num">{{ exam.os_iop if exam.os_iop is not none else '—' }}</td></tr>
+    </tbody></table>
+    <div class="form-row mt">
+      <div><span class="muted">PD distance:</span> <b>{{ exam.pd_distance or '—' }}</b></div>
+      <div><span class="muted">PD near:</span> <b>{{ exam.pd_near or '—' }}</b></div>
+      <div><span class="muted">Seg heights:</span> <b>{{ exam.od_seg_height or '—' }} / {{ exam.os_seg_height or '—' }}</b></div>
+    </div>
+    <div class="mt"><span class="badge info">{{ exam.power_type|capitalize }}</span>
+      <span class="badge info">{{ exam.vision_type|capitalize }}</span>
+      <span class="badge {{ 'ok' if exam.colour_vision == 'normal' else 'warn' }}">Colour: {{ exam.colour_vision|capitalize }}</span></div>
+  </div>
+  <div class="card">
+    <h3>Health &amp; history</h3>
+    <div class="form-row">
+      {% for label, val in [("Diabetes", exam.hist_diabetes), ("Hypertension", exam.hist_hypertension),
+                            ("Heart", exam.hist_heart), ("Thyroid", exam.hist_thyroid),
+                            ("Pregnant", exam.hist_pregnant), ("Night driving", exam.drives_night)] %}
+      <span class="badge {{ 'warn' if val else 'info' }}">{{ label }}: {{ 'yes' if val else 'no' }}</span>
+      {% endfor %}
+    </div>
+    <table class="tbl mt">
+      <tr><td>Family eye disease</td><td>{{ exam.family_eye_disease or '—' }}</td></tr>
+      <tr><td>Allergies</td><td>{{ exam.allergies or '—' }}</td></tr>
+      <tr><td>Medications</td><td>{{ exam.medications or '—' }}</td></tr>
+      <tr><td>Occupation</td><td>{{ exam.occupation or '—' }}</td></tr>
+      <tr><td>Lifestyle</td><td>{{ exam.screen_hours or 0 }}h screens / {{ exam.outdoor_hours or 0 }}h outdoor{% if exam.sports %} / {{ exam.sports }}{% endif %}</td></tr>
+      <tr><td>Anterior segment</td><td>{{ exam.anterior_seg or '—' }}</td></tr>
+      <tr><td>Fundus</td><td>{{ exam.fundus or '—' }}</td></tr>
+      <tr><td>Binocular notes</td><td>{{ exam.binocular_notes or '—' }}</td></tr>
+    </table>
+  </div>
+</div>
+<div class="card">
+  <h3>Recall</h3>
+  <p>Next check-up due: <b>{{ exam.recall_date.strftime('%d/%m/%Y') if exam.recall_date else '—' }}</b>
+     — book it on the <a href="/appointments">Appointments</a> page.</p>
+</div>
+{% if clrx %}
+<div class="card">
+  <h3>Contact-lens Rx from this exam</h3>
+  <table class="tbl"><thead><tr><th>Eye</th><th>Brand</th><th>BC</th><th>DIA</th><th>Power</th><th>Axis</th><th>Expires</th></tr></thead><tbody>
+    {% for r in clrx %}
+    <tr><td>OD/OS pair</td><td>{{ r.od_brand or r.os_brand }}</td><td>{{ r.od_bc or '—' }} / {{ r.os_bc or '—' }}</td>
+        <td>{{ r.od_dia or '—' }} / {{ r.os_dia or '—' }}</td><td>{{ r.od_power or '—' }} / {{ r.os_power or '—' }}</td>
+        <td>{{ r.od_axis or '—' }} / {{ r.os_axis or '—' }}</td>
+        <td class="{{ 'danger' if r.expires_on and r.expires_on < now }}">{{ r.expires_on.strftime('%d/%m/%Y') if r.expires_on else '—' }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+{% endblock %}

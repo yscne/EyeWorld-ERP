@@ -1,0 +1,128 @@
+# =============================================================================
+# OptiFlow configuration  —  EDIT THIS FILE FREELY, then restart the app
+# (or open System -> Settings in the app, which rewrites this file for you).
+# =============================================================================
+
+# --- Running shape of this node: "hq" (central server) or "shop" (branch).
+mode: hq
+
+# --- On-screen identity: name, logo (path or URL), tagline.
+app:
+  name: Silvan Eye World
+  logo: /static/silvan-logo.svg
+  tagline: Optical Retail Suite
+
+# --- COMPANY PROFILE — printed on every report/invoice. Fill in once; used by all shops on this node. Branch-specific address/phone/GSTIN live in the Shops screen (Network -> Shops).
+company:
+  legal_name: Silvan HQ
+  trade_name: Silvan HQ
+  tagline: Optical Retail Suite
+  address_line1: ""
+  address_line2: ""
+  city: ""
+  state: Kerala
+  pincode: ""
+  country: India
+  phone: ""
+  phone2: ""
+  whatsapp: ""
+  email: ""
+  website: ""
+  gstin: ""
+  pan: ""
+  cin: ""
+  drug_licence: ""
+  bank_name: ""
+  bank_account: ""
+  bank_ifsc: ""
+  bank_branch: ""
+  upi: ""
+  registered_hq: ""
+  invoice_terms: ""
+  invoice_note: ""
+
+# --- PRINT LAYOUTS per audience: customer, manager, director, vendor, auditor. Toggle header/footer elements and set the note + signature line each audience sees. `defaults` maps a report-title prefix to its default audience (override per print with ?for=audience).
+report_layouts:
+  customer:
+    show_logo: true
+    note: "Thank you for your business!"
+    footer: ""
+    show_tagline: true
+    show_page_numbers: true
+    show_address: true
+    show_contacts: true
+    show_gstin: true
+    sign: Customer signature
+    show_bank: true
+  manager:
+    note: Internal — for branch management
+    show_page_numbers: true
+    show_tagline: true
+    show_printed_by: true
+    sign: Prepared by
+    show_logo: true
+    footer: ""
+  director:
+    sign: Director
+    footer: ""
+    note: Board copy — management accounts
+    show_logo: true
+    show_printed_by: true
+    show_page_numbers: true
+  vendor:
+    show_bank: true
+    show_page_numbers: true
+    show_logo: true
+    sign: Authorised signatory
+    show_address: true
+    show_contacts: true
+    show_gstin: true
+    note: Please quote our GSTIN on all correspondence
+    footer: ""
+  auditor:
+    show_logo: true
+    footer: ""
+    show_address: true
+    show_contacts: true
+    show_bank: true
+    sign: Auditor
+    show_printed_by: true
+    note: Statutory audit working paper
+    show_page_numbers: true
+    show_gstin: true
+  defaults:
+    invoice: manager
+    quotation: customer
+    purchase invoice: vendor
+    purchase order: vendor
+    profit: manager
+    balance sheet: director
+    trial balance: auditor
+    day book: auditor
+    cash book: manager
+    general ledger: auditor
+    ageing: manager
+    gst: auditor
+
+# --- Decorative login background: bg_image, bg_image_opacity (0-1), bg_tint.
+ui:
+  bg_image: /static/bg-optics.svg
+  bg_image_opacity: 0.75
+  bg_tint: 0.55
+
+# --- secret_key: set a fixed value in production so logins survive restarts.
+security:
+  secret_key: optiflow-dev-secret-change-me
+
+# --- First-run administrator (only used when the database is empty).
+seed_user:
+  username: admin
+  password: admin123
+  full_name: Administrator
+
+# --- Shop-node sync: central_url, shop_id, token, interval_sec.
+sync:
+  central_url: "http://127.0.0.1:8001"
+  shop_id: ""
+  token: ""
+  interval_sec: 0

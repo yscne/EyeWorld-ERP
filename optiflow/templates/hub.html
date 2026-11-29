@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ group.title }}</h1>
+<p class="muted">{{ group['subs']|length }} subsections · everything in the <strong>{{ group.title }}</strong> section, on one page — with the working order and what needs attention right now.</p>
+
+{% if flow %}
+<div class="card mt">
+  <h3 class="mt0">Main functions in {{ group.title }}</h3>
+  <p class="muted small">Tap any tile to jump straight in — hover it to see what it does. Tiles joined by an arrow run in working order.</p>
+  <div class="flow-strip">
+    {% for step in flow %}
+    <a class="flow-step{{ ' seq' if step.get('seq') }}" href="{{ step.path }}"
+       data-tip="{{ step.tip }}" title="{{ step.tip }}">
+      <span class="flow-n">{{ loop.index }}</span>
+      <span class="flow-text">
+        <span class="flow-label">{{ step.label }}</span>
+        <span class="flow-hint">{{ step.hint }}</span>
+      </span>
+    </a>
+    {% if step.get('seq') and loop.nextitem and loop.nextitem.get('seq') %}<span class="flow-arrow" aria-hidden="true">→</span>{% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if kpis %}
+<div class="kpi-strip mt">
+  {% for k in kpis %}
+  <a class="kpi-card" href="{{ k.href or '#' }}" style="--kc1:#818cf8;--kc2:#4f46e5"
+     title="Open {{ k.label }} details">
+    <div class="kpi-body"><div class="kpi-label">{{ k.label }}</div>
+      <div class="kpi-num">{{ k.value }}</div><div class="kpi-sub">{{ k.sub }}</div></div>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if panels %}
+{% for p in panels %}
+<div class="card mt">
+  <h3 class="mt0">{{ p.title }} <a class="btn sm secondary" href="{{ p.path }}">Open section →</a></h3>
+  <p class="muted small">{{ p.note }}</p>
+  {% if p.rows %}
+  <div class="panel-rows">
+    {% for row in p.rows %}
+    <a class="panel-row" href="{{ row[2] if row|length > 2 else p.path }}">
+      <b>{{ row[0] }}</b><span class="num">{{ row[1] }}</span>
+      <span class="panel-go" aria-hidden="true">›</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">Nothing pending here right now. ✓</p>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
+<div class="dash-grid mt">
+  {% for sub in group['subs'] %}
+  <div class="card">
+    <h3>{{ sub['title'] }}</h3>
+    <ul class="hub-list">
+      {% for it in sub['items'] %}
+      <li><a href="{{ it['path'] }}" title="{{ it['help'] or it['label'] }}">{{ it['label'] }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
