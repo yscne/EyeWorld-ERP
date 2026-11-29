@@ -283,9 +283,9 @@ async def ticket_status(tid: int, request: Request, user=Depends(auth.require_us
 def lab_jobs(request: Request, user=Depends(auth.require_user),
              db: Session = Depends(get_main_session)):
     rows = db.execute(select(LabJob).order_by(LabJob.id.desc()).limit(200)).scalars().all()
-    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    custs = db.execute(select(Customer)).scalars().all()
     return render(request, "lab_jobs.html", {
-        "user": user, "rows": rows, "custs": custs,
+        "user": user, "rows": rows, "customers": custs,
         "page_title": "Lab Job Queue",
     })
 
@@ -387,9 +387,9 @@ def insurance_home(request: Request, user=Depends(auth.require_user),
     providers = db.execute(select(InsuranceProvider)).scalars().all()
     claims = db.execute(select(InsuranceClaim).order_by(InsuranceClaim.id.desc())
                         .limit(100)).scalars().all()
-    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    custs = db.execute(select(Customer)).scalars().all()
     return render(request, "insurance.html", {
-        "user": user, "providers": providers, "claims": claims, "custs": custs,
+        "user": user, "providers": providers, "claims": claims, "customers": custs,
         "page_title": "Insurance Claims",
     })
 
@@ -503,10 +503,13 @@ def appointments(request: Request, user=Depends(auth.require_user),
         select(Appointment).where(Appointment.slot >= today,
                                   Appointment.slot < week_end)
         .order_by(Appointment.slot)).scalars().all()
-    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
-    doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
+    custs_list = db.execute(select(Customer)).scalars().all()
+    custs = {c.id: c for c in custs_list}
+    doctors_list = db.execute(select(Doctor)).scalars().all()
+    doctors = {d.id: d for d in doctors_list}
     return render(request, "appointments.html", {
-        "user": user, "rows": upcoming, "custs": custs, "doctors": doctors,
+        "user": user, "rows": upcoming, "custs": custs,
+        "customers": custs_list, "doctors": doctors_list, "doctors_map": doctors,
         "today": today.strftime("%Y-%m-%d"), "page_title": "Appointments",
     })
 

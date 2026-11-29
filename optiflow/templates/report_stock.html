@@ -11,8 +11,8 @@
 
 <div class="card no-print">
   <form method="get" action="/reports/stock" class="form-row">
-    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from|dmy if from else '' }}"></div>
-    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to|dmy if to else '' }}"></div>
+    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="from" value="{{ from|dmy if from else '' }}"></div>
+    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="to" value="{{ to|dmy if to else '' }}"></div>
     <div class="field"><label>Category</label>
       <select name="category_id">
         <option value="0">All categories</option>

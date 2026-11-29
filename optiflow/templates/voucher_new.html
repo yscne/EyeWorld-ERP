@@ -68,8 +68,10 @@ const ACCS = [
 let n = 0;
 function kindChanged() {
   const kind = document.getElementById('kind').value;
-  document.getElementById('toModeWrap').style.display = kind === 'contra' ? '' : 'none';
-  document.getElementById('counterWrap').style.display = kind === 'contra' ? 'none' : '';
+  const isContra = kind === 'contra';
+  document.getElementById('toModeWrap').style.display = isContra ? '' : 'none';
+  document.getElementById('to_mode').disabled = !isContra;
+  document.getElementById('counterWrap').style.display = isContra ? 'none' : '';
 }
 function partyChanged() {
   const t = document.getElementById('party_type').value;

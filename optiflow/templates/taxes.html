@@ -20,26 +20,24 @@
       {% for t in rates %}
       {% if user.role == "admin" %}
       <tr>
-        <form method="post" action="/taxes/rates/{{ t.id }}/edit">
-          <td><input name="code" value="{{ t.code }}" required style="width:90px" class="mono"></td>
-          <td><input name="name" value="{{ t.name }}" required style="min-width:160px"></td>
-          <td class="num"><input name="pct" type="number" step="0.01" min="0" max="100" value="{{ '%.2f'|format(t.rate * 100) }}" required style="width:80px;text-align:right"></td>
-          <td>
-            <select name="kind">
-              <option value="both" {{ 'selected' if t.kind == 'both' }}>both</option>
-              <option value="output" {{ 'selected' if t.kind == 'output' }}>output</option>
-              <option value="input" {{ 'selected' if t.kind == 'input' }}>input</option>
-            </select>
-          </td>
-          <td>
-            <select name="inclusive">
-              <option value="" {{ 'selected' if not t.inclusive }}>added at POS</option>
-              <option value="on" {{ 'selected' if t.inclusive }}>price includes tax</option>
-            </select>
-          </td>
-          <td><label class="chk" style="padding:4px 8px"><input type="checkbox" name="active" {{ 'checked' if t.active }}> active</label></td>
-          <td><button class="btn sm" type="submit">Save</button></td>
-        </form>
+        <td><input form="tax-form-{{ t.id }}" name="code" value="{{ t.code }}" required style="width:90px" class="mono"></td>
+        <td><input form="tax-form-{{ t.id }}" name="name" value="{{ t.name }}" required style="min-width:160px"></td>
+        <td class="num"><input form="tax-form-{{ t.id }}" name="pct" type="number" step="0.01" min="0" max="100" value="{{ '%.2f'|format(t.rate * 100) }}" required style="width:80px;text-align:right"></td>
+        <td>
+          <select form="tax-form-{{ t.id }}" name="kind">
+            <option value="both" {{ 'selected' if t.kind == 'both' }}>both</option>
+            <option value="output" {{ 'selected' if t.kind == 'output' }}>output</option>
+            <option value="input" {{ 'selected' if t.kind == 'input' }}>input</option>
+          </select>
+        </td>
+        <td>
+          <select form="tax-form-{{ t.id }}" name="inclusive">
+            <option value="" {{ 'selected' if not t.inclusive }}>added at POS</option>
+            <option value="on" {{ 'selected' if t.inclusive }}>price includes tax</option>
+          </select>
+        </td>
+        <td><label class="chk" style="padding:4px 8px"><input form="tax-form-{{ t.id }}" type="checkbox" name="active" {{ 'checked' if t.active }}> active</label></td>
+        <td><button form="tax-form-{{ t.id }}" class="btn sm" type="submit">Save</button></td>
       </tr>
       {% else %}
       <tr>
@@ -54,6 +52,11 @@
       {% endfor %}
     </tbody>
   </table>
+  {% if user.role == "admin" %}
+  {% for t in rates %}
+  <form id="tax-form-{{ t.id }}" method="post" action="/taxes/rates/{{ t.id }}/edit"></form>
+  {% endfor %}
+  {% endif %}
 </div>
 
 {% if user.role == "admin" %}

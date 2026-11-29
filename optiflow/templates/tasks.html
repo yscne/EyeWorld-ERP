@@ -28,7 +28,7 @@
     <label>Kind <select name="kind"><option value="call">Call customer</option><option value="dues">Collect dues</option><option value="order_delay">Order delay</option><option value="warranty">Warranty follow-up</option><option value="appointment">Appointment</option><option value="other">Other</option></select></label>
     <label>Customer <select name="customer_id"><option value="0">—</option>{% for cid, c in customers.items() %}<option value="{{ cid }}">{{ c.name }}</option>{% endfor %}</select></label>
     <label>Priority <select name="priority"><option>low</option><option selected>normal</option><option>high</option></select></label>
-    <label>Due date <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="due_date"></label>
+    <label>Due date <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="due_date"></label>
     <label>Note <input name="note"></label>
     <label>&nbsp;<button class="btn primary">Create Task</button></label>
   </form>

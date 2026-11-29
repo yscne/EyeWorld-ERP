@@ -250,7 +250,7 @@ def best_promotion_for(session: Session, product, shop_id: int | None) -> dict |
         if p.brand_id is not None and product.brand_id != p.brand_id:
             continue
         if p.kind == "percent":
-            off = round(product.price * p.value, 2)
+            off = round(product.price * p.value / 100, 2)
         else:
             off = p.value
         off = min(off, product.price)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -147,7 +147,6 @@ def petty_page(request: Request, shop: int = 0,
 # ------------------------------------------------------------------ payroll
 def _require_hr(user=Depends(auth.require_user)) -> object:
     """Payroll is HR-restricted: admin/manager/accountant/hr_officer only."""
-    from fastapi import HTTPException
     if not auth.has_perm(user, "hr"):
         raise HTTPException(403, "Payroll is restricted to HR roles")
     return user

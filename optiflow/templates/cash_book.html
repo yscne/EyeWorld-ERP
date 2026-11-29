@@ -10,8 +10,8 @@
 </h1>
 <div class="card no-print">
   <form method="get" action="/accounting/cash-book" class="form-row">
-    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ start.strftime('%d/%m/%Y') }}"></div>
-    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ end.strftime('%d/%m/%Y') }}"></div>
+    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="from" value="{{ start.strftime('%d/%m/%Y') }}"></div>
+    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="to" value="{{ end.strftime('%d/%m/%Y') }}"></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Show cash movement</button></div>
   </form>
 </div>
