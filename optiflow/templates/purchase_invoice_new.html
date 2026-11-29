@@ -14,8 +14,8 @@
           {% for s in suppliers %}<option value="{{ s.id }}" {{ 'selected' if grn and s.id == grn.supplier_id }}>{{ s.name }}</option>{% endfor %}
         </select></div>
       <div class="field"><label>Supplier Invoice No</label><input name="supplier_inv_no" required placeholder="e.g. INV-2291"></div>
-      <div class="field"><label>Invoice Date</label><input name="supplier_inv_date" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
-      <div class="field"><label>Due Date</label><input name="due_date" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}"></div>
+      <div class="field"><label>Invoice Date</label><input name="supplier_inv_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}"></div>
+      <div class="field"><label>Due Date</label><input name="due_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}"></div>
     </div>
     <div class="form-row">
       <div class="field"><label>Linked Order (PO)</label>

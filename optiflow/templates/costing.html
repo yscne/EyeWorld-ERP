@@ -2,8 +2,8 @@
 {% block content %}
 <h1 class="page-title">Cost Control
   <form method="get" action="/accounting/costing" class="form-row" style="float:right;gap:6px">
-    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_str|dmy if from_str else '' }}" style="width:140px">
-    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_str|dmy if to_str else '' }}" style="width:140px">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="from" value="{{ from_str|dmy if from_str else '' }}" style="width:140px">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="to" value="{{ to_str|dmy if to_str else '' }}" style="width:140px">
     <button class="btn sm">Filter</button>
   </form>
 </h1>

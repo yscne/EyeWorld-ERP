@@ -35,8 +35,8 @@
       </div>
     </div>
     <div class="form-row">
-      <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}"></div>
-      <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}"></div>
+      <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}"></div>
+      <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}"></div>
       <div class="field"><label>&nbsp;</label><button class="btn">Run report</button></div>
     </div>
   </form>

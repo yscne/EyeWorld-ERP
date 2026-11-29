@@ -10,9 +10,9 @@
       <option value="0">Consolidated (all shops)</option>
       {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }} only</option>{% endfor %}
     </select>
-    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}" style="width:auto">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="from" value="{{ from_s|dmy if from_s else '' }}" style="width:auto">
     <span class="muted">to</span>
-    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}" style="width:auto">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="to" value="{{ to_s|dmy if to_s else '' }}" style="width:auto">
     <button class="btn sm">Apply</button>
     {% if from_s or to_s or shop_sel %}<a class="btn sm secondary" href="/accounting/trial-balance">All time</a>{% endif %}
   </form>

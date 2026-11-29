@@ -552,18 +552,19 @@ async def corporate_save(request: Request, user=Depends(auth.require_user),
 @router.get("/camps")
 def camps_page(request: Request, user=Depends(auth.require_user),
                db: Session = Depends(get_main_session)):
-    from ..models import Camp, CampLead, CorporateAccount
+    from ..models import Camp, CampLead, CorporateAccount, Shop
     rows = db.execute(select(Camp).order_by(Camp.start_date.desc())).scalars().all()
     leads = db.execute(select(CampLead).order_by(CampLead.created_at.desc())
                        .limit(300)).scalars().all()
     corps = db.execute(select(CorporateAccount)).scalars().all()
+    shops = db.execute(select(Shop)).scalars().all()
     stats = {}
     for camp in rows:
         cl = [x for x in leads if x.camp_id == camp.id]
         stats[camp.id] = {"leads": len(cl), "converted": sum(1 for x in cl if x.converted)}
     return render(request, "camps.html", {
         "user": user, "rows": rows, "leads": leads, "corps": corps, "stats": stats,
-        "page_title": "Eye Camps"})
+        "shops": shops, "page_title": "Eye Camps"})
 
 
 @router.post("/camps")

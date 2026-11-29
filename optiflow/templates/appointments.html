@@ -27,7 +27,7 @@
 <tr>
   <td class="mono">{{ a.slot.strftime('%a %d %b %H:%M') }}</td>
   <td><a href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else a.customer_id }}</a></td>
-  <td>{{ doctors[a.doctor_id].name if a.doctor_id in doctors else '—' }}</td>
+  <td>{{ doctors_map[a.doctor_id].name if a.doctor_id in doctors_map else '—' }}</td>
   <td>{{ a.purpose }}</td>
   <td><span class="badge info">{{ a.reminder_channel }}</span></td>
   <td><span class="badge {{ 'ok' if a.status == 'completed' else ('info' if a.status == 'booked' else 'danger') }}">{{ a.status }}</span></td>

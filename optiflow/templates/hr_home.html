@@ -22,8 +22,8 @@
   <form method="post" action="/hr/leave" class="form-row mt">
     <div class="field"><label>Employee</label><select name="staff_id" required>{% for s in staff_all %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
     <div class="field"><label>Type</label><select name="kind"><option value="annual">annual</option><option value="sick">sick</option><option value="unpaid">unpaid</option></select></div>
-    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="start_date" required></div>
-    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="end_date" required></div>
+    <div class="field"><label>From</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="start_date" required></div>
+    <div class="field"><label>To</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="end_date" required></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Submit</button></div>
   </form>
 </details>
@@ -58,7 +58,7 @@
     <div class="field"><label>Employee</label><select name="staff_id" required>{% for s in staff_all %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
     <div class="field"><label>Type</label><select name="doc_type"><option value="aadhaar">aadhaar</option><option value="passport">passport</option><option value="contract">contract</option><option value="license">license</option></select></div>
     <div class="field"><label>Number</label><input name="number"></div>
-    <div class="field"><label>Expires</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="expires_on"></div>
+    <div class="field"><label>Expires</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="expires_on"></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>
   </form>
 </details>
@@ -67,7 +67,7 @@
 <div class="card">
 <h3>Attendance <span class="muted small">(latest days)</span></h3>
 <form method="post" action="/hr/attendance" class="form-row">
-  <div class="field"><label>Day</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}"></div>
+  <div class="field"><label>Day</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}"></div>
   <div class="field"><label>&nbsp;</label><button class="btn sm">Save marks below</button></div>
 </form>
 <table class="tbl"><thead><tr><th>Employee</th><th>Mark for {{ today_iso }}</th></tr></thead><tbody>
@@ -80,7 +80,7 @@
 </tbody></table>
 <p class="muted small">Use the quick form: select a day and save default &ldquo;present&rdquo; for everyone, then edit exceptions.</p>
 <form id="attform-{{ staff_all[0].id if staff_all else 0 }}" method="post" action="/hr/attendance">
-  <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}" hidden>
+  <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="day" value="{{ today_iso|dmy if today_iso else '' }}" hidden>
 </form>
 </div>
 </div>

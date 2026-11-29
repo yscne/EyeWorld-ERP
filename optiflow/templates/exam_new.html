@@ -19,7 +19,7 @@
           <option value="">—</option>
           {% for d in optoms %}<option value="{{ d.id }}">{{ d.name }} · optometrist</option>{% endfor %}
         </select></div>
-      <div class="field"><label>Exam date</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="exam_date" value="{{ today|dmy if today else '' }}"></div>
+      <div class="field"><label>Exam date</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="exam_date" value="{{ today|dmy if today else '' }}"></div>
     </div>
   </div>
 

@@ -6,7 +6,7 @@
   <table class="tbl"><thead><tr><th>Staff</th><th>Doc type</th><th>Number</th><th>Expires</th><th>Status</th></tr></thead><tbody>
   {% for d in docs %}
   {% set stf = staff_map[d.staff_id] if d.staff_id in staff_map else None %}
-  <tr><td>{{ stf.full_name or stf.username if stf else d.staff_id }}</td>
+  <tr><td>{{ stf.name if stf else d.staff_id }}</td>
       <td>{{ d.doc_type }}</td><td class="mono">{{ d.number }}</td>
       <td>{{ d.expires_on.strftime('%d/%m/%Y') if d.expires_on else '—' }}</td>
       <td>{% if d.expires_on and d.expires_on <= now %}<span class="badge danger">expired</span>

@@ -10,7 +10,7 @@
 </h1>
 <div class="card no-print">
   <form method="get" action="/accounting/day-book" class="form-row">
-    <div class="field"><label>Date</label><input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="date" value="{{ day.strftime('%d/%m/%Y') }}"></div>
+    <div class="field"><label>Date</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="date" value="{{ day.strftime('%d/%m/%Y') }}"></div>
     <div class="field">&nbsp;</div>
     <div class="field"><label>&nbsp;</label><button class="btn">Show journal activity</button></div>
   </form>

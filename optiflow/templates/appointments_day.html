@@ -9,7 +9,7 @@
   </div>
   <div class="diag-nav">
     <a class="btn sm ghost" href="/appointments/day?date={{ prev_day }}">‹ Prev</a>
-    <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" id="diaryDate" value="{{ day_iso|dmy if day_iso else '' }}">
+    <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" id="diaryDate" value="{{ day_iso|dmy if day_iso else '' }}">
     <a class="btn sm ghost" href="/appointments/day?date={{ next_day }}">Next ›</a>
     <button class="btn sm" id="btnToday">Today</button>
   </div>

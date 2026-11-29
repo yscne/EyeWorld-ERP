@@ -41,23 +41,50 @@ def selftest_page(request: Request, user=Depends(_require_admin)):
 
 
 @router.post("/selftest")
-def selftest_run(request: Request, user=Depends(_require_admin),
-                 db: Session = Depends(get_main_session)):
+def selftest_run(request: Request, user=Depends(_require_admin)):
+    import os
+    import sqlite3
+    import tempfile
     import time
+    from sqlalchemy.orm import sessionmaker
+    from .. import config
+    from ..db import _make_engine
     from ..services import selftest
     if _SELFTEST_STATE.get("running"):
         return redirect("/selftest")
     _SELFTEST_STATE["running"] = True
+    tmp_path = None
+    sandbox_engine = None
     try:
         t0 = time.monotonic()
-        rep = selftest.run_all(db, user_id=user.id)
-        db.commit()
+        fd, tmp_path = tempfile.mkstemp(prefix="optiflow_selftest_", suffix=".db")
+        os.close(fd)
+        src_conn = sqlite3.connect(str(config.db_path()))
+        dst_conn = sqlite3.connect(tmp_path)
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+        sandbox_engine = _make_engine(f"sqlite:///{tmp_path}")
+        SandboxSession = sessionmaker(bind=sandbox_engine, expire_on_commit=False, autoflush=False)
+        with SandboxSession() as sdb:
+            rep = selftest.run_all(sdb, user_id=user.id)
+            sdb.commit()
         rep.duration_s = round(time.monotonic() - t0, 1)
         from datetime import datetime as _dt
         rep.finished_at = _dt.utcnow()
         selftest.set_last_report(rep)
         _SELFTEST_STATE["report"] = rep
     finally:
+        if sandbox_engine is not None:
+            sandbox_engine.dispose()
+        if tmp_path:
+            for ext in ("", "-wal", "-shm"):
+                try:
+                    os.remove(tmp_path + ext)
+                except OSError:
+                    pass
         _SELFTEST_STATE["running"] = False
     return redirect("/selftest")
 

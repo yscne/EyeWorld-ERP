@@ -9,7 +9,7 @@
       <div class="field"><label>Email</label><input name="email" type="email" value="{{ cust.email }}"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Date of birth</label><input name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" value="{{ cust.birth_date.strftime('%d/%m/%Y') if cust.birth_date }}"></div>
+      <div class="field"><label>Date of birth</label><input name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" value="{{ cust.birth_date.strftime('%d/%m/%Y') if cust.birth_date }}"></div>
       <div class="field"><label>Age (yrs, if DOB unknown)</label><input name="age" type="number" min="0" max="130" value="{{ (cust.birth_date|age).replace(' yrs', '') if cust.birth_date else '' }}" placeholder="e.g. 35"></div>
       <div class="field"><label>State (place of supply)</label><input name="state" value="{{ cust.state }}"></div>
     </div>

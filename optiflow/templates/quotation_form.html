@@ -9,7 +9,7 @@
         <option value="0">— walk-in —</option>
         {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if q and q.customer_id == c.id }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
       </select></label>
-    <label>Valid until <input type="text" placeholder="dd/mm/yyyy" pattern="\\d{2}/\\d{2}/\\d{4}" name="valid_until" value="{{ q.valid_until.strftime('%d/%m/%Y') if q and q.valid_until else '' }}"></label>
+    <label>Valid until <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="valid_until" value="{{ q.valid_until.strftime('%d/%m/%Y') if q and q.valid_until else '' }}"></label>
   </div>
   <label>Note <input name="note" value="{{ q.note if q else '' }}"></label>
 
