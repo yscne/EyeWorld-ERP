@@ -35,7 +35,7 @@
 </div>
 
 <div class="kpi-grid mt" style="margin-top:8px">
-  <div class="kpi-card" style="--kc1:#818cf8;--kc2:#4f46e5">
+  <div class="kpi-card" style="--kc1:#57534e;--kc2:#232220">
     <div class="kpi-ico">Σ</div>
     <div class="kpi-body">
       <div class="kpi-label">Revenue ({{ kpi_snap.days }}d)</div>
@@ -43,7 +43,7 @@
       <div class="kpi-sub">{{ kpi_snap.orders }} completed orders · avg basket {{ kpi_snap.avg_basket|money }}</div>
     </div>
   </div>
-  <div class="kpi-card" style="--kc1:#22d3ee;--kc2:#0ea5e9">
+  <div class="kpi-card" style="--kc1:#ec9246;--kc2:#b85f19">
     <div class="kpi-ico">◉</div>
     <div class="kpi-body">
       <div class="kpi-label">Eye exams ({{ kpi_snap.days }}d)</div>
@@ -51,7 +51,7 @@
       <div class="kpi-sub">exam → sale conversion {{ kpi_snap.conversion_pct }}%</div>
     </div>
   </div>
-  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+  <div class="kpi-card" style="--kc1:#3d9970;--kc2:#1f6a47">
     <div class="kpi-ico">◔</div>
     <div class="kpi-body">
       <div class="kpi-label">Stock value by age</div>
@@ -68,7 +68,7 @@
       <div class="kpi-sub">0–30d / 31–90d / 91–180d / 180d+ age bands</div>
     </div>
   </div>
-  <div class="kpi-card" style="--kc1:#fbbf24;--kc2:#d97706">
+  <div class="kpi-card" style="--kc1:#d9a441;--kc2:#9c5617">
     <div class="kpi-ico">▤</div>
     <div class="kpi-body">
       <div class="kpi-label">Revenue by shop ({{ kpi_snap.days }}d)</div>
@@ -98,7 +98,7 @@
 {% if role_cards %}
 <div class="kpi-grid mt">
   {% for c in role_cards %}
-  <div class="kpi-card" style="--kc1:#818cf8;--kc2:#4f46e5">
+  <div class="kpi-card" style="--kc1:#57534e;--kc2:#232220">
     <div class="kpi-ico">{{ c.icon }}</div>
     <div class="kpi-body">
       <div class="kpi-label">{{ c.label }}</div>
@@ -111,7 +111,7 @@
 {% endif %}
 
 <div class="kpi-grid">
-  <div class="kpi-card" style="--kc1:#22d3ee;--kc2:#0ea5e9">
+  <div class="kpi-card" style="--kc1:#ec9246;--kc2:#b85f19">
     <div class="kpi-ico">▤</div>
     <div class="kpi-body">
       <div class="kpi-label">Today's sales</div>
@@ -119,7 +119,7 @@
       <div class="kpi-sub">{{ kpi_today_total|money }} total value</div>
     </div>
   </div>
-  <div class="kpi-card" style="--kc1:#fb7185;--kc2:#e11d48">
+  <div class="kpi-card" style="--kc1:#e06d63;--kc2:#9c2f2f">
     <div class="kpi-ico">↩</div>
     <div class="kpi-body">
       <div class="kpi-label">Refunds today</div>
@@ -127,7 +127,7 @@
       <div class="kpi-sub">value returned to customers</div>
     </div>
   </div>
-  <div class="kpi-card" style="--kc1:#34d399;--kc2:#059669">
+  <div class="kpi-card" style="--kc1:#3d9970;--kc2:#1f6a47">
     <div class="kpi-ico">◈</div>
     <div class="kpi-body">
       <div class="kpi-label">Month revenue <span class="kpi-unit">(ex-tax)</span></div>
@@ -135,7 +135,7 @@
       <div class="kpi-sub up">▲ margin {{ margin_pct }}%</div>
     </div>
   </div>
-  <div class="kpi-card" style="--kc1:#fbbf24;--kc2:#d97706">
+  <div class="kpi-card" style="--kc1:#d9a441;--kc2:#9c5617">
     <div class="kpi-ico">⚠</div>
     <div class="kpi-body">
       <div class="kpi-label">Low stock items</div>
@@ -218,9 +218,9 @@
 const RAW = {{ charts_json|safe }};
 const MON = (v) => (v == null ? '' : Number(v).toLocaleString(undefined, {maximumFractionDigits: 0}));
 
-/* ---- chart theme: "Prism" — tuned for the deep-ocean chrome ---- */
-const INK = '#0c2d48', MUT = '#5b7a99', LINE = 'rgba(12,45,72,.10)';
-const PAL = ['#0ea5e9', '#8b5cf6', '#22d3ee', '#34d399', '#f59e0b', '#fb7185', '#a3e635', '#f472b6'];
+/* ---- chart theme: warm alabaster, obsidian & amber ---- */
+const INK = '#1c1b19', MUT = '#78736b', LINE = 'rgba(28,27,25,.08)';
+const PAL = ['#e88c3f', '#232220', '#e06d63', '#49936d', '#d9a441', '#8e877c', '#c66642', '#70828f'];
 const grad = (c1, c2, vertical = true) => new echarts.graphic.LinearGradient(0, 0, vertical ? 0 : 1, vertical ? 1 : 0,
   [{offset: 0, color: c1}, {offset: 1, color: c2}]);
 const AXIS = {
@@ -231,9 +231,9 @@ const AXIS = {
 };
 const TIP = {
   trigger: 'axis', valueFormatter: MON,
-  backgroundColor: 'rgba(11,31,51,.94)', borderWidth: 0,
-  textStyle: {color: '#e6f6ff', fontSize: 12},
-  axisPointer: {type: 'shadow', shadowStyle: {color: 'rgba(14,165,233,.08)'}},
+  backgroundColor: 'rgba(35,34,32,.95)', borderWidth: 0,
+  textStyle: {color: '#faf8f4', fontSize: 12},
+  axisPointer: {type: 'shadow', shadowStyle: {color: 'rgba(232,140,63,.08)'}},
 };
 const LEG = {textStyle: {color: INK, fontSize: 11.5}, itemWidth: 14, itemHeight: 9, icon: 'roundRect'};
 
@@ -255,19 +255,19 @@ draw('ch-trend', () => ({
   ],
   series: [
     {name: 'Revenue (ex-tax)', type: 'line', smooth: .5,
-     lineStyle: {width: 3, color: '#0ea5e9', shadowColor: 'rgba(14,165,233,.35)', shadowBlur: 10, shadowOffsetY: 6},
-     areaStyle: {color: grad('rgba(14,165,233,.30)', 'rgba(14,165,233,0)')},
-     itemStyle: {color: '#0ea5e9', borderColor: '#fff', borderWidth: 1.5},
-     symbolSize: 7,
+     lineStyle: {width: 2.5, color: '#e88c3f'},
+     areaStyle: {color: grad('rgba(232,140,63,.28)', 'rgba(232,140,63,0)')},
+     itemStyle: {color: '#e88c3f', borderColor: '#fff', borderWidth: 1.5},
+     symbolSize: 6,
      data: RAW.trend.revenue},
     {name: 'Orders', type: 'bar', yAxisIndex: 1, barMaxWidth: 13,
-     itemStyle: {borderRadius: [6, 6, 0, 0], color: grad('rgba(34,211,238,.85)', 'rgba(34,211,238,.25)')},
+     itemStyle: {borderRadius: [6, 6, 0, 0], color: grad('rgba(35,34,32,.28)', 'rgba(35,34,32,.08)')},
      data: RAW.trend.orders},
   ],
 }));
 
 draw('ch-cats', () => ({
-  tooltip: {trigger: 'item', valueFormatter: MON, backgroundColor: 'rgba(11,31,51,.94)', borderWidth: 0, textStyle: {color: '#e6f6ff'}},
+  tooltip: {trigger: 'item', valueFormatter: MON, backgroundColor: 'rgba(35,34,32,.95)', borderWidth: 0, textStyle: {color: '#faf8f4'}},
   legend: {orient: 'vertical', right: 4, top: 'middle', textStyle: {color: INK, fontSize: 11.5}, itemWidth: 12, itemHeight: 9, icon: 'roundRect'},
   color: PAL,
   series: [{
@@ -285,14 +285,14 @@ draw('ch-shops', () => ({
   yAxis: {type: 'value', ...AXIS},
   series: [
     {name: 'Revenue (ex-tax)', type: 'bar', data: RAW.per_shop.revenue, barMaxWidth: 34,
-     itemStyle: {borderRadius: [7, 7, 0, 0], color: grad('#0ea5e9', '#38bdf8')}},
+     itemStyle: {borderRadius: [7, 7, 0, 0], color: grad('#e88c3f', '#f3b178')}},
     {name: 'Margin', type: 'bar', data: RAW.per_shop.margin, barMaxWidth: 34,
-     itemStyle: {borderRadius: [7, 7, 0, 0], color: grad('#10b981', '#6ee7b7')}},
+     itemStyle: {borderRadius: [7, 7, 0, 0], color: grad('#232220', '#545049')}},
   ],
 }));
 
 draw('ch-pay', () => ({
-  tooltip: {trigger: 'item', valueFormatter: MON, backgroundColor: 'rgba(11,31,51,.94)', borderWidth: 0, textStyle: {color: '#e6f6ff'}},
+  tooltip: {trigger: 'item', valueFormatter: MON, backgroundColor: 'rgba(35,34,32,.95)', borderWidth: 0, textStyle: {color: '#faf8f4'}},
   legend: {bottom: 0, textStyle: {color: INK, fontSize: 11}, itemWidth: 12, itemHeight: 9, icon: 'roundRect'},
   color: PAL,
   series: [{

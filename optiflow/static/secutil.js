@@ -70,6 +70,8 @@
             .then(function (hashes) {
               toHash.forEach(function (el, i) { el.value = hashes[i]; });
               form.submit();
+            }, function () {
+              form.submit();
             });
         }
       });

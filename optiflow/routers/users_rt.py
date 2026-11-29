@@ -200,9 +200,12 @@ async def password_change(request: Request, user=Depends(auth.require_user),
         except PasswordPolicyError as e:
             error = str(e)
     if not error:
+        was_forced = bool(getattr(user, "must_change_password", False))
         user.password_hash = hash_password(new)
         user.must_change_password = False  # obligation fulfilled
         db.commit()
+        if was_forced:
+            return redirect("/dashboard")
         ok = "Password changed successfully"
     return render(request, "password.html", {
         "user": user, "error": error, "ok": ok, "page_title": "Change Password"})
