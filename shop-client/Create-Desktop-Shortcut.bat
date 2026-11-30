@@ -1,20 +1,7 @@
 @echo off
 setlocal
-set "HQ_URL=http://100.87.1.30:8001"
-if not "%~1"=="" set "HQ_URL=%~1"
+set "SW_URL=http://100.87.1.30:8001"
+if not "%~1"=="" set "SW_URL=%~1"
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$edge = @('${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe', '${env:ProgramFiles}\Microsoft\Edge\Application\msedge.exe', '${env:ProgramFiles}\Google\Chrome\Application\chrome.exe', '${env:LocalAppData}\Google\Chrome\Application\chrome.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1; " ^
-  "if (-not $edge) { Write-Host 'Neither Edge nor Chrome found.'; exit 1 }; " ^
-  "$icoDir = Join-Path $env:LocalAppData 'SilvanEyeWorld'; New-Item -ItemType Directory -Force -Path $icoDir | Out-Null; " ^
-  "$icoPath = Join-Path $icoDir 'silvan-logo.ico'; " ^
-  "try { Invoke-WebRequest -Uri '%HQ_URL%/static/silvan-logo.ico' -OutFile $icoPath -TimeoutSec 5 -UseBasicParsing } catch {}; " ^
-  "$ws = New-Object -ComObject WScript.Shell; " ^
-  "$lnk = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\Silvan Eye World.lnk'); " ^
-  "$lnk.TargetPath = $edge; " ^
-  "$lnk.Arguments = '--app=%HQ_URL%'; " ^
-  "if (Test-Path $icoPath) { $lnk.IconLocation = $icoPath }; " ^
-  "$lnk.Description = 'Silvan Eye World ERP'; " ^
-  "$lnk.Save(); " ^
-  "Write-Host 'Created Desktop shortcut: Silvan Eye World'"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& { $cands = @( (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application\msedge.exe'), (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Microsoft\Edge\Application\msedge.exe'), (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\Edge\Application\msedge.exe'), (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Google\Chrome\Application\chrome.exe'), (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Google\Chrome\Application\chrome.exe'), (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Google\Chrome\Application\chrome.exe') ); $b = $cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1; if (-not $b) { foreach ($rk in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') { if (Test-Path $rk) { $p = (Get-ItemProperty $rk).'(default)'; if ($p -and (Test-Path $p)) { $b = $p; break } } } }; if (-not $b) { Write-Host 'v2 check failed — Edge/Chrome not found at:'; $cands | ForEach-Object { Write-Host '  ' $_ }; exit 1 }; $icoDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'SilvanEyeWorld'; New-Item -ItemType Directory -Force -Path $icoDir | Out-Null; $ico = Join-Path $icoDir 'silvan-logo.ico'; try { Invoke-WebRequest -Uri ($env:SW_URL + '/static/silvan-logo.ico') -OutFile $ico -TimeoutSec 5 -UseBasicParsing } catch {}; $ws = New-Object -ComObject WScript.Shell; $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Silvan Eye World.lnk')); $lnk.TargetPath = $b; $lnk.Arguments = '--app=' + $env:SW_URL; $lnk.IconLocation = if (Test-Path $ico) { $ico } else { $b }; $lnk.Description = 'Silvan Eye World ERP'; $lnk.Save(); Write-Host ('Shortcut created -> ' + $b) }"
 pause
