@@ -14,14 +14,15 @@
 </form>
 </div>
 <div class="card">
-<table class="tbl"><thead><tr><th>#</th><th>When</th><th>Entity</th><th>Op</th><th>Row</th><th>Payload</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>#</th><th>When</th><th>Actor</th><th>Entity</th><th>Op</th><th>Row</th><th>Payload</th></tr></thead><tbody>
 {% for r in rows %}
 <tr><td class="mono">{{ r.seq }}</td><td class="small">{{ r.created_at.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+    <td class="small">{{ r.username or (r.user_id if r.user_id else 'system') }}</td>
     <td><span class="badge info">{{ r.entity }}</span></td>
     <td><span class="badge {{ 'ok' if r.op == 'insert' else 'muted' }}">{{ r.op }}</span></td>
     <td class="mono small">{{ r.row_uuid[:8] }}</td>
     <td class="mono small" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.payload[:120] }}</td></tr>
-{% else %}<tr><td colspan="6" class="empty">No changes logged.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7" class="empty">No changes logged.</td></tr>{% endfor %}
 </tbody></table>
 </div>
 {% endblock %}

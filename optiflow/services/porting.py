@@ -38,7 +38,7 @@ from ..models import Base
 FORMAT = "optiflow-port"
 FORMAT_VERSION = 1
 
-SKIP_TABLES = {"change_log", "sync_state", "merge_log", "sync_id_map"}
+SKIP_TABLES = {"change_log", "sync_state", "merge_log", "sync_id_map", "user_sessions"}
 
 
 def app_version() -> str:

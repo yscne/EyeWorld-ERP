@@ -248,6 +248,8 @@ async def backup_import(request: Request, user=Depends(_require_admin),
     mode = str(form.get("mode", "restore") or "restore")
     if mode not in ("restore", "merge"):
         mode = "restore"
+    if mode == "restore" and str(form.get("confirm", "")).strip() != "RESTORE":
+        raise HTTPException(400, "Type RESTORE in the confirmation field to replace database tables")
     if up is None or not up.filename:
         raise HTTPException(400, "choose a port file to import")
     payload = await up.read()

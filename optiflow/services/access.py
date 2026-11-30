@@ -78,7 +78,7 @@ def default_allowed(role: str, path: str) -> bool:
 
 # Admin-only screens (route guards also enforce this; the baseline keeps the
 # links out of non-admin sidebars and the matrix defaults honest).
-_ADMIN_ONLY_PATHS: set[str] = {"/settings", "/access", "/portability"}
+_ADMIN_ONLY_PATHS: set[str] = {"/settings", "/access", "/portability", "/audit", "/backup"}
 
 # Screens whose route guard accepts ANY of several permissions (mirrors the
 # router's own has_perm checks) — e.g. the damage register is open to
@@ -91,7 +91,7 @@ _MULTI_PERM_PATHS: dict[str, tuple[str, ...]] = {
 _PERM_HINTS: list[tuple[str, str]] = [
     ("/pos", "pos"), ("/sales", "pos"), ("/orders", "pos"), ("/quotations", "pos"),
     ("/credit-notes", "pos"), ("/advances", "pos"), ("/inventory", "inventory"),
-    ("/counts", "inventory"), ("/reorder", "inventory"), ("/purchasing", "purchasing"),
+    ("/products", "inventory"), ("/counts", "inventory"), ("/reorder", "inventory"), ("/purchasing", "purchasing"),
     ("/suppliers", "purchasing"), ("/procurement", "purchasing"),
     ("/transfers", "transfers"), ("/customers", "crm"), ("/clinic", "crm"),
     ("/exams", "crm"), ("/crm", "crm"), ("/accounting", "accounting"),

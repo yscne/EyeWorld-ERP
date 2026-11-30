@@ -102,6 +102,9 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("po_lines", "source_so_line_id", "INTEGER", "NULL"),
     # phase 10b — separate doctor / optometrist on eye exams
     ("eye_exams", "optometrist_id", "INTEGER", "NULL"),
+    # phase 11 — audit actor attribution
+    ("change_log", "user_id", "INTEGER", "NULL"),
+    ("change_log", "username", "VARCHAR(60)", "''"),
 ]
 
 

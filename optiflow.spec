@@ -1,9 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [
     ("optiflow/templates", "optiflow/templates"),
     ("optiflow/static", "optiflow/static"),
+    ("config.yaml", "."),
+    ("config-shop.yaml", "."),
 ]
 binaries = []
 hiddenimports = [
@@ -53,16 +57,50 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name="OptiFlow",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=True,
-)
+if sys.platform == "darwin":
+    icon_file = "build/silvan-logo.icns" if os.path.exists("build/silvan-logo.icns") else None
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name="OptiFlow",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=False,
+    )
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.datas,
+        strip=False,
+        upx=False,
+        name="OptiFlow",
+    )
+    app = BUNDLE(
+        coll,
+        name="OptiFlow.app",
+        icon=icon_file,
+        bundle_identifier="com.silvaneyeworld.erp",
+        info_plist={
+            "CFBundleDisplayName": "Silvan Eye World",
+            "CFBundleShortVersionString": "2.16.2",
+            "NSHighResolutionCapable": True,
+        },
+    )
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name="OptiFlow",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=True,
+    )

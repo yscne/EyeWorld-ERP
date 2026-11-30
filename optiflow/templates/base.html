@@ -26,7 +26,7 @@
         <div class="menu-sep" role="separator"></div>
         {% if user.role == "admin" %}<a role="menuitem" href="/users">👤 User accounts</a>{% endif %}
         <a role="menuitem" href="/password">🔑 Change password</a>
-        <form action="/logout" method="get"><button type="submit" role="menuitem">⎋ Logout</button></form>
+        <form action="/logout" method="post"><button type="submit" role="menuitem">⎋ Logout</button></form>
       </div>
     </div>
   </nav>

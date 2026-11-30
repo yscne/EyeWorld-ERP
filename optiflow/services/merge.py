@@ -116,6 +116,10 @@ def apply_changeset(db: Session, shop_code: str, changes: list[dict], direction:
             _remember_id(db, shop_code, entity, payload["id"], existing.id)
 
         if op == "insert":
+            if direction == "up" and entity in HQ_OWNED:
+                stats["rejected"] += 1
+                _log(db, shop_code, ch, "rejected", f"{entity} is HQ-owned")
+                continue
             if existing:
                 stats["skipped"] += 1          # idempotent replay
                 _log(db, shop_code, ch, "applied", "duplicate (idempotent skip)")

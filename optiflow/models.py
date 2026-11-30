@@ -1140,7 +1140,20 @@ class ChangeLog(Base):
     entity: Mapped[str] = mapped_column(String(40))               # table name
     op: Mapped[str] = mapped_column(String(10))                   # insert|update|delete
     row_uuid: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    username: Mapped[str] = mapped_column(String(60), default="")
     payload: Mapped[str] = mapped_column(Text)                    # JSON row snapshot
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class UserSession(Base):
+    """Persistent session store so restarts/upgrades preserve logins and revocations."""
+    __tablename__ = "user_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    username: Mapped[str] = mapped_column(String(60))
+    role: Mapped[str] = mapped_column(String(30))
+    expires_at: Mapped[float] = mapped_column(Float, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

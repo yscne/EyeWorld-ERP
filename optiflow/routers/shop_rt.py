@@ -8,18 +8,33 @@ record so staff can follow up.
 """
 from __future__ import annotations
 
+import os
+import re
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..db import get_main_session
 from ..models import Appointment, Customer, Product
+from ..security import RateLimiter, client_ip
 from ..web import _product_img, templates
 
 router = APIRouter()
+
+_booking_limiter = RateLimiter(
+    window_seconds=900,
+    max_events=1000 if os.environ.get("OPTIFLOW_TEST_MODE") == "1" else 5,
+)
+
+
+def _ensure_storefront_enabled() -> None:
+    sf = (config.load_config().get("storefront") or {})
+    if sf.get("enabled") is False:
+        raise HTTPException(404, "Storefront disabled")
 
 KIND_CATEGORIES: dict[str, dict] = {
     "frame": {"label": "Spectacle Frames", "hero": "/static/img/cx/hero-frames.jpeg",
@@ -47,6 +62,7 @@ def _kind_of(p: Product) -> str:
 
 @router.get("/shop", response_class=HTMLResponse)
 def shop_home(request: Request, db: Session = Depends(get_main_session)):
+    _ensure_storefront_enabled()
     rows = db.execute(select(Product).where(Product.active == True)
                       .order_by(Product.kind, Product.name)).scalars().all()  # noqa: E712
     cats: dict[str, list] = {}
@@ -66,6 +82,7 @@ def shop_home(request: Request, db: Session = Depends(get_main_session)):
 
 @router.get("/shop/c/{kind}", response_class=HTMLResponse)
 def shop_category(request: Request, kind: str, db: Session = Depends(get_main_session)):
+    _ensure_storefront_enabled()
     meta = KIND_CATEGORIES.get(kind)
     if not meta:
         return RedirectResponse("/shop", status_code=303)
@@ -78,6 +95,7 @@ def shop_category(request: Request, kind: str, db: Session = Depends(get_main_se
 
 @router.get("/shop/p/{pid}", response_class=HTMLResponse)
 def shop_product(request: Request, pid: int, db: Session = Depends(get_main_session)):
+    _ensure_storefront_enabled()
     p = db.get(Product, pid)
     if not p or not p.active:
         return RedirectResponse("/shop", status_code=303)
@@ -91,6 +109,7 @@ def shop_product(request: Request, pid: int, db: Session = Depends(get_main_sess
 
 @router.get("/shop/3d", response_class=HTMLResponse)
 def shop_3d(request: Request, db: Session = Depends(get_main_session)):
+    _ensure_storefront_enabled()
     rows = db.execute(select(Product).where(
         Product.active == True,  # noqa: E712
         Product.kind.in_(["frame", "contact_lens"]))).scalars().all()
@@ -100,19 +119,29 @@ def shop_3d(request: Request, db: Session = Depends(get_main_session)):
 
 @router.get("/shop/book", response_class=HTMLResponse)
 def shop_book_form(request: Request):
+    _ensure_storefront_enabled()
     return templates.TemplateResponse(request, "shop_book.html", {"error": ""})
 
 
 @router.post("/shop/book")
 async def shop_book_submit(request: Request, db: Session = Depends(get_main_session)):
+    _ensure_storefront_enabled()
     form = await request.form()
+    # Honeypot trap for automated spam bots
+    if str(form.get("website", "") or "").strip():
+        return RedirectResponse("/shop/booked", status_code=303)
+    if not _booking_limiter.allow(client_ip(request)):
+        return templates.TemplateResponse(request, "shop_book.html", {
+            "error": "Too many booking requests from your connection. Please try again later."},
+            status_code=429)
     name = str(form.get("name", "")).strip()
     phone = str(form.get("phone", "")).strip()
+    digits = re.sub(r"\D", "", phone)
     when = str(form.get("when", "")).strip()
     service = str(form.get("service", "Eye Exam")).strip()
-    if not name or not phone:
+    if not name or len(digits) < 7 or len(digits) > 15:
         return templates.TemplateResponse(request, "shop_book.html", {
-            "error": "Please provide your name and phone number."})
+            "error": "Please provide your name and a valid phone number."})
     cust = db.execute(select(Customer).where(Customer.phone == phone)
                       ).scalars().first()
     if not cust:

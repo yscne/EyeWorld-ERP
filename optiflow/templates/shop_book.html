@@ -5,6 +5,9 @@
     <h3>Book an eye exam or consultation</h3>
     {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
     <form method="post" action="/shop/book">
+      <div style="position:absolute;left:-9999px" aria-hidden="true">
+        <label>Website<input name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
       <div class="field"><label>Your name</label><input name="name" required></div>
       <div class="field"><label>Phone</label><input name="phone" required placeholder="05x xxx xxxx"></div>
       <div class="field"><label>Preferred date &amp; time</label><input name="when" type="datetime-local"></div>

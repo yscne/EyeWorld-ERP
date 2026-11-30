@@ -144,10 +144,7 @@ async def user_delete(uid: int, user=Depends(_require_admin),
     # so history/auth references stay consistent
     target.active = False
     target.username = f"~deleted~{target.username}~{target.id}"
-    for sess in list(auth.store._sessions.values()):
-        if sess["user_id"] == target.id:
-            auth.store.drop(next(k for k, v in auth.store._sessions.items()
-                                 if v is sess))
+    auth.store.drop_user(target.id)
     db.commit()
     return redirect("/users")
 
@@ -168,9 +165,7 @@ async def user_reset_password(uid: int, request: Request,
     target.password_hash = hash_password(pw)
     target.active = True
     target.must_change_password = True  # temp password must be replaced
-    for k, sess in list(auth.store._sessions.items()):
-        if sess["user_id"] == target.id:
-            auth.store.drop(k)  # force re-login everywhere
+    auth.store.drop_user(target.id)  # force re-login everywhere
     db.commit()
     return redirect("/users")
 

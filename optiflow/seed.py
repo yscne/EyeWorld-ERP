@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 
 from datetime import datetime, timedelta
 
@@ -313,14 +314,15 @@ def seed_if_empty() -> None:
         # logins work out of the box; legacy raw accounts upgrade on login.
         # Sample accounts are demo logins — they go straight to the home
         # page (must_change_password stays reserved for created/reset users).
+        must_rotate = os.environ.get("OPTIFLOW_TEST_MODE") != "1"
         db.add(User(username=su["username"],
                     password_hash=_sec.hash_password(str(su.get("password") or SAMPLE_PASSWORDS[su.get("username", "admin")])),
                     full_name=su.get("full_name", "Administrator"), role="admin",
-                    must_change_password=False))
+                    must_change_password=must_rotate))
         for uname, (full, role) in SAMPLE_USERS.items():
             pw = SAMPLE_PASSWORDS[uname]
             db.add(User(username=uname, password_hash=_sec.hash_password(pw),
-                        full_name=full, role=role, must_change_password=False))
+                        full_name=full, role=role, must_change_password=must_rotate))
 
         for code, name, type_ in COA:
             db.add(Account(code=code, name=name, type=type_))

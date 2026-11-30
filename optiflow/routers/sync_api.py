@@ -29,8 +29,10 @@ async def _json_body(request: Request) -> dict:
 
 
 def _shop_from_token(db: Session, token: str) -> Shop:
+    if not token:
+        raise HTTPException(status_code=401, detail="invalid shop token")
     shop = db.execute(select(Shop).where(Shop.token == token)).scalar_one_or_none()
-    if not shop:
+    if not shop or not shop.active:
         raise HTTPException(status_code=401, detail="invalid shop token")
     return shop
 

@@ -202,10 +202,15 @@ if os.environ.get("OPTIFLOW_TEST_MODE") == "1":  # pragma: no cover
 
 
 def client_ip(request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "?"
+    peer = request.client.host if request.client else "?"
+    if peer in ("127.0.0.1", "::1") or os.environ.get("OPTIFLOW_TRUST_PROXY") == "1":
+        cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+        if cf_ip:
+            return cf_ip
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return peer
 
 
 # ------------------------------------------------------------------ headers

@@ -19,8 +19,8 @@ else:
 DATA_DIR = Path(os.environ.get("OPTIFLOW_DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-# Repo-root data dir for engines/seed; can be overridden via env.
-ROOT_DATA = BASE_DIR / "data"
+# Keep engines/seed alongside active DATA_DIR so macOS .app / custom data dirs stay writable.
+ROOT_DATA = DATA_DIR
 
 _config_cache: dict | None = None
 
@@ -107,9 +107,16 @@ def new_secret() -> str:
 def secret_key() -> str:
     cfg = load_config()
     sk = os.environ.get("OPTIFLOW_SECRET_KEY", (cfg.get("security") or {}).get("secret_key"))
-    if not sk:
+    if not sk or sk == "optiflow-dev-secret-change-me":
+        key_file = DATA_DIR / ".secret_key"
+        if key_file.exists():
+            return key_file.read_text().strip()
         sk = new_secret()
-        print("[config] WARNING: no security.secret_key configured; generated ephemeral key")
+        try:
+            key_file.write_text(sk)
+            os.chmod(key_file, 0o600)
+        except OSError:
+            pass
     return sk
 
 

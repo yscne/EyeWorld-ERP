@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth, config
 from ..db import get_main_session, session_scope
-from ..models import (ChangeLog, MergeLog, Product, Shop, SyncState,
+from ..models import (ChangeLog, MergeLog, PriceChange, Product, Shop, SyncState,
                       Brand, Category)
 from ..services import sync_client
 from ..services.sync_capture import get_cursor, register_sync_models
@@ -149,7 +149,7 @@ def products(request: Request, user=Depends(auth.require_user), db: Session = De
 
 
 @router.post("/products")
-async def product_save(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+async def product_save(request: Request, user=Depends(auth.require_perm("inventory")), db: Session = Depends(get_main_session)):
     from urllib.parse import quote
     data = await bind(request, Product, ["sku", "name", "kind", "cost", "price",
                                          "tax_rate", "barcode", "min_level", "track_serial"])
@@ -181,7 +181,7 @@ async def product_save(request: Request, user=Depends(auth.require_user), db: Se
 
 
 @router.get("/products/{pid}/edit")
-def product_edit(pid: int, request: Request, user=Depends(auth.require_user),
+def product_edit(pid: int, request: Request, user=Depends(auth.require_perm("inventory")),
                  db: Session = Depends(get_main_session)):
     p = db.get(Product, pid)
     if not p:
@@ -194,7 +194,7 @@ def product_edit(pid: int, request: Request, user=Depends(auth.require_user),
 
 
 @router.post("/products/{pid}/edit")
-async def product_edit_save(pid: int, request: Request, user=Depends(auth.require_user),
+async def product_edit_save(pid: int, request: Request, user=Depends(auth.require_perm("inventory")),
                             db: Session = Depends(get_main_session)):
     from urllib.parse import quote
     from ..services.sync_capture import capture, txn
@@ -222,6 +222,7 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
     p.sku = sku or p.sku
     p.kind = str(form.get("kind", p.kind) or p.kind)
     p.barcode = str(form.get("barcode", "") or "").strip()
+    old_price = float(p.price or 0.0)
     p.cost, p.price, p.tax_rate, p.min_level = cost, price, tax, min_level
     p.unit = str(form.get("unit", "") or p.unit or "pcs")
     p.model = str(form.get("model", "") or "")
@@ -239,15 +240,25 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
     p.replacement_months = max(0, repl)
     with txn() as t:
         capture(db, p, "update", t)
+        if round(old_price, 4) != round(price, 4):
+            pc = PriceChange(
+                product_id=p.id, old_price=old_price, new_price=price,
+                reason=str(form.get("reason", "Product edit") or "Product edit")[:200],
+                user_id=user.id,
+            )
+            db.add(pc)
+            db.flush()
+            capture(db, pc, "insert", t)
     db.commit()
     return redirect("/products")
 
 
 @router.post("/products/{pid}/price")
-async def product_price(pid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+async def product_price(pid: int, request: Request, user=Depends(auth.require_perm("inventory")), db: Session = Depends(get_main_session)):
     form = await request.form()
     p = db.get(Product, pid)
     if p:
+        old_price = float(p.price or 0.0)
         price = float(form.get("price", p.price) or p.price)
         cost = float(form.get("cost", p.cost) or p.cost)
         if price < 0 or cost < 0:
@@ -257,5 +268,14 @@ async def product_price(pid: int, request: Request, user=Depends(auth.require_us
         from ..services.sync_capture import capture, txn
         with txn() as t:
             capture(db, p, "update", t)
+            if round(old_price, 4) != round(price, 4):
+                pc = PriceChange(
+                    product_id=p.id, old_price=old_price, new_price=price,
+                    reason=str(form.get("reason", "Quick price update") or "Quick price update")[:200],
+                    user_id=user.id,
+                )
+                db.add(pc)
+                db.flush()
+                capture(db, pc, "insert", t)
         db.commit()
     return redirect("/products")

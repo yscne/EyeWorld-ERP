@@ -662,6 +662,8 @@ def reorder_page(request: Request, shop: int = 1, user=Depends(auth.require_user
 def audit_page(request: Request, q: str = "", entity: str = "",
                user=Depends(auth.require_user),
                db: Session = Depends(get_main_session)):
+    if user.role != "admin":
+        raise HTTPException(403, "Admin only")
     qy = select(ChangeLog).order_by(ChangeLog.seq.desc()).limit(200)
     if entity:
         qy = qy.where(ChangeLog.entity == entity)

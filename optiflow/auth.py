@@ -1,14 +1,15 @@
 """Session-based authentication and RBAC for OptiFlow."""
 from __future__ import annotations
 
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from .db import get_main_session
-from .models import User
+from .db import get_main_session, session_scope
+from .models import User, UserSession
 
 SESSION_COOKIE = "of_session"
 SESSION_TTL = timedelta(hours=12)
@@ -36,36 +37,58 @@ def verify_password(password: str, stored: str) -> bool:
     return _secure_verify(password, stored)
 
 
-class SessionStore:
-    """In-memory signed session tokens (single-node prototype)."""
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    def __init__(self) -> None:
-        self._sessions: dict[str, dict] = {}
+
+class SessionStore:
+    """SQLite-backed session tokens so logins survive restarts and multi-worker setups."""
 
     def create(self, user: User) -> str:
         token = secrets.token_urlsafe(32)
-        self._sessions[token] = {
-            "user_id": user.id,
-            "username": user.username,
-            "role": user.role,
-            "exp": (datetime.now(timezone.utc) + SESSION_TTL).timestamp(),
-        }
+        now_ts = datetime.now(timezone.utc).timestamp()
+        exp = now_ts + SESSION_TTL.total_seconds()
+        th = _token_hash(token)
+        with session_scope("main") as db:
+            db.execute(delete(UserSession).where(UserSession.expires_at < now_ts))
+            db.add(UserSession(
+                token_hash=th,
+                user_id=user.id,
+                username=user.username,
+                role=user.role,
+                expires_at=exp,
+            ))
         return token
 
     def get(self, token: str | None) -> dict | None:
         if not token:
             return None
-        sess = self._sessions.get(token)
-        if not sess:
-            return None
-        if sess["exp"] < datetime.now(timezone.utc).timestamp():
-            self._sessions.pop(token, None)
-            return None
-        return sess
+        th = _token_hash(token)
+        now_ts = datetime.now(timezone.utc).timestamp()
+        with session_scope("main") as db:
+            row = db.get(UserSession, th)
+            if not row:
+                return None
+            if row.expires_at < now_ts:
+                db.delete(row)
+                return None
+            return {
+                "user_id": row.user_id,
+                "username": row.username,
+                "role": row.role,
+                "exp": row.expires_at,
+            }
 
     def drop(self, token: str | None) -> None:
-        if token:
-            self._sessions.pop(token, None)
+        if not token:
+            return
+        th = _token_hash(token)
+        with session_scope("main") as db:
+            db.execute(delete(UserSession).where(UserSession.token_hash == th))
+
+    def drop_user(self, user_id: int) -> None:
+        with session_scope("main") as db:
+            db.execute(delete(UserSession).where(UserSession.user_id == user_id))
 
 
 store = SessionStore()

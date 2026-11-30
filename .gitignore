@@ -16,6 +16,7 @@ data/*.db-shm
 data/*.sqlite*
 data/runtime-env.json
 data/config.yaml
+data/.secret_key
 
 # Build & release artifacts
 dist/

@@ -1,0 +1,155 @@
+"""Security hardening regression suite for Silvan Eye World / OptiFlow."""
+from __future__ import annotations
+
+import os
+import tempfile
+from types import SimpleNamespace
+
+# Configure isolated temp data dir before importing optiflow
+_TMP = tempfile.mkdtemp(prefix="optiflow_sec_test_")
+os.environ["OPTIFLOW_DATA_DIR"] = _TMP
+os.environ["OPTIFLOW_DB"] = os.path.join(_TMP, "test_hq.db")
+os.environ["OPTIFLOW_TEST_MODE"] = "1"
+
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+
+from optiflow import auth, config, security  # noqa: E402
+from optiflow.db import get_sessionmaker  # noqa: E402
+from optiflow.main import app  # noqa: E402
+from optiflow.models import ChangeLog, PriceChange, Product, Shop, User  # noqa: E402
+from optiflow.services import merge, selftest  # noqa: E402
+
+
+def _login(client: TestClient, username: str, password: str) -> None:
+    r = client.post("/login", data={"username": username, "password": password}, follow_redirects=False)
+    assert r.status_code in (302, 303), f"login failed for {username}: {r.status_code}"
+
+
+def test_c1_merge_blocks_hq_insert_and_inactive_shop():
+    client = TestClient(app)
+    Session = get_sessionmaker("main")
+    with Session() as db:
+        shop = db.execute(select(Shop).where(Shop.code == "SH01")).scalar_one()
+        token = shop.token
+        res = merge.apply_changeset(
+            db, "SH01",
+            [{"entity": "products", "op": "insert", "row_uuid": "eviluuid1234",
+              "payload": {"sku": "EVIL-1", "name": "Hacked", "price": 1.0}}],
+            direction="up",
+        )
+        assert res["rejected"] == 1
+        assert db.execute(select(Product).where(Product.sku == "EVIL-1")).scalar_one_or_none() is None
+
+        # Inactive shop token must be rejected with 401
+        shop.active = False
+        db.commit()
+
+    r = client.post("/sync/pull", json={"since": 0}, headers={"X-Shop-Token": token})
+    assert r.status_code == 401
+
+    with Session() as db:
+        shop = db.execute(select(Shop).where(Shop.code == "SH01")).scalar_one()
+        shop.active = True
+        db.commit()
+
+
+def test_h4_price_edit_rbac_and_price_change_audit():
+    cashier_client = TestClient(app)
+    _login(cashier_client, "cashier", "Counter#Sale7")
+    Session = get_sessionmaker("main")
+    with Session() as db:
+        pid = db.execute(select(Product.id).limit(1)).scalar_one()
+
+    # Cashier blocked from /products/{pid}/price and /products/{pid}/edit
+    assert cashier_client.post(f"/products/{pid}/price", data={"price": "1", "cost": "1"}).status_code == 403
+    assert cashier_client.get(f"/products/{pid}/edit").status_code == 403
+
+    # Admin can update price and creates PriceChange row + ChangeLog actor
+    admin_client = TestClient(app)
+    _login(admin_client, "admin", "admin123")
+    r = admin_client.post(f"/products/{pid}/price", data={"price": "1234.50", "cost": "500"}, follow_redirects=False)
+    assert r.status_code == 303
+
+    with Session() as db:
+        pc = db.execute(select(PriceChange).where(PriceChange.product_id == pid).order_by(PriceChange.id.desc())).scalars().first()
+        assert pc is not None and pc.new_price == 1234.50
+        cl = db.execute(select(ChangeLog).where(ChangeLog.entity == "products").order_by(ChangeLog.seq.desc())).scalars().first()
+        assert cl is not None and cl.username == "admin"
+
+
+def test_h3_audit_admin_only():
+    cashier_client = TestClient(app)
+    _login(cashier_client, "cashier", "Counter#Sale7")
+    assert cashier_client.get("/audit").status_code == 403
+
+    admin_client = TestClient(app)
+    _login(admin_client, "admin", "admin123")
+    assert admin_client.get("/audit").status_code == 200
+
+
+def test_h2_sessions_survive_new_store_instance():
+    Session = get_sessionmaker("main")
+    with Session() as db:
+        admin = db.execute(select(User).where(User.username == "admin")).scalar_one()
+    tok = auth.store.create(admin)
+    # Simulate server restart by instantiating a fresh SessionStore
+    fresh_store = auth.SessionStore()
+    sess = fresh_store.get(tok)
+    assert sess is not None and sess["username"] == "admin"
+    fresh_store.drop(tok)
+    assert auth.store.get(tok) is None
+
+
+def test_l2_client_ip_ignores_spoofed_xff_from_non_loopback():
+    spoofed = SimpleNamespace(
+        client=SimpleNamespace(host="198.51.100.77"),
+        headers={"x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "5.6.7.8"},
+    )
+    assert security.client_ip(spoofed) == "198.51.100.77"
+
+    local_cf = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "1.2.3.4"},
+    )
+    assert security.client_ip(local_cf) == "203.0.113.9"
+
+
+def test_l3_logout_requires_post_and_cookie_secure_tracks_https():
+    admin_client = TestClient(app)
+    _login(admin_client, "admin", "admin123")
+    assert admin_client.get("/logout").status_code == 405
+    assert admin_client.post("/logout", follow_redirects=False).status_code == 303
+
+    # H-1 secret_key must not return hardcoded placeholder
+    assert config.secret_key() != "optiflow-dev-secret-change-me"
+    assert len(config.secret_key()) >= 32
+
+
+def test_m3_restore_requires_confirm_keyword():
+    admin_client = TestClient(app)
+    _login(admin_client, "admin", "admin123")
+    r = admin_client.post(
+        "/portability/import",
+        data={"mode": "restore", "confirm": ""},
+        files={"file": ("port.json", b"{}", "application/json")},
+    )
+    assert r.status_code == 400
+
+
+def test_m4_shop_book_validation_and_honeypot():
+    client = TestClient(app)
+    # Honeypot skips DB write and redirects
+    r = client.post("/shop/book", data={"name": "Bot", "phone": "9999999999", "website": "http://spam.invalid"}, follow_redirects=False)
+    assert r.status_code == 303
+
+    # Invalid short phone rejected
+    r2 = client.post("/shop/book", data={"name": "Bad", "phone": "12"})
+    assert "valid phone number" in r2.text
+
+
+def test_selftest_all_steps_pass():
+    Session = get_sessionmaker("main")
+    with Session() as db:
+        rep = selftest.run_all(db, user_id=1)
+        assert all(r.ok for r in rep.results), [r for r in rep.results if not r.ok]

@@ -144,31 +144,44 @@ def create_app() -> FastAPI:
         if not api_limiter.allow(ip):
             return HTMLResponse("<h1>429 Too Many Requests</h1>", status_code=429)
         # ---- access matrix enforcement (page screens, non-admin roles)
+        actor_tok = None
         if request.method in ("GET", "POST") and not request.url.path.startswith(
                 ("/static", "/sync", "/api", "/healthz")):
+            from .db import get_main_session as _gms
+            from . import auth as _auth
+            from .services import access as _acc
+            from .services.sync_capture import set_actor, reset_actor
+            _db = next(_gms())
             try:
-                from .db import get_main_session as _gms
-                from . import auth as _auth
-                _db = next(_gms())
-                try:
-                    _u = _auth.current_user(request, _db)
-                finally:
-                    _db.close()
-                if _u is not None and getattr(_u, "must_change_password", False):
+                _u = _auth.current_user(request, _db)
+            finally:
+                _db.close()
+            if _u is not None:
+                actor_tok = set_actor(_u.id, _u.username)
+                if getattr(_u, "must_change_password", False):
                     p_norm = request.url.path.rstrip("/") or "/"
                     if p_norm not in ("/password", "/logout", "/login"):
+                        reset_actor(actor_tok)
                         return RedirectResponse("/password", status_code=303)
-                if _u is not None and _u.role != "admin":
-                    from .services import access as _acc
+                if _u.role != "admin":
                     p = request.url.path.rstrip("/") or "/"
-                    if p in _KNOWN_SCREENS and not _acc.allowed(_u.role, p):
+                    matched = p if p in _KNOWN_SCREENS else max(
+                        (kp for kp in _KNOWN_SCREENS if kp != "/" and p.startswith(kp + "/")),
+                        key=len, default="",
+                    )
+                    target_path = matched or (p if _acc._perm_for_path(p) else "")
+                    if target_path and not _acc.allowed(_u.role, target_path):
+                        reset_actor(actor_tok)
                         return HTMLResponse(
                             "<h1>403 Not permitted</h1><p>Your role does not have "
                             "access to this screen. Ask an administrator to grant it "
                             "under System → Role Access Matrix.</p>", status_code=403)
-            except Exception:
-                pass  # never block the app on access-check machinery
-        resp = await call_next(request)
+        try:
+            resp = await call_next(request)
+        finally:
+            if actor_tok is not None:
+                from .services.sync_capture import reset_actor
+                reset_actor(actor_tok)
         for k, v in SECURITY_HEADERS:
             resp.headers.append(k.decode(), v.decode())
         return resp
@@ -341,12 +354,16 @@ def create_app() -> FastAPI:
         # first login (or after an admin reset): pick a new password first
         dest = "/password" if user.must_change_password else "/dashboard"
         resp = RedirectResponse(dest, status_code=303)
+        is_https = (
+            request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+            or request.url.scheme == "https"
+        )
         resp.set_cookie(auth.SESSION_COOKIE, token, httponly=True, samesite="lax",
-                        secure=bool(base_path), max_age=int(auth.SESSION_TTL.total_seconds()),
+                        secure=is_https, max_age=int(auth.SESSION_TTL.total_seconds()),
                         path="/")
         return resp
 
-    @app.get("/logout")
+    @app.post("/logout")
     def logout(request: Request):
         auth.store.drop(request.cookies.get(auth.SESSION_COOKIE))
         resp = RedirectResponse("/login", status_code=303)
@@ -372,7 +389,7 @@ def create_app() -> FastAPI:
 
 def _syncable_models():
     from .models import Base as B
-    skip = {"change_log", "sync_state", "merge_log"}
+    skip = {"change_log", "sync_state", "merge_log", "user_sessions"}
     out = []
     for mapper in B.registry.mappers:
         cls = mapper.class_

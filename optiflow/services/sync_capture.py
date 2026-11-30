@@ -23,7 +23,7 @@ def register_sync_models() -> None:
     for mapper in Base.registry.mappers:
         cls = mapper.class_
         table = cls.__tablename__
-        if table in {"change_log", "sync_state", "merge_log"}:
+        if table in {"change_log", "sync_state", "merge_log", "user_sessions"}:
             continue
         MAPPER_REGISTRY[table] = cls
 
@@ -31,7 +31,7 @@ def register_sync_models() -> None:
 def capture(session: Session, instance, op: str = "insert", txn: str | None = None) -> None:
     """Record a row change into the outbox (same DB transaction)."""
     table = instance.__tablename__
-    if table in {"change_log", "sync_state", "merge_log"}:
+    if table in {"change_log", "sync_state", "merge_log", "user_sessions"}:
         return
     payload = {}
     for col in instance.__table__.columns:
@@ -42,12 +42,15 @@ def capture(session: Session, instance, op: str = "insert", txn: str | None = No
     # Write time for last-writer-wins on rows whose model has no updated_at
     # (merge.py prefers this over the row's created_at, which never moves).
     payload["_captured_at"] = datetime.utcnow().isoformat()
+    uid_actor, uname_actor = _ACTOR.get()
     session.add(ChangeLog(
         branch_id=_branch_id(),
         txn=txn or _current_txn(),
         entity=table,
         op=op,
         row_uuid=getattr(instance, "uuid", "") or "",
+        user_id=uid_actor,
+        username=uname_actor,
         payload=json.dumps(payload, default=str),
     ))
 
@@ -55,6 +58,16 @@ def capture(session: Session, instance, op: str = "insert", txn: str | None = No
 from contextvars import ContextVar
 
 _TXN_STACK: ContextVar[tuple[str, ...]] = ContextVar("optiflow_txn_stack", default=())
+_ACTOR: ContextVar[tuple[int | None, str]] = ContextVar("optiflow_actor", default=(None, ""))
+
+
+def set_actor(user_id: int | None, username: str = ""):
+    return _ACTOR.set((user_id, (username or "")[:60]))
+
+
+def reset_actor(token) -> None:
+    if token is not None:
+        _ACTOR.reset(token)
 
 
 def _current_txn() -> str:
