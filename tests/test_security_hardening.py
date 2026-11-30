@@ -67,7 +67,7 @@ def test_h4_price_edit_rbac_and_price_change_audit():
 
     # Admin can update price and creates PriceChange row + ChangeLog actor
     admin_client = TestClient(app)
-    _login(admin_client, "admin", "admin123")
+    _login(admin_client, "admin", "OptiFlow#Admin1")
     r = admin_client.post(f"/products/{pid}/price", data={"price": "1234.50", "cost": "500"}, follow_redirects=False)
     assert r.status_code == 303
 
@@ -84,7 +84,7 @@ def test_h3_audit_admin_only():
     assert cashier_client.get("/audit").status_code == 403
 
     admin_client = TestClient(app)
-    _login(admin_client, "admin", "admin123")
+    _login(admin_client, "admin", "OptiFlow#Admin1")
     assert admin_client.get("/audit").status_code == 200
 
 
@@ -117,7 +117,7 @@ def test_l2_client_ip_ignores_spoofed_xff_from_non_loopback():
 
 def test_l3_logout_requires_post_and_cookie_secure_tracks_https():
     admin_client = TestClient(app)
-    _login(admin_client, "admin", "admin123")
+    _login(admin_client, "admin", "OptiFlow#Admin1")
     assert admin_client.get("/logout").status_code == 405
     assert admin_client.post("/logout", follow_redirects=False).status_code == 303
 
@@ -128,7 +128,7 @@ def test_l3_logout_requires_post_and_cookie_secure_tracks_https():
 
 def test_m3_restore_requires_confirm_keyword():
     admin_client = TestClient(app)
-    _login(admin_client, "admin", "admin123")
+    _login(admin_client, "admin", "OptiFlow#Admin1")
     r = admin_client.post(
         "/portability/import",
         data={"mode": "restore", "confirm": ""},

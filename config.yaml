@@ -117,7 +117,7 @@ security:
 # --- First-run administrator (only used when the database is empty).
 seed_user:
   username: admin
-  password: admin123
+  password: OptiFlow#Admin1
   full_name: Administrator
 
 # --- Shop-node sync: central_url, shop_id, token, interval_sec.
