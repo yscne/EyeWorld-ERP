@@ -374,6 +374,11 @@ def create_app() -> FastAPI:
     def healthz():
         return {"ok": True, "mode": config.mode(), "app": config.app_identity()}
 
+    @app.get("/favicon.ico")
+    def favicon():
+        from fastapi.responses import FileResponse
+        return FileResponse(str(config.BUNDLE_DIR / "optiflow" / "static" / "silvan-logo.ico"))
+
     for rt in (dashboard.router, pos_rt.router, inventory_rt.router,
                purchasing_rt.router, orders_rt.router, crm_rt.router,
                clinical_rt.router, accounting_rt.router, finance_rt.router,

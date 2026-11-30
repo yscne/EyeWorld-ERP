@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
-{% if request.query_params.get('msg') %}<div class="card badge ok" style="padding:10px 14px">{{ request.query_params.get('msg') }}</div>{% endif %}
+{% if request.query_params.get('msg') %}<div class="alert ok">{{ request.query_params.get('msg') }}</div>{% endif %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
