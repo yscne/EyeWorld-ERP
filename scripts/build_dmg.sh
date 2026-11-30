@@ -13,8 +13,11 @@ fi
 
 echo "==> Generating macOS .icns icon from silvan-logo.svg"
 mkdir -p "$ROOT/build/AppIcon.iconset"
-if command -v magick >/dev/null 2>&1; then
-  magick -background none "$ROOT/optiflow/static/silvan-logo.svg" -resize 1024x1024 "$ROOT/build/icon_1024.png"
+if command -v qlmanage >/dev/null 2>&1 && command -v magick >/dev/null 2>&1; then
+  qlmanage -t -s 1024 -o /tmp "$ROOT/optiflow/static/silvan-logo.svg" >/dev/null 2>&1
+  magick /tmp/silvan-logo.svg.png -trim +repage -fuzz 12% -transparent white /tmp/silvan-clean.png
+  magick -size 1024x1024 xc:"#0F2D4A" \( /tmp/silvan-clean.png -resize 768x768 \) -gravity center -composite "$ROOT/build/icon_1024.png"
+  rm -f /tmp/silvan-logo.svg.png /tmp/silvan-clean.png
   for sz in 16 32 128 256 512; do
     sips -z "$sz" "$sz" "$ROOT/build/icon_1024.png" --out "$ROOT/build/AppIcon.iconset/icon_${sz}x${sz}.png" >/dev/null
     sz2=$((sz * 2))

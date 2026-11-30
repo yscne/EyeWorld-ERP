@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ identity.name }}</title>
+<meta name="theme-color" content="#0F2D4A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/static/manifest.json">
 <link rel="stylesheet" href="/static/style.css?v=of17">
-<link rel="icon" href="/static/logo.svg">
+<link rel="icon" href="{{ identity.logo }}">
 <script src="/static/js/of_tree.js?v=of16"></script>
 <script src="/static/js/of_ui.js?v=of16" defer></script>
 <script>window.OF_BASE = {{ request.scope.get('of_base', '') | tojson }}; window.OF_HELP = {{ (help_tip or '') | tojson }};</script>
