@@ -9,7 +9,7 @@
 <div class="card">
   <form method="post" action="/purchasing/invoices/new" id="pinvForm">
     <div class="form-row">
-      <div class="field"><label>Supplier</label>
+      <div class="field"><label><span class="lbl-row"><span>Supplier</span>{% if not grn %}<a class="lbl-link" href="/suppliers" target="_blank" rel="noopener">+ New supplier ↗</a>{% endif %}</span></label>
         <select name="supplier_id" {% if grn %}data-locked="{{ grn.supplier_id }}"{% endif %}>
           {% for s in suppliers %}<option value="{{ s.id }}" {{ 'selected' if grn and s.id == grn.supplier_id }}>{{ s.name }}</option>{% endfor %}
         </select></div>
@@ -36,7 +36,7 @@
       <div class="field grow"><label>Note</label><input name="note"></div>
       <input type="hidden" name="grn_id" value="{{ grn.id if grn else 0 }}">
     </div>
-    <h3>Lines</h3>
+    <div class="lbl-row" style="margin:14px 0 6px"><h3 style="margin:0">Lines</h3>{% if not grn %}<a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a>{% endif %}</div>
     <div id="lines"></div>
     <div class="actions mt">
       <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>

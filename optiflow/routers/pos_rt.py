@@ -18,7 +18,8 @@ router = APIRouter()
 
 
 @router.get("/pos")
-def pos_home(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+def pos_home(request: Request, user=Depends(auth.require_user),
+             db: Session = Depends(get_main_session), customer_id: int = 0):
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403, "no POS permission")
     open_shift = db.execute(
@@ -38,7 +39,8 @@ def pos_home(request: Request, user=Depends(auth.require_user), db: Session = De
     return render(request, "pos.html", {
         "user": user, "products": products, "customers": customers,
         "sellers": sellers, "promoters": promoters, "stock_of": stock_of,
-        "open_shift": open_shift, "page_title": "Point of Sale",
+        "open_shift": open_shift, "f_customer": customer_id,
+        "page_title": "Point of Sale",
     })
 
 

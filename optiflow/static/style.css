@@ -404,6 +404,9 @@ input:focus, select:focus, textarea:focus {
 }
 .field { margin-bottom: 14px; }
 .field label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+.lbl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lbl-link { font-size: 11.5px; font-weight: 600; color: #b8621d; text-decoration: none; white-space: nowrap; }
+.lbl-link:hover { text-decoration: underline; }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 
 .badge {

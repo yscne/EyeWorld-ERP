@@ -5,16 +5,16 @@
   <div class="card">
     <h3>Visit</h3>
     <div class="form-row">
-      <div class="field"><label>Customer *</label>
+      <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/exams/new">+ New customer</a></span></label>
         <select name="customer_id" required>
-          {% for c in custs %}<option value="{{ c.id }}">{{ c.name }}{% if c.phone %} — {{ c.phone }}{% endif %}</option>{% endfor %}
+          {% for c in custs %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}{% if c.phone %} — {{ c.phone }}{% endif %}</option>{% endfor %}
         </select></div>
-      <div class="field"><label>Doctor <small>(ophthalmologist)</small></label>
+      <div class="field"><label><span class="lbl-row"><span>Doctor <small>(ophthalmologist)</small></span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
         <select name="doctor_id">
           <option value="">—</option>
           {% for d in doctors %}<option value="{{ d.id }}">{{ d.name }} · ophthalmologist</option>{% endfor %}
         </select></div>
-      <div class="field"><label>Optometrist <small>(refraction)</small></label>
+      <div class="field"><label><span class="lbl-row"><span>Optometrist <small>(refraction)</small></span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Optometrists ↗</a></span></label>
         <select name="optometrist_id">
           <option value="">—</option>
           {% for d in optoms %}<option value="{{ d.id }}">{{ d.name }} · optometrist</option>{% endfor %}

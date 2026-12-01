@@ -2,10 +2,10 @@
 {% block content %}
 <h1 class="page-title">Service Tickets (Repairs &amp; Adjustments)</h1>
 <div class="card">
-  <details><summary class="muted">+ New ticket</summary>
+  <details{% if f_customer %} open{% endif %}><summary class="muted">+ New ticket</summary>
     <form method="post" action="/service/tickets" class="form-row mt">
-      <div class="field"><label>Customer *</label>
-        <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/service/tickets">+ New customer</a></span></label>
+        <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>Type</label>
         <select name="ticket_type"><option>adjustment</option><option>repair</option><option>screw</option><option>nose_pad</option><option>other</option></select></div>
       <div class="field"><label>Description</label><input name="description" placeholder="hinge loose, left temple"></div>

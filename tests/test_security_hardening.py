@@ -153,3 +153,88 @@ def test_selftest_all_steps_pass():
     with Session() as db:
         rep = selftest.run_all(db, user_id=1)
         assert all(r.ok for r in rep.results), [r for r in rep.results if not r.ok]
+
+
+def test_qol_quick_add_links_render():
+    client = TestClient(app)
+    _login(client, "admin", "OptiFlow#Admin1")
+
+    checks = [
+        ("/orders", ['href="/customers/new?next=/orders/new"']),
+        ("/orders/new", ['href="/customers/new?next=/orders/new"', 'href="/products"', 'Remove line']),
+        ("/quotations/new", ['href="/customers/new?next=/quotations/new"']),
+        ("/exams/new", ['href="/customers/new?next=/exams/new"', 'href="/doctors"']),
+        ("/prescriptions/new", ['href="/customers/new?next=/prescriptions/new"', 'href="/doctors"']),
+        ("/lab/jobs", ['href="/customers/new?next=/lab/jobs"']),
+        ("/service/tickets", ['href="/customers/new?next=/service/tickets"']),
+        ("/appointments", ['href="/customers/new?next=/appointments"', 'href="/doctors"']),
+        ("/appointments/day?date=2026-12-01", ['href="/customers/new?next=/appointments/day%3Fdate%3D2026-12-01"', 'href="/doctors"']),
+        ("/insurance", ['href="/customers/new?next=/insurance"']),
+        ("/advances", ['href="/customers/new?next=/advances"']),
+        ("/subscriptions", ['href="/customers/new?next=/subscriptions"', 'href="/products"']),
+        ("/pos", ['href="/customers/new?next=/pos"']),
+        ("/purchasing/new", ['href="/suppliers"', 'href="/products"']),
+        ("/purchasing/invoices/new", ['href="/suppliers"', 'href="/products"']),
+        ("/customers/1", ['href="/orders/new?customer_id=1"', 'href="/exams/new?customer_id=1"',
+                          'href="/prescriptions/new?customer_id=1"', 'href="/quotations/new?customer_id=1"']),
+    ]
+    for path, needles in checks:
+        r = client.get(path)
+        assert r.status_code == 200, f"{path} returned {r.status_code}"
+        for needle in needles:
+            assert needle in r.text, f"{needle!r} missing from {path}"
+
+
+def test_customer_new_next_redirect_and_open_redirect_guard():
+    client = TestClient(app)
+    _login(client, "admin", "OptiFlow#Admin1")
+
+    g = client.get("/customers/new?next=/orders/new")
+    assert g.status_code == 200
+    assert 'name="next" value="/orders/new"' in g.text
+
+    # Safe redirect to /orders/new -> pre-selects newly created customer
+    r = client.post(
+        "/customers/new",
+        data={"name": "QoL Order Walkin", "phone": "9000010001", "next": "/orders/new"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    assert loc.startswith("/orders/new?customer_id=")
+    cid = loc.split("customer_id=")[1]
+    follow = client.get(loc)
+    assert follow.status_code == 200
+    assert f'<option value="{cid}" selected>' in follow.text
+
+    # Existing query string preserved when appending customer_id
+    r2 = client.post(
+        "/customers/new",
+        data={"name": "QoL Diary Walkin", "phone": "9000010002", "next": "/appointments/day?date=2026-12-01"},
+        follow_redirects=False,
+    )
+    assert r2.status_code == 303
+    loc2 = r2.headers["location"]
+    assert loc2.startswith("/appointments/day?date=2026-12-01&customer_id=")
+    assert client.get(loc2).status_code == 200
+
+    # Collapsed <details> auto-opens on return (e.g. /lab/jobs)
+    r3 = client.post(
+        "/customers/new",
+        data={"name": "QoL Lab Walkin", "phone": "9000010003", "next": "/lab/jobs"},
+        follow_redirects=False,
+    )
+    assert r3.status_code == 303
+    lab_page = client.get(r3.headers["location"])
+    assert lab_page.status_code == 200
+    assert "<details open>" in lab_page.text
+
+    # Open-redirect payloads must fall back to /customers/{id}
+    for i, bad in enumerate(["//evil.example", "https://evil.example/phish", "/\\evil.example", "javascript:alert(1)"]):
+        bad_r = client.post(
+            "/customers/new",
+            data={"name": f"Bad Next {i}", "phone": f"900001001{i}", "next": bad},
+            follow_redirects=False,
+        )
+        assert bad_r.status_code == 303
+        assert bad_r.headers["location"].startswith("/customers/")

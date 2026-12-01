@@ -4,10 +4,10 @@
 <form method="post" action="/quotations" class="card form">
   <input type="hidden" name="id" value="{{ q.id if q else 0 }}">
   <div class="grid2">
-    <label>Customer
+    <label><span class="lbl-row"><span>Customer</span>{% if not q %}<a class="lbl-link" href="/customers/new?next=/quotations/new">+ New customer</a>{% endif %}</span>
       <select name="customer_id">
         <option value="0">— walk-in —</option>
-        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if q and q.customer_id == c.id }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
+        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if (q and q.customer_id == c.id) or (not q and f_customer == c.id) }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
       </select></label>
     <label>Valid until <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="valid_until" value="{{ q.valid_until.strftime('%d/%m/%Y') if q and q.valid_until else '' }}"></label>
   </div>

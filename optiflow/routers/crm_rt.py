@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
@@ -29,9 +30,28 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
                                               "page_title": "Customers"})
 
 
+def _safe_next(raw: str) -> str:
+    val = (raw or "").strip()
+    if val.startswith("/") and not val.startswith("//") and not any(c in val for c in ("\\", "\r", "\n")):
+        parts = urlsplit(val)
+        if not parts.scheme and not parts.netloc:
+            return val
+    return ""
+
+
+def _with_customer_id(url: str, cid: int) -> str:
+    parts = urlsplit(url)
+    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "customer_id"]
+    params.append(("customer_id", str(cid)))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
+
+
 @router.get("/customers/new")
 def customer_new(request: Request, user=Depends(auth.require_user)):
-    return render(request, "customer_new.html", {"user": user, "page_title": "New Customer"})
+    next_url = _safe_next(request.query_params.get("next", ""))
+    return render(request, "customer_new.html", {
+        "user": user, "next_url": next_url, "page_title": "New Customer",
+    })
 
 
 def _parse_birth_date(birth_raw: str, age_raw: str):
@@ -75,6 +95,9 @@ async def customer_create(request: Request, user=Depends(auth.require_user), db:
         cust.code = cust.code or f"C{cust.id:05d}"
         capture(db, cust, "insert", t)
     db.commit()
+    next_url = _safe_next(str(form.get("next", "") or ""))
+    if next_url:
+        return redirect(_with_customer_id(next_url, cust.id))
     return redirect(f"/customers/{cust.id}")
 
 

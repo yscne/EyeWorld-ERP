@@ -41,9 +41,9 @@
       <div class="row"><span>GST</span><span id="tTax" class="mono">0.00</span></div>
       <div class="row grand"><span>TOTAL</span><span id="tTotal" class="mono">0.00</span></div>
     </div>
-    <div class="field mt"><label>Customer (optional)</label>
+    <div class="field mt"><label><span class="lbl-row"><span>Customer (optional)</span><a class="lbl-link" href="/customers/new?next=/pos">+ New customer</a></span></label>
       <select id="custSel" onchange="onCust()"><option value="">Walk-in</option>
-      {% for c in customers %}<option value="{{ c.id }}" data-pts="{{ c.loyalty_points or 0 }}">#{{ c.id }} · {{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}</select>
+      {% for c in customers %}<option value="{{ c.id }}" data-pts="{{ c.loyalty_points or 0 }}" {{ 'selected' if f_customer == c.id }}>#{{ c.id }} · {{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}</select>
     </div>
     <div id="walkinBox" class="field">
       <label>Walk-in customer details <span class="muted">(optional — saved with the sale)</span></label>
@@ -245,5 +245,6 @@ function openRx(ix) {
   wrap.querySelector('#rxCancel').onclick = () => document.body.removeChild(wrap);
 }
 renderCart();
+if (document.getElementById('custSel').value) onCust();
 </script>
 {% endblock %}

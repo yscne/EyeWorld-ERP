@@ -7,7 +7,7 @@
 <div class="card">
   <form method="post" action="/orders/new" id="orderForm">
     <div class="form-row">
-      <div class="field"><label>Customer</label>
+      <div class="field"><label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/orders/new">+ New customer</a></span></label>
         <select name="customer_id">
           <option value="0">Walk-in / none</option>
           {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if (quote and quote.customer_id == c.id) or f_customer == c.id }}>{{ c.name }}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}
@@ -17,7 +17,7 @@
       <div class="field grow"><label>Note</label><input name="note" placeholder="job card no, special instructions…"></div>
       <input type="hidden" name="quotation_id" value="{{ quote.id if quote else 0 }}">
     </div>
-    <h3>Lines</h3>
+    <div class="lbl-row" style="margin:14px 0 6px"><h3 style="margin:0">Lines</h3><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></div>
     <div id="lines"></div>
     <div class="actions mt">
       <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>
@@ -53,7 +53,8 @@ function addLine(pre) {
     <div class="field"><label>SPH</label><input id="sph${n}" type="number" step="0.25"></div>
     <div class="field"><label>Cyl</label><input id="cyl${n}" type="number" step="0.25"></div>
     <div class="field"><label>Axis</label><input id="axis${n}" type="number" step="1" min="0" max="179"></div>
-    <div class="field"><label>+Add</label><input id="add${n}" type="number" step="0.25"></div>`;
+    <div class="field"><label>+Add</label><input id="add${n}" type="number" step="0.25"></div>
+    <div class="field"><label>&nbsp;</label><button type="button" class="btn sm secondary" onclick="this.closest('#lines > div').remove()" title="Remove line">&times;</button></div>`;
   document.getElementById('lines').appendChild(div);
   const sel = div.querySelector('select');
   const priceIn = div.querySelector('input[id^=price]');

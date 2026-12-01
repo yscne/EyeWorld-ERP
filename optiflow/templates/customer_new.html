@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">{{ page_title }}</h1>
+<h1 class="page-title">{{ page_title }}{% if next_url %} <a class="btn sm secondary" href="{{ next_url }}">← Back</a>{% endif %}</h1>
 <div class="card" style="max-width:560px">
   <p class="muted small">The customer ID is assigned automatically and shown on all their
   transactions (sales, orders, credit notes). Phone number doubles as the unique lookup key
   at the counter.</p>
   <form method="post" action="/customers/new">
+    <input type="hidden" name="next" value="{{ next_url or '' }}">
     <div class="field"><label>Name *</label><input name="name" required></div>
     <div class="form-row">
       <div class="field"><label>Phone</label><input name="phone" inputmode="tel" pattern="[0-9+\- ]{7,18}"></div>

@@ -108,7 +108,7 @@ def exams_list(request: Request, user=Depends(auth.require_user),
 
 @router.get("/exams/new")
 def exam_new(request: Request, user=Depends(auth.require_user),
-             db: Session = Depends(get_main_session)):
+             db: Session = Depends(get_main_session), customer_id: int = 0):
     _perm(user, "crm")
     custs = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
                        .order_by(Customer.name)).scalars().all()
@@ -118,6 +118,7 @@ def exam_new(request: Request, user=Depends(auth.require_user),
     optoms = [d for d in docs if d.speciality != "ophthalmologist"]
     return render(request, "exam_new.html", {
         "user": user, "custs": custs, "doctors": doctors, "optoms": optoms,
+        "f_customer": customer_id,
         "today": datetime.utcnow().strftime("%Y-%m-%d"),
         "page_title": "New Eye Exam",
     })
@@ -230,7 +231,7 @@ async def clrx_add(cid: int, request: Request, user=Depends(auth.require_user),
 # --------------------------------------------------------- service tickets
 @router.get("/service/tickets")
 def tickets(request: Request, user=Depends(auth.require_user),
-            db: Session = Depends(get_main_session)):
+            db: Session = Depends(get_main_session), customer_id: int = 0):
     rows = db.execute(select(ServiceTicket).order_by(ServiceTicket.id.desc())
                       .limit(200)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
@@ -240,7 +241,7 @@ def tickets(request: Request, user=Depends(auth.require_user),
     )
     return render(request, "tickets.html", {
         "user": user, "rows": rows, "custs": custs, "customers": customers,
-        "page_title": "Service Tickets (Repairs)",
+        "f_customer": customer_id, "page_title": "Service Tickets (Repairs)",
     })
 
 
@@ -281,12 +282,12 @@ async def ticket_status(tid: int, request: Request, user=Depends(auth.require_us
 # -------------------------------------------------------------- lab jobs
 @router.get("/lab/jobs")
 def lab_jobs(request: Request, user=Depends(auth.require_user),
-             db: Session = Depends(get_main_session)):
+             db: Session = Depends(get_main_session), customer_id: int = 0):
     rows = db.execute(select(LabJob).order_by(LabJob.id.desc()).limit(200)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
     return render(request, "lab_jobs.html", {
         "user": user, "rows": rows, "custs": custs,
-        "page_title": "Lab Job Queue",
+        "f_customer": customer_id, "page_title": "Lab Job Queue",
         "customers": list(custs.values())})
 
 
@@ -383,14 +384,14 @@ async def warranty_claim(wid: int, request: Request, user=Depends(auth.require_u
 # -------------------------------------------------------------- insurance
 @router.get("/insurance")
 def insurance_home(request: Request, user=Depends(auth.require_user),
-                   db: Session = Depends(get_main_session)):
+                   db: Session = Depends(get_main_session), customer_id: int = 0):
     providers = db.execute(select(InsuranceProvider)).scalars().all()
     claims = db.execute(select(InsuranceClaim).order_by(InsuranceClaim.id.desc())
                         .limit(100)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
     return render(request, "insurance.html", {
         "user": user, "providers": providers, "claims": claims, "custs": custs,
-        "page_title": "Insurance Claims",
+        "f_customer": customer_id, "page_title": "Insurance Claims",
         "customers": list(custs.values())})
 
 
@@ -486,17 +487,20 @@ def _diary_ctx(db: Session, day: datetime, user) -> dict:
 
 @router.get("/appointments/day")
 def appointments_day(request: Request, date: str = "",
+                     customer_id: int = 0,
                      user=Depends(auth.require_user),
                      db: Session = Depends(get_main_session)):
     from ..web import parse_date
     day = (parse_date(date) if date
            else datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0))
-    return render(request, "appointments_day.html", _diary_ctx(db, day, user))
+    ctx = _diary_ctx(db, day, user)
+    ctx["f_customer"] = customer_id
+    return render(request, "appointments_day.html", ctx)
 
 
 @router.get("/appointments")
 def appointments(request: Request, user=Depends(auth.require_user),
-                 db: Session = Depends(get_main_session)):
+                 db: Session = Depends(get_main_session), customer_id: int = 0):
     today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     week_end = today + timedelta(days=7)
     upcoming = db.execute(
@@ -507,6 +511,7 @@ def appointments(request: Request, user=Depends(auth.require_user),
     doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
     return render(request, "appointments.html", {
         "user": user, "rows": upcoming, "custs": custs, "doctors": doctors,
+        "f_customer": customer_id,
         "today": today.strftime("%Y-%m-%d"), "page_title": "Appointments",
         "customers": list(custs.values()), "doctors_list": list(doctors.values())})
 

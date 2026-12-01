@@ -3,6 +3,10 @@
 <h1 class="page-title"><span class="mono">#{{ cust.id }}</span> {{ cust.name }}
   <span class="sub mono">{{ cust.code or '' }}{% if cust.birth_date %} · {{ cust.birth_date|age }}{% endif %}{% if cust.phone %} · {{ cust.phone }}{% endif %}</span>
   <a class="btn sm secondary" href="/customers/{{ cust.id }}/edit">✎ Edit</a>
+  <a class="btn sm primary" href="/orders/new?customer_id={{ cust.id }}">+ New Order</a>
+  <a class="btn sm secondary" href="/exams/new?customer_id={{ cust.id }}">+ Eye Exam</a>
+  <a class="btn sm secondary" href="/prescriptions/new?customer_id={{ cust.id }}">+ Prescription</a>
+  <a class="btn sm secondary" href="/quotations/new?customer_id={{ cust.id }}">+ Quotation</a>
 </h1>
 <div class="card">
   <h3>Customer details</h3>

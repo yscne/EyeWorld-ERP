@@ -16,8 +16,8 @@
       <div class="form-row">
         <div class="field"><label>Provider</label>
           <select name="provider_id">{% for p in providers %}<option value="{{ p.id }}">{{ p.name }} ({{ (p.coverage_pct*100)|round(0) }}%)</option>{% endfor %}</select></div>
-        <div class="field"><label>Customer</label>
-          <select name="customer_id">{% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+        <div class="field"><label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/insurance">+ New customer</a></span></label>
+          <select name="customer_id">{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
       </div>
       <div class="form-row">
         <div class="field"><label>Sale # (optional)</label><input name="sale_id" type="number"></div>

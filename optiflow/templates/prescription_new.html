@@ -5,12 +5,12 @@
 <div class="card">
   <h3>Patient &amp; doctor</h3>
   <div class="form-row">
-    <div class="field grow"><label>Customer *</label>
+    <div class="field grow"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/prescriptions/new">+ New customer</a></span></label>
       <select name="customer_id" required>
         <option value="">— select —</option>
         {% for c in custs %}<option value="{{ c.id }}" {{ 'selected' if pre_customer == c.id }}>{{ c.name }}{% if c.birth_date %} · {{ c.birth_date|age }}{% endif %}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}
       </select></div>
-    <div class="field grow"><label>Doctor</label>
+    <div class="field grow"><label><span class="lbl-row"><span>Doctor</span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
       <select name="doctor_id">
         <option value="">—</option>
         {% for d in doctors %}<option value="{{ d.id }}">{{ d.name }} ({{ d.speciality }})</option>{% endfor %}

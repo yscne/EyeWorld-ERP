@@ -8,7 +8,7 @@ it is never counted as income.</p>
 <div class="card form">
   <h3>Receive advance</h3>
   <form method="post" action="/advances" class="grid2">
-    <label>Customer <select name="customer_id">{% for cid, c in customers.items() %}<option value="{{ cid }}">{{ c.name }} ({{ c.phone }})</option>{% endfor %}</select></label>
+    <label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/advances">+ New customer</a></span><select name="customer_id">{% for cid, c in customers.items() %}<option value="{{ cid }}" {{ 'selected' if f_customer == cid }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}</select></label>
     <label>Amount <input type="number" step="0.01" name="amount" required></label>
     <label>Note <input name="note"></label>
     <label>&nbsp;<button class="btn primary">Record</button></label>

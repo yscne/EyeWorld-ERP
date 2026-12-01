@@ -34,7 +34,7 @@ def quotations_page(request: Request, user=Depends(auth.require_user),
 
 @router.get("/quotations/new")
 def quotation_new(request: Request, user=Depends(auth.require_user),
-                  db: Session = Depends(get_main_session)):
+                  db: Session = Depends(get_main_session), customer_id: int = 0):
     from ..models import Customer, Product
     customers = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
                            .order_by(Customer.name)).scalars().all()
@@ -42,7 +42,7 @@ def quotation_new(request: Request, user=Depends(auth.require_user),
                           .order_by(Product.name)).scalars().all()
     return render(request, "quotation_form.html", {
         "user": user, "customers": customers, "products": products,
-        "q": None, "lines": [],
+        "q": None, "lines": [], "f_customer": customer_id,
         "page_title": "New Quotation"})
 
 
@@ -264,13 +264,13 @@ async def payment_add(sale_id: int, request: Request, user=Depends(auth.require_
 
 @router.get("/advances")
 def advances_page(request: Request, user=Depends(auth.require_user),
-                  db: Session = Depends(get_main_session)):
+                  db: Session = Depends(get_main_session), customer_id: int = 0):
     from ..models import Customer, CustomerAdvance
     rows = db.execute(select(CustomerAdvance).order_by(
         CustomerAdvance.created_at.desc()).limit(100)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars().all()}
     return render(request, "advances.html", {
-        "user": user, "rows": rows, "customers": custs,
+        "user": user, "rows": rows, "customers": custs, "f_customer": customer_id,
         "page_title": "Customer Advances"})
 
 
@@ -690,7 +690,7 @@ async def franchise_save(request: Request, user=Depends(auth.require_user),
 # ================================================================== 8K CL subscriptions
 @router.get("/subscriptions")
 def subscriptions_page(request: Request, user=Depends(auth.require_user),
-                       db: Session = Depends(get_main_session)):
+                       db: Session = Depends(get_main_session), customer_id: int = 0):
     from ..models import ContactLensSubscription, Customer, Product
     rows = db.execute(select(ContactLensSubscription).order_by(
         ContactLensSubscription.next_due)).scalars().all()
@@ -700,7 +700,8 @@ def subscriptions_page(request: Request, user=Depends(auth.require_user),
     due_soon = [r for r in rows if r.status == "active" and r.next_due <= datetime.utcnow() + timedelta(days=14)]
     return render(request, "subscriptions.html", {
         "user": user, "rows": rows, "customers": custs, "prods": prods,
-        "due_soon": due_soon, "page_title": "Contact Lens Subscriptions"})
+        "f_customer": customer_id, "due_soon": due_soon,
+        "page_title": "Contact Lens Subscriptions"})
 
 
 @router.post("/subscriptions")
