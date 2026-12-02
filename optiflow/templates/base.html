@@ -3,11 +3,13 @@
 <div class="topbar">
   <button id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation menu"
           aria-expanded="false" aria-controls="sidebar-nav">☰</button>
-  <img class="logo" src="{{ identity.logo }}" alt="{{ identity.name }}">
-  <span class="brand-lockup">
-    <span class="appname">SILVAN</span>
-    <span class="brand-sub">EYE WORLD</span>
-  </span>
+  <a class="brand-home" href="/dashboard" aria-label="{{ identity.name }} — Dashboard" title="Back to Dashboard">
+    <img class="logo" src="{{ identity.logo }}" alt="{{ identity.name }}">
+    <span class="brand-lockup">
+      <span class="appname">SILVAN</span>
+      <span class="brand-sub">EYE WORLD</span>
+    </span>
+  </a>
   <span class="mode-badge">{{ app_mode() }}</span>
   <span class="spacer"></span>
   <form class="topsearch" action="/search" method="get">
