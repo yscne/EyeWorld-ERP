@@ -173,7 +173,7 @@ def test_qol_quick_add_links_render():
         ("/insurance", ['href="/customers/new?next=/insurance"']),
         ("/advances", ['href="/customers/new?next=/advances"']),
         ("/subscriptions", ['href="/customers/new?next=/subscriptions"', 'href="/products"']),
-        ("/pos", ['href="/customers/new?next=/pos"']),
+        ("/pos", ['href="/customers/new?next=/pos"', 'class="pos-quick-grid"', 'class="pos-main"', 'class="cart-foot"', '<th class="num">Price</th><th></th><th></th>']),
         ("/purchasing/new", ['href="/suppliers"', 'href="/products"']),
         ("/purchasing/invoices/new", ['href="/suppliers"', 'href="/products"']),
         ("/customers/1", ['href="/orders/new?customer_id=1"', 'href="/exams/new?customer_id=1"',

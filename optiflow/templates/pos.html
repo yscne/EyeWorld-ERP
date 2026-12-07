@@ -6,81 +6,98 @@
   </span>
 </h1>
 
-{% if not open_shift %}
-<div class="card">
-  <h3>Open a shift to start selling</h3>
-  <form method="post" action="/pos/shift/open" class="form-row" style="max-width:420px">
-    <div class="field"><label>Opening cash float</label><input name="float" type="number" step="0.01" value="200"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn">Open shift</button></div>
-  </form>
-</div>
-{% endif %}
-
 <div class="pos-layout">
-  <div class="card">
-    <div class="pos-search">
-      <input id="posq" placeholder="Scan barcode or search product… (F2)" autofocus>
-      <button class="btn" onclick="search()">Add</button>
+  <div class="pos-main">
+    {% if not open_shift %}
+    <div class="card pos-shift-card">
+      <div class="pos-shift-bar">
+        <div>
+          <h3 style="margin:0 0 2px">Open a shift to start selling</h3>
+          <span class="muted small">Enter starting cash drawer float to unlock till tracking.</span>
+        </div>
+        <form method="post" action="/pos/shift/open" class="pos-shift-form">
+          <div class="field"><label>Opening float</label><input name="float" type="number" step="0.01" value="200"></div>
+          <button class="btn">Open shift</button>
+        </form>
+      </div>
     </div>
-    <div id="searchResults" class="grid cols-3"></div>
-    <h3 class="mt">Quick add <span class="sub muted">— live stock; use search for everything else</span></h3>
-    <div class="grid cols-4" id="quickAdd">
-      {% for p in products[:12] %}
-      <button class="btn secondary" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, {{ stock_of.get(p.id, 0) }})'>{{ p.name }}<br><small>{{ p.price|money }}</small></button>
-      {% endfor %}
+    {% endif %}
+
+    <div class="card pos-catalog-card">
+      <div class="pos-search">
+        <input id="posq" placeholder="Scan barcode or search product… (F2)" autofocus>
+        <button class="btn" onclick="search()">Add</button>
+      </div>
+      <div id="searchResults" class="pos-search-grid"></div>
+      <h3 class="mt">Quick add <span class="sub muted">— live stock; use search for everything else</span></h3>
+      <div class="pos-quick-grid" id="quickAdd">
+        {% for p in products[:12] %}
+        <button class="btn secondary pos-tile" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, {{ stock_of.get(p.id, 0) }})'><span>{{ p.name }}</span><small class="pos-price">{{ p.price|money }}</small></button>
+        {% endfor %}
+      </div>
     </div>
   </div>
 
   <div class="card cart">
     <h3>Cart</h3>
-    <table class="tbl"><thead><tr><th>Item</th><th>Qty</th><th class="num">Price</th><th></th></tr></thead>
-      <tbody id="cartBody"><tr><td colspan="4" class="empty">Cart is empty</td></tr></tbody></table>
-    <div class="totals mt">
-      <div class="row"><span>Subtotal</span><span id="tSub" class="mono">0.00</span></div>
-      <div class="row"><span>Discount</span><input id="tDisc" type="number" step="0.01" value="0" style="width:90px" onchange="renderCart()"></div>
-      <div class="row"><span>GST</span><span id="tTax" class="mono">0.00</span></div>
-      <div class="row grand"><span>TOTAL</span><span id="tTotal" class="mono">0.00</span></div>
+    <div class="cart-items-wrap">
+      <table class="tbl"><thead><tr><th>Item</th><th>Qty</th><th class="num">Price</th><th></th><th></th></tr></thead>
+        <tbody id="cartBody"><tr><td colspan="5" class="empty">Cart is empty</td></tr></tbody></table>
     </div>
-    <div class="field mt"><label><span class="lbl-row"><span>Customer (optional)</span><a class="lbl-link" href="/customers/new?next=/pos">+ New customer</a></span></label>
-      <select id="custSel" onchange="onCust()"><option value="">Walk-in</option>
-      {% for c in customers %}<option value="{{ c.id }}" data-pts="{{ c.loyalty_points or 0 }}" {{ 'selected' if f_customer == c.id }}>#{{ c.id }} · {{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}</select>
-    </div>
-    <div id="walkinBox" class="field">
-      <label>Walk-in customer details <span class="muted">(optional — saved with the sale)</span></label>
-      <div class="form-row">
-        <input id="walkinName" placeholder="Name" style="flex:1">
-        <input id="walkinPhone" placeholder="Phone" inputmode="tel" style="flex:1">
+    <div class="cart-foot">
+      <div class="cart-cust">
+        <div class="field"><label><span class="lbl-row"><span>Customer (optional)</span><a class="lbl-link" href="/customers/new?next=/pos">+ New customer</a></span></label>
+          <select id="custSel" onchange="onCust()"><option value="">Walk-in</option>
+          {% for c in customers %}<option value="{{ c.id }}" data-pts="{{ c.loyalty_points or 0 }}" {{ 'selected' if f_customer == c.id }}>#{{ c.id }} · {{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}</select>
+        </div>
+        <div id="walkinBox" class="field">
+          <label>Walk-in customer <span class="muted">(optional)</span></label>
+          <div class="cart-pair">
+            <input id="walkinName" placeholder="Name">
+            <input id="walkinPhone" placeholder="Phone" inputmode="tel">
+          </div>
+        </div>
+        <div class="cart-pair">
+          <div class="field"><label>Served by</label>
+            <select id="sellerSel"><option value="">— none —</option>
+            {% for s in sellers %}<option value="{{ s.id }}">{{ s.name }}{% if s.commission_rate %} ({{ (s.commission_rate * 100)|round(1) }}%){% endif %}</option>{% endfor %}</select>
+          </div>
+          <div class="field"><label>Promoter (optional)</label>
+            <select id="promoSel"><option value="">— none —</option>
+            {% for f in promoters %}<option value="{{ f.id }}">{{ f.name }} ({{ (f.commission_rate * 100)|round(1) }}%)</option>{% endfor %}</select>
+          </div>
+        </div>
+        <div class="field" id="loyaltyBox" style="display:none">
+          <label>Loyalty balance: <span id="ptsBal" class="badge info">0</span> pts (1 pt = 0.01)</label>
+          <div class="row"><input id="redeemPts" type="number" min="0" value="0" style="width:90px"
+                 onchange="renderCart()" oninput="renderCart()"> <span class="muted">pts to redeem</span></div>
+        </div>
+        <div id="rxWarnings"></div>
+      </div>
+      <div class="cart-checkout">
+        <div class="totals">
+          <div class="row"><span>Subtotal</span><span id="tSub" class="mono">0.00</span></div>
+          <div class="row"><span>Discount</span><input id="tDisc" type="number" step="0.01" value="0" onchange="renderCart()"></div>
+          <div class="row"><span>GST</span><span id="tTax" class="mono">0.00</span></div>
+          <div class="row grand"><span>TOTAL</span><span id="tTotal" class="mono">0.00</span></div>
+        </div>
+        <div class="pay-methods">
+          <div class="pm sel" data-m="cash" onclick="selPay(this)">Cash</div>
+          <div class="pm" data-m="card" onclick="selPay(this)">Card</div>
+          <div class="pm" data-m="transfer" onclick="selPay(this)">Transfer</div>
+          <div class="pm" data-m="credit" onclick="selPay(this)">Credit</div>
+        </div>
+        <button class="btn block" style="margin-top:12px;font-size:16px;padding:12px 16px" onclick="checkout()">CHECKOUT</button>
+        {% if open_shift %}
+        <details class="mt"><summary class="muted">Close shift (cashup)</summary>
+          <form method="post" action="/pos/shift/close" class="pos-shift-form mt">
+            <div class="field"><label>Counted cash</label><input name="counted" type="number" step="0.01"></div>
+            <button class="btn warn">Close shift</button>
+          </form>
+        </details>
+        {% endif %}
       </div>
     </div>
-    <div class="field"><label>Served by (salesperson)</label>
-      <select id="sellerSel"><option value="">— none —</option>
-      {% for s in sellers %}<option value="{{ s.id }}">{{ s.name }}{% if s.commission_rate %} ({{ (s.commission_rate * 100)|round(1) }}%){% endif %}</option>{% endfor %}</select>
-    </div>
-    <div class="field"><label>Freelance promoter (optional)</label>
-      <select id="promoSel"><option value="">— none —</option>
-      {% for f in promoters %}<option value="{{ f.id }}">{{ f.name }} ({{ (f.commission_rate * 100)|round(1) }}%)</option>{% endfor %}</select>
-    </div>
-    <div class="field" id="loyaltyBox" style="display:none">
-      <label>Loyalty balance: <span id="ptsBal" class="badge info">0</span> pts (1 pt = 0.01)</label>
-      <div class="row"><input id="redeemPts" type="number" min="0" value="0" style="width:90px"
-             onchange="renderCart()" oninput="renderCart()"> <span class="muted">pts to redeem</span></div>
-    </div>
-    <div id="rxWarnings" class="mt"></div>
-    <div class="pay-methods">
-      <div class="pm sel" data-m="cash" onclick="selPay(this)">Cash</div>
-      <div class="pm" data-m="card" onclick="selPay(this)">Card</div>
-      <div class="pm" data-m="transfer" onclick="selPay(this)">Transfer</div>
-      <div class="pm" data-m="credit" onclick="selPay(this)">Credit</div>
-    </div>
-    <button class="btn block mt" style="font-size:17px;padding:13px" onclick="checkout()">CHECKOUT</button>
-    {% if open_shift %}
-    <details class="mt"><summary class="muted">Close shift (cashup)</summary>
-      <form method="post" action="/pos/shift/close" class="form-row mt">
-        <div class="field"><label>Counted cash</label><input name="counted" type="number" step="0.01"></div>
-        <div class="field"><label>&nbsp;</label><button class="btn warn">Close shift</button></div>
-      </form>
-    </details>
-    {% endif %}
   </div>
 </div>
 

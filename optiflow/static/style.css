@@ -259,7 +259,8 @@ a:not(.btn):not(.dh-btn):not(.navlink):not(.brand-home):hover { color: #b8621d; 
   .of-tree .of-caret { transition: none; }
 }
 
-.content { padding: 24px 30px 44px; max-width: 1520px; }
+.content { padding: 24px 30px 44px; max-width: 1520px; width: 100%; }
+.content:has(.pos-layout) { max-width: none; }
 .page-title { display: flex; align-items: center; gap: 14px; margin: 0 0 20px; flex-wrap: wrap; }
 .page-title h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin: 0; color: var(--ink); }
 .page-title .sub { color: var(--muted); font-size: 13px; }
@@ -281,10 +282,10 @@ a:not(.btn):not(.dh-btn):not(.navlink):not(.brand-home):hover { color: #b8621d; 
 .card h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
 .card h3:first-child { margin-top: 0; }
 .grid { display: grid; gap: 16px; }
-.grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
-.grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
-.grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
-@media (max-width: 1100px) { .grid.cols-4, .grid.cols-3 { grid-template-columns: repeat(2, 1fr); } }
+.grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .grid.cols-4, .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .kpi {
   text-align: left;
@@ -559,21 +560,51 @@ input:focus, select:focus, textarea:focus {
 }
 
 /* ---------------- POS ---------------- */
-.pos-layout { display: grid; grid-template-columns: 1fr 360px; gap: 18px; align-items: start; }
-@media (max-width: 1100px) { .pos-layout { grid-template-columns: 1fr; } }
+.pos-layout { display: grid; grid-template-columns: minmax(330px, 38%) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.pos-main { display: flex; flex-direction: column; min-width: 0; }
+.pos-catalog-card { flex: 1; margin-bottom: 0; }
+.pos-shift-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.pos-shift-form { display: flex; align-items: flex-end; gap: 10px; }
+.pos-shift-form .field { margin-bottom: 0; width: 130px; }
+@media (max-width: 1100px) { .pos-layout { grid-template-columns: minmax(0, 1fr); } }
 .pos-search { display: flex; gap: 10px; margin-bottom: 14px; }
-.pos-search input { font-size: 15px; border-radius: 999px; padding: 9px 16px; }
-.cart .tbl td { padding: 6px 8px; }
+.pos-search input { font-size: 15px; border-radius: 999px; padding: 9px 16px; flex: 1; min-width: 0; }
+.pos-search-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+.pos-quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+.pos-quick-grid .pos-tile {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 6px;
+  width: 100%; min-height: 66px; padding: 11px 14px; border-radius: 12px;
+  white-space: normal; text-align: left; line-height: 1.3;
+}
+.pos-quick-grid .pos-tile .pos-price { color: var(--muted); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cart { display: flex; flex-direction: column; min-width: 0; margin-bottom: 0; }
+.cart-items-wrap { flex: 1; min-height: 170px; overflow-x: auto; }
+.cart-foot {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(260px, 320px); gap: 20px; align-items: end;
+  margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line);
+}
+.cart-cust, .cart-checkout { min-width: 0; }
+.cart-cust .field:last-of-type { margin-bottom: 0; }
+@media (max-width: 1180px) { .cart-foot { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+@media (min-width: 1101px) {
+  .cart { padding: 20px 22px; }
+  .cart .field { margin-bottom: 11px; }
+}
+.cart-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.cart-pair select, .cart-pair input { min-width: 0; }
+.cart .tbl th:first-child { width: 55%; }
+.cart .tbl td { padding: 8px; }
 .cart-line input { padding: 5px 7px; font-size: 13px; width: 64px; }
 .totals { font-size: 14.5px; }
-.totals .row { display: flex; justify-content: space-between; padding: 4px 0; }
+.totals .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.totals input { width: 96px; padding: 5px 10px; text-align: right; font-variant-numeric: tabular-nums; }
 .totals .grand {
-  font-size: 21px; font-weight: 700; border-top: 1.5px solid var(--line-strong);
+  font-size: 22px; font-weight: 700; border-top: 1.5px solid var(--line-strong);
   margin-top: 6px; padding-top: 8px; color: var(--ink); font-variant-numeric: tabular-nums;
 }
 .pay-methods { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
 .pay-methods .pm {
-  border: 1px solid var(--line-strong); border-radius: 10px; padding: 9px;
+  border: 1px solid var(--line-strong); border-radius: 10px; padding: 8px;
   text-align: center; cursor: pointer; font-weight: 600; font-size: 13px; background: #fff;
 }
 .pay-methods .pm.sel { border-color: var(--brand); background: var(--brand); color: #fff; }
@@ -777,8 +808,9 @@ td.empty, .empty { color: var(--muted); font-style: italic; padding: 1.2rem; tex
 .cat-tile .cap { position: absolute; inset: auto 0 0 0; padding: 10px 14px; background: linear-gradient(transparent, rgba(24,21,18,.82)); font-weight: 600; }
 .side-art { border-radius: 12px; max-width: 100%; display: block; margin-bottom: 12px; }
 .search-result {
-  display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px;
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
   background: #ffffff; border: 1px solid var(--line); text-align: left;
+  width: 100%; white-space: normal; justify-content: flex-start; line-height: 1.3;
 }
 .search-result img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--panel-2); }
 
@@ -1214,6 +1246,9 @@ tr.dg-lunch .dg-cell.dg-free { background: repeating-linear-gradient(45deg, #f6f
   .actions { flex-wrap: wrap; }
 
   .pos-layout { grid-template-columns: 1fr; gap: 12px; }
+  .pos-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pos-shift-form { width: 100%; }
+  .pos-shift-form .field { flex: 1; width: auto; }
   .pos-search input { font-size: 15px; }
   .pay-methods { grid-template-columns: repeat(2, 1fr); }
   .totals .grand { font-size: 18px; }
