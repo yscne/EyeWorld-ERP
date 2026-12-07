@@ -105,7 +105,7 @@
         ev.preventDefault();
         active = Math.max(active - 1, 0);
         markActive(); scrollActive();
-      } else if (ev.key === "Enter") {
+      } else if (ev.key === "Enter" && list.style.display === "block") {
         ev.preventDefault();
         pick(active >= 0 ? active : 0);
       } else if (ev.key === "Escape") {

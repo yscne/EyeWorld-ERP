@@ -239,3 +239,22 @@ def test_customer_new_next_redirect_and_open_redirect_guard():
         )
         assert bad_r.status_code == 303
         assert bad_r.headers["location"].startswith("/customers/")
+
+
+def test_enter_next_field_assets_served():
+    client = TestClient(app)
+    _login(client, "admin", "OptiFlow#Admin1")
+
+    page = client.get("/customers/new")
+    assert page.status_code == 200
+    assert '/static/js/of_ui.js?v=of17' in page.text
+
+    js = client.get("/static/js/of_ui.js?v=of17")
+    assert js.status_code == 200
+    assert "Enter advances to next form field" in js.text
+    assert "data-prehash" in js.text
+    assert "walkinName" in js.text
+
+    ss = client.get("/static/js/searchable-select.js?v=of17")
+    assert ss.status_code == 200
+    assert 'list.style.display === "block"' in ss.text

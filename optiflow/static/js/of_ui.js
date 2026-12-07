@@ -192,4 +192,82 @@
       }
     });
   })();
+
+  /* ------------------------------- Enter advances to next form field --- */
+  /* Prevents accidental premature form saves when pressing Enter inside
+     data-entry POST forms: moves focus to the next visible field (and
+     finally to the submit button), leaving textareas, buttons, GET
+     search/filter forms, auth forms (data-prehash), and widgets that
+     already handled Enter (defaultPrevented) intact.                   */
+  (function () {
+    function isVisible(el) {
+      if (!el || el.disabled) return false;
+      if (el.tagName === 'INPUT' && el.type === 'hidden') return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
+      if (el.offsetParent === null && el.getClientRects().length === 0) return false;
+      return true;
+    }
+
+    function isEnterTarget(el) {
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'SELECT') return !el.multiple;
+      if (tag !== 'INPUT') return false;
+      const type = (el.type || 'text').toLowerCase();
+      return !['submit', 'button', 'reset', 'image', 'file', 'hidden'].includes(type);
+    }
+
+    function focusables(form, cur) {
+      return Array.from(form.querySelectorAll('input, select, textarea, button')).filter(function (el) {
+        if (!isVisible(el) || el.tabIndex < 0) return false;
+        if (el.readOnly && el !== cur) return false;
+        if (el.tagName === 'BUTTON') return (el.type || 'submit').toLowerCase() === 'submit';
+        if (el.tagName === 'INPUT') {
+          const t = (el.type || 'text').toLowerCase();
+          if (t === 'button' || t === 'reset') return false;
+        }
+        return true;
+      });
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.defaultPrevented) return;
+      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.isComposing || e.keyCode === 229) return;
+
+      const target = e.target;
+      if (!isEnterTarget(target)) return;
+
+      const form = target.form || (target.closest && target.closest('form'));
+      if (!form) {
+        if (target.id === 'walkinName') {
+          const phone = document.getElementById('walkinPhone');
+          if (phone && isVisible(phone)) {
+            e.preventDefault();
+            phone.focus();
+          }
+        }
+        return;
+      }
+      if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+      if (form.hasAttribute('data-prehash') || form.hasAttribute('data-enter-submit')) return;
+      if (target.hasAttribute('data-enter-submit')) return;
+
+      const list = focusables(form, target);
+      const idx = list.indexOf(target);
+      if (idx < 0) return;
+
+      const next = list[idx + 1];
+      e.preventDefault();
+      if (next) {
+        next.focus();
+        if (next.tagName === 'INPUT' && typeof next.select === 'function') {
+          const t = (next.type || 'text').toLowerCase();
+          if (['text', 'number', 'tel', 'email', 'url', 'search'].includes(t)) {
+            try { next.select(); } catch (_) {}
+          }
+        }
+      }
+    });
+  })();
 })();
