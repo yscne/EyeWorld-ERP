@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Damage Register</h1>
+<h1 class="page-title">Damage Register
+  {% include "_shop_pick.html" %}
+</h1>
 <p class="muted">Record damaged or lost stock. Posting a damage moves the units out of the
 ledger and writes the cost to <span class="mono">5170 Inventory Shrinkage</span> immediately;
 write-off confirms the loss, recovery reverses it when goods come back.</p>
@@ -33,7 +35,8 @@ write-off confirms the loss, recovery reverses it when goods come back.</p>
 <div class="dash-grid mt">
   <div class="card">
     <h3>Record a damage</h3>
-    <form method="post" action="/inventory/damages" class="form-col">
+    <p class="muted small">Taken out of stock at the shop picked at the top right.</p>
+    <form method="post" action="/inventory/damages" class="form-col" id="dmgForm">
       <div class="field"><label>Product</label>
         <select name="product_id" required>
           <option value="">— choose product —</option>
@@ -63,13 +66,14 @@ write-off confirms the loss, recovery reverses it when goods come back.</p>
 
 <div class="card mt">
   <h3>Register</h3>
-  <table class="tbl"><thead><tr><th>Number</th><th>Product</th><th class="num">Qty</th>
+  <table class="tbl"><thead><tr><th>Number</th><th>Shop</th><th>Product</th><th class="num">Qty</th>
     <th class="num">Unit cost</th><th class="num">Loss value</th><th>Reason</th>
     <th>Status</th><th>Recorded</th><th>Note</th><th></th></tr></thead><tbody>
   {% for d in rows %}
   {% set p = products.get(d.product_id) %}
   <tr>
     <td class="mono">{{ d.number }}</td>
+    <td>{{ all_shops[d.shop_id].name if d.shop_id in all_shops else d.shop_id }}</td>
     <td>{% if p %}<a href="/products">{{ p.sku }}</a> — {{ p.name }}{% else %}#{{ d.product_id }}{% endif %}</td>
     <td class="num">{{ d.qty|money }}</td>
     <td class="num">{{ d.unit_cost|money }}</td>
@@ -89,12 +93,13 @@ write-off confirms the loss, recovery reverses it when goods come back.</p>
       {% endif %}
     </td>
   </tr>
-  {% else %}<tr><td colspan="10" class="empty">No damages recorded. Good!</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="11" class="empty">No damages recorded. Good!</td></tr>{% endfor %}
   </tbody></table>
 </div>
 
 <script src="/static/vendor/echarts.min.js"></script>
 <script>
+  document.getElementById('shopSel').addEventListener('change', rememberShop);
   const DMG = {{ totals | tojson }};
   const el = document.getElementById('ch-damage');
   if (el) {

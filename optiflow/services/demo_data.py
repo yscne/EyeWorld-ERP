@@ -185,6 +185,14 @@ FREELANCER_DEMO = [
 ]
 
 
+def has_sample_catalog(db) -> bool:
+    """The trading-history generator sells the bundled sample SKUs."""
+    skus = {sku for _, items, _ in BUNDLES for sku, _ in items}
+    have = set(db.execute(select(Product.sku).where(
+        Product.sku.in_(skus), Product.active == True)).scalars())  # noqa: E712
+    return have == skus
+
+
 def ensure_demo_shops(db, target: int = 6) -> list:
     """Create any missing demo shops (with cost centers + staff) so the chain
     has `target` branches; returns all active shops."""
@@ -233,6 +241,9 @@ def generate(months: int = 3, shop_id: int = 1, reset: bool = False,
              "recurring": 0, "banktx": 0, "transfers": 0, "po": 0,
              "leaves": 0, "crm": 0, "asset_jobs": 0, "vouchers": 0}
     try:
+        if not has_sample_catalog(db):
+            raise ValueError("The sample products are not on this node, so a sample "
+                             "trading history cannot be generated.")
         if reset:
             stats["reset"] = reset_ledger(db)
         elif db.execute(select(Sale).limit(1)).scalar_one_or_none():

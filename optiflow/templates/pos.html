@@ -1,38 +1,36 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">Point of Sale
-  <span class="sub">
-    {% if open_shift %}Shift #{{ open_shift.id }} open (float {{ open_shift.opening_float|money }}){% else %}No open shift{% endif %}
-  </span>
+  <span class="sub" id="shiftText"></span>
+  {% include "_shop_pick.html" %}
 </h1>
 
 <div class="pos-layout">
   <div class="pos-main">
-    {% if not open_shift %}
-    <div class="card pos-shift-card">
+    <div class="card pos-shift-card" id="shiftOpenCard"{% if shop_id in shifts %} hidden{% endif %}>
       <div class="pos-shift-bar">
         <div>
           <h3 style="margin:0 0 2px">Open a shift to start selling</h3>
           <span class="muted small">Enter starting cash drawer float to unlock till tracking.</span>
         </div>
         <form method="post" action="/pos/shift/open" class="pos-shift-form">
+          <input type="hidden" name="shop_id" class="shop-field" value="{{ shop_id }}">
           <div class="field"><label>Opening float</label><input name="float" type="number" step="0.01" value="200"></div>
           <button class="btn">Open shift</button>
         </form>
       </div>
     </div>
-    {% endif %}
 
     <div class="card pos-catalog-card">
       <div class="pos-search">
         <input id="posq" placeholder="Scan barcode or search product… (F2)" autofocus>
         <button class="btn" onclick="search()">Add</button>
+        <div id="searchResults" class="pos-search-grid"></div>
       </div>
-      <div id="searchResults" class="pos-search-grid"></div>
-      <h3 class="mt">Quick add <span class="sub muted">— live stock; use search for everything else</span></h3>
-      <div class="pos-quick-grid" id="quickAdd">
+      <div class="pos-quick-grid" id="quickAdd" aria-label="Quick add">
         {% for p in products[:12] %}
-        <button class="btn secondary pos-tile" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, {{ stock_of.get(p.id, 0) }})'><span>{{ p.name }}</span><small class="pos-price">{{ p.price|money }}</small></button>
+        <button class="btn secondary pos-tile" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, stockOf({{ p.id }}), {{ p.tax_rate }})'><span>{{ p.name }}</span><small class="pos-price">{{ p.price|money }}</small></button>
+        {% else %}<span class="muted">No products yet — <a href="/products">add products</a> to start selling.</span>
         {% endfor %}
       </div>
     </div>
@@ -88,14 +86,13 @@
           <div class="pm" data-m="credit" onclick="selPay(this)">Credit</div>
         </div>
         <button class="btn block" style="margin-top:12px;font-size:16px;padding:12px 16px" onclick="checkout()">CHECKOUT</button>
-        {% if open_shift %}
-        <details class="mt"><summary class="muted">Close shift (cashup)</summary>
+        <details class="mt" id="shiftCloseBox"{% if shop_id not in shifts %} hidden{% endif %}><summary class="muted">Close shift (cashup)</summary>
           <form method="post" action="/pos/shift/close" class="pos-shift-form mt">
+            <input type="hidden" name="shop_id" class="shop-field" value="{{ shop_id }}">
             <div class="field"><label>Counted cash</label><input name="counted" type="number" step="0.01"></div>
             <button class="btn warn">Close shift</button>
           </form>
         </details>
-        {% endif %}
       </div>
     </div>
   </div>
@@ -110,7 +107,28 @@ let cart = [];
 let payMethod = 'cash';
 const TAX = 0.15;
 
+/* ---- shop: stock, till shift and the sale itself all follow the picker */
+const STOCK = {{ stock | tojson }};      // shop id -> product id -> quantity
+const SHIFTS = {{ shifts | tojson }};    // shop id -> its open shift
+const SERVICES = new Set({{ services | tojson }});
+const shopSel = document.getElementById('shopSel');
+function stockOf(id) {                   // null = not a stocked item
+  return SERVICES.has(id) ? null : ((STOCK[shopSel.value] || {})[id] || 0);
+}
+function applyShop() {
+  const shift = SHIFTS[shopSel.value];
+  document.getElementById('shiftText').textContent = shift
+    ? `Shift #${shift.id} open (float ${shift.float.toFixed(2)})` : 'No open shift';
+  document.getElementById('shiftOpenCard').hidden = !!shift;
+  document.getElementById('shiftCloseBox').hidden = !shift;
+  document.querySelectorAll('.shop-field').forEach(i => { i.value = shopSel.value; });
+  document.getElementById('searchResults').innerHTML = '';
+  renderCart();
+}
+shopSel.addEventListener('change', () => { rememberShop(); applyShop(); });
+
 function stockPill(stock) {
+  if (stock === null) return '';
   if (stock <= 0.009) return '<span class="stock-pill stock-out">out of stock</span>';
   if (stock <= 2) return `<span class="stock-pill stock-low">stock ${stock}</span>`;
   return `<span class="stock-pill stock-in">stock ${stock}</span>`;
@@ -136,13 +154,16 @@ function pushLine(id, name, price, promoOff, taxRate) {
 async function search() {
   const q = document.getElementById('posq').value.trim();
   if (!q) return;
-  const res = await fetch((window.OF_BASE || '') + '/api/products/search?q=' + encodeURIComponent(q));
+  const shop = shopSel.value;
+  const res = await fetch((window.OF_BASE || '') + '/api/products/search?q=' + encodeURIComponent(q) + '&shop_id=' + shop);
   const items = await res.json();
+  if (shop !== shopSel.value) return search();   // shop was switched meanwhile
+  items.forEach(p => { if (p.kind === 'service') SERVICES.add(p.id); else (STOCK[shop] = STOCK[shop] || {})[p.id] = p.stock; });
   const box = document.getElementById('searchResults');
   if (!items.length) { box.innerHTML = '<div class="muted">No matches</div>'; return; }
   if (items.length === 1) {
     const p = items[0];
-    addProduct(p.id, p.name.replace(/</g, '&lt;'), p.price, p.promo_off, p.stock, p.tax_rate);
+    addProduct(p.id, p.name.replace(/</g, '&lt;'), p.price, p.promo_off, stockOf(p.id), p.tax_rate);
     document.getElementById('posq').value = '';
     box.innerHTML = '';
     return;
@@ -151,13 +172,22 @@ async function search() {
     const safe = p.name.replace(/</g, '&lt;').replace(/'/g, '');
     const img = p.img ? (window.OF_BASE || '') + p.img : '';
     const eff = p.promo_off > 0 ? (p.price - p.promo_off).toFixed(2) : null;
-    return `<button class="btn secondary search-result" onclick="addProduct(${p.id},'${safe}',${p.price},${p.promo_off || 0},${p.stock ?? 'null'},${p.tax_rate ?? TAX})">` +
+    return `<button class="btn secondary search-result" onclick="addProduct(${p.id},'${safe}',${p.price},${p.promo_off || 0},stockOf(${p.id}),${p.tax_rate ?? TAX})">` +
       (img ? `<img src="${img}" alt="">` : '') +
       `<span>${safe}<br><small>${p.sku} · ${p.price.toFixed(2)}${eff ? ' <span class="stock-pill promo-badge">promo ' + eff + '</span>' : ''} · </small>` +
-      stockPill(p.stock) + `</span></button>`;
+      stockPill(stockOf(p.id)) + `</span></button>`;
   }).join('');
 }
-document.getElementById('posq').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+document.getElementById('posq').addEventListener('keydown', e => {
+  if (e.key === 'Enter') search();
+  if (e.key === 'Escape') document.getElementById('searchResults').innerHTML = '';
+});
+// results float over the cart: a pick or a click elsewhere puts them away
+document.addEventListener('click', e => {
+  if (!e.target.closest('.pos-search') || e.target.closest('.search-result')) {
+    document.getElementById('searchResults').innerHTML = '';
+  }
+});
 document.addEventListener('keydown', e => { if (e.key === 'F2') { e.preventDefault(); document.getElementById('posq').focus(); } });
 
 function selPay(el) {
@@ -174,12 +204,17 @@ function onCust() {
   document.getElementById('redeemPts').max = pts;
   document.getElementById('walkinBox').style.display = sel.value ? 'none' : 'block';
 }
+function shortPill(i) {   // line asks for more than the chosen shop holds
+  const have = stockOf(i.id);
+  if (have === null || i.qty <= have) return '';
+  return ` <span class="stock-pill stock-out">${have > 0 ? 'only ' + have + ' in this shop' : 'not in stock in this shop'}</span>`;
+}
 function renderCart() {
   const body = document.getElementById('cartBody');
   if (!cart.length) { body.innerHTML = '<tr><td colspan="5" class="empty">Cart is empty</td></tr>'; }
   else {
     body.innerHTML = cart.map((i, ix) =>
-      `<tr><td>${i.name}${i.promo ? ' <span class="stock-pill promo-badge">promo −' + i.disc.toFixed(2) + '</span>' : ''}</td>` +
+      `<tr><td>${i.name}${i.promo ? ' <span class="stock-pill promo-badge">promo −' + i.disc.toFixed(2) + '</span>' : ''}${shortPill(i)}</td>` +
       `<td><input type="number" min="1" step="1" value="${i.qty}" onchange="setQty(${ix}, this.value)" style="width:64px"></td>` +
       `<td class="num mono">${(i.price*i.qty - i.disc).toFixed(2)}</td>` +
       `<td><button class="btn sm secondary" onclick="openRx(${ix})">Rx</button></td>` +
@@ -223,8 +258,9 @@ function checkout() {
     walkin_phone: custSel ? '' : (document.getElementById('walkinPhone')?.value || ''),
     seller_id: document.getElementById('sellerSel').value || null,
     freelancer_id: document.getElementById('promoSel').value || null,
-    discount: disc, redeem_points: redeemPts, shop_id: 1
+    discount: disc, redeem_points: redeemPts, shop_id: +shopSel.value
   });
+  rememberShop();
   document.getElementById('checkoutForm').submit();
 }
 function openRx(ix) {
@@ -261,7 +297,7 @@ function openRx(ix) {
   wrap.querySelector('#rxClear').onclick = () => { cart[ix].rx = null; document.body.removeChild(wrap); renderCart(); };
   wrap.querySelector('#rxCancel').onclick = () => document.body.removeChild(wrap);
 }
-renderCart();
+applyShop();
 if (document.getElementById('custSel').value) onCust();
 </script>
 {% endblock %}

@@ -12,6 +12,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import (Customer, Payment, Prescription, Sale, SaleLine,
                       Product, Shop)
+from ..services import customers as cust_svc, india
 from ..services.sync_capture import capture, txn
 from ..web import render, redirect, bind
 
@@ -28,6 +29,14 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
     rows = db.execute(stmt.limit(200)).scalars().all()
     return render(request, "customers.html", {"user": user, "rows": rows, "q": q,
                                               "page_title": "Customers"})
+
+
+@router.get("/api/customers/search")
+def customer_search(q: str = "", user=Depends(auth.require_user),
+                    db: Session = Depends(get_main_session)):
+    """Typeahead by name or phone (phone matches whatever the punctuation)."""
+    return [{"id": c.id, "name": c.name, "phone": c.phone, "place": c.place}
+            for c in cust_svc.search(db, q)]
 
 
 def _safe_next(raw: str) -> str:
@@ -72,7 +81,7 @@ def _parse_birth_date(birth_raw: str, age_raw: str):
 async def customer_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     form = await request.form()
     data = await bind(request, Customer, ["name", "phone", "email", "notes",
-                                          "credit_limit", "state"])
+                                          "credit_limit", "place"])
     if not data.get("name") or not str(data["name"]).strip():
         raise HTTPException(400, "name required")
     phone = str(data.get("phone", "") or "")
@@ -88,6 +97,7 @@ async def customer_create(request: Request, user=Depends(auth.require_user), db:
                                      f"#{dup.id} {dup.name}")
     data["birth_date"] = _parse_birth_date(str(form.get("birth_date", "") or ""),
                                            str(form.get("age", "") or ""))
+    data["state"] = india.state_for_place(data.get("place", ""), "Kerala")
     cust = Customer(**data)
     with txn() as t:
         db.add(cust)
@@ -135,7 +145,8 @@ async def customer_edit_save(cid: int, request: Request, user=Depends(auth.requi
     cust.email = str(form.get("email", "") or "").strip()
     cust.notes = str(form.get("notes", "") or "")
     cust.credit_limit = float(form.get("credit_limit", 0) or 0)
-    cust.state = str(form.get("state", "") or cust.state)
+    cust.place = str(form.get("place", "") or "").strip()[:80]
+    cust.state = india.state_for_place(cust.place, cust.state)
     cust.birth_date = _parse_birth_date(str(form.get("birth_date", "") or ""),
                                         str(form.get("age", "") or ""))
     cust.marketing_opt_in = form.get("marketing_opt_in") in ("on", "true", "1")

@@ -1,0 +1,429 @@
+"""Counter workflows: sales order entry, purchasing, books, sample catalogue."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from test_security_hardening import _login, app  # sets the isolated test env first
+
+from optiflow import auth
+from optiflow.db import get_engine, get_sessionmaker
+from optiflow.models import (GRN, Backorder, Brand, Customer, CustomerAdvance,
+                             Damage, JournalEntry, POLine, Product, PurchaseInvoice,
+                             PurchaseOrder, Quotation, Sale, SalesOrder,
+                             SalesOrderLine, Shift, Shop, StockMove, SyncState, User)
+from optiflow.seed import SAMPLE_PRODUCTS, SAMPLES_REMOVED_KEY, remove_sample_catalog
+from optiflow.services import purchasing
+from optiflow.services.common import stock_on_hand
+from optiflow.services.india import state_for_place
+
+
+def _admin() -> TestClient:
+    client = TestClient(app)
+    _login(client, "admin", "OptiFlow#Admin1")
+    return client
+
+
+def _post_order(client, **form):
+    form.setdefault("lines", json.dumps([{"product_id": 1, "qty": 1, "unit_price": 100}]))
+    return client.post("/orders/new", data=form, follow_redirects=False)
+
+
+def _order(resp) -> SalesOrder:
+    assert resp.status_code == 303, resp.text
+    with get_sessionmaker("main")() as db:
+        return db.get(SalesOrder, int(resp.headers["location"].rsplit("/", 1)[1]))
+
+
+def test_day_book_and_cash_book_open_without_dates():
+    client = _admin()
+    for path in ("/accounting/day-book", "/accounting/cash-book",
+                 "/accounting/day-book?date=", "/accounting/day-book?date=rubbish",
+                 "/accounting/export/day-book.csv", "/accounting/export/cash-book.csv"):
+        assert client.get(path).status_code == 200, path
+
+
+def test_cash_book_includes_the_to_day():
+    client = _admin()
+    r = client.post("/pos/checkout", data={"cart": json.dumps({
+        "items": [{"product_id": 1, "qty": 1, "unit_price": 321.0}],
+        "payments": [{"method": "cash", "amount": 369.15}]})}, follow_redirects=False)
+    assert r.status_code == 303
+    today = datetime.utcnow().strftime("%d/%m/%Y")
+    page = client.get(f"/accounting/cash-book?from={today}&to={today}")
+    assert "No cash movement" not in page.text
+    assert "No journal entries" not in client.get("/accounting/day-book").text
+
+
+def test_order_registers_new_customer_once_and_reuses_by_phone():
+    client = _admin()
+    first = _order(_post_order(client, customer_id="0", customer_name="Anu Thomas",
+                               customer_phone="98470 12345"))
+    again = _order(_post_order(client, customer_id="0", customer_name="Anu",
+                               customer_phone="+98470-12345"))
+    assert first.customer_id and first.customer_id == again.customer_id
+    with get_sessionmaker("main")() as db:
+        c = db.get(Customer, first.customer_id)
+        assert (c.name, c.phone, c.email, c.place, c.notes) == ("Anu Thomas", "9847012345", "", "", "")
+        assert c.code
+    for q in ("anu tho", "98470 12", "984701"):
+        hits = client.get("/api/customers/search", params={"q": q}).json()
+        assert first.customer_id in [h["id"] for h in hits], q
+    assert client.get("/api/customers/search", params={"q": "%"}).json() == []
+
+
+def test_order_without_customer_and_rejected_order_leave_no_customer():
+    client = _admin()
+    assert _order(_post_order(client, customer_id="0")).customer_id is None
+    r = _post_order(client, customer_name="Ghost Buyer", customer_phone="9000099999", lines="[]")
+    assert r.status_code == 409
+    assert _post_order(client, customer_name="Short", customer_phone="12").status_code == 409
+    with get_sessionmaker("main")() as db:
+        assert not db.execute(select(Customer).where(
+            Customer.name.in_(["Ghost Buyer", "Short"]))).first()
+
+
+def test_order_line_takes_product_details_and_lens_values():
+    client = _admin()
+    with get_sessionmaker("main")() as db:
+        p = db.execute(select(Product).where(Product.sku == "LEN-Progressive")).scalar_one()
+        pid, code, brand = p.id, p.barcode, p.brand.name
+    o = _order(_post_order(client, expected_date="2026-12-24", lines=json.dumps([
+        {"product_id": pid, "qty": 2, "unit_price": 900, "barcode": code,
+         "rx_eye": "od", "rx_sph": -1.25, "rx_cyl": None, "rx_axis": 90, "rx_add": 1.5}])))
+    assert o.expected_date == datetime(2026, 12, 24)
+    with get_sessionmaker("main")() as db:
+        ln = db.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == o.id)).scalar_one()
+        assert (ln.brand, ln.barcode, ln.rx_eye, ln.rx_sph, ln.rx_cyl, ln.rx_axis, ln.rx_add) == \
+               (brand, code, "od", -1.25, None, 90, 1.5)
+
+
+def test_order_form_markup():
+    r = _admin().get("/orders/new")
+    assert 'type="date" name="expected_date" value="20' in r.text
+    assert "HSN" not in r.text
+    tpl = r.text[r.text.index('id="lineTpl"'):]
+    assert tpl.index('data-f="barcode"') < tpl.index('data-f="product"') < tpl.index('data-f="brand"')
+    assert tpl.index("<legend>Lens details") < tpl.index('data-f="sph"')
+
+
+def test_camera_is_allowed_only_on_the_order_screen():
+    client = _admin()
+    assert "camera=(self)" in client.get("/orders/new").headers["permissions-policy"]
+    assert "camera=()" in client.get("/orders").headers["permissions-policy"]
+
+
+def test_purchase_order_list_names_products_and_receipt_defaults_to_pending():
+    client = _admin()
+    with get_sessionmaker("main")() as db:
+        # same product on two lines, as raised from a left + right lens order
+        po = purchasing.create_po(db, shop_id=1, supplier_id=1, user_id=1, lines=[
+            {"product_id": 10, "qty": 1, "unit_cost": 100},
+            {"product_id": 10, "qty": 3, "unit_cost": 100},
+            {"product_id": 11, "qty": 5, "unit_cost": 300}])
+        db.commit()
+        poid, names = po.id, [db.get(Product, i).name for i in (10, 11)]
+    page = client.get("/purchasing").text
+    assert all(n in page for n in names)
+
+    form = client.get(f"/purchasing/grn/{poid}").text
+    assert form.count('name="rq_10"') == 1
+    assert 'name="rq_10" type="number" step="any" min="0" max="4" value="4"' in form
+    assert 'name="rq_11" type="number" step="any" min="0" max="5" value="5"' in form
+
+    def receive(*lines):
+        return client.post(f"/purchasing/grn/{poid}", follow_redirects=False, data={
+            "lines": json.dumps([{"product_id": p, "qty": q, "unit_cost": c} for p, q, c in lines])})
+
+    assert receive((10, 4, 100), (11, 2, 300)).status_code == 303
+    assert 'max="3" value="3"' in client.get(f"/purchasing/grn/{poid}").text
+    assert receive((11, 4, 300)).status_code == 409      # more than is pending
+    assert receive((11, 3, 300)).status_code == 303
+    with get_sessionmaker("main")() as db:
+        assert db.get(PurchaseOrder, poid).status == "received"
+        assert [(l.qty, l.received_qty) for l in db.execute(
+            select(POLine).where(POLine.po_id == poid).order_by(POLine.id)).scalars()] == \
+            [(1, 1), (3, 3), (5, 5)]
+
+
+def test_goods_are_received_into_the_shop_on_the_purchase_order():
+    client = _admin()
+    assert '<option value="1" selected>' in client.get("/purchasing/new").text
+    with get_sessionmaker("main")() as db:
+        p = Product(sku="SHOP-TEST", name="Shop test frame", price=500, cost=100)
+        db.add(p)
+        db.flush()
+        pid, shop_name = p.id, db.get(Shop, 3).name
+        db.add(StockMove(product_id=pid, shop_id=1, qty=10, unit_cost=100, reason="opening"))
+        db.commit()
+    lines = json.dumps([{"product_id": pid, "qty": 10, "unit_cost": 200}])
+    r = client.post("/purchasing/new", follow_redirects=False,
+                    data={"supplier_id": "1", "shop_id": "3", "lines": lines})
+    poid = int(r.headers["location"].rsplit("/", 1)[1])
+    assert f"stock goes to <b>{shop_name}</b>" in client.get(f"/purchasing/grn/{poid}").text
+    assert client.post(f"/purchasing/grn/{poid}", data={"lines": lines},
+                       follow_redirects=False).status_code == 303
+    with get_sessionmaker("main")() as db:
+        grn = db.execute(select(GRN).where(GRN.po_id == poid)).scalar_one()
+        grn_id = grn.id
+        assert grn.shop_id == 3
+        assert (stock_on_hand(db, pid, 1), stock_on_hand(db, pid, 3)) == (10, 10)
+        assert db.execute(select(JournalEntry.shop_id).where(
+            JournalEntry.ref_type == "grn", JournalEntry.ref_id == grn_id)).scalars().all() == [3]
+        # 10 @ 100 in shop 1 and 10 @ 200 in shop 3 share one product cost
+        assert db.get(Product, pid).cost == 150
+    assert shop_name in client.get("/purchasing/grns").text
+    assert shop_name in client.get(f"/purchasing/{poid}").text
+
+    r = client.post("/purchasing/invoices/new", follow_redirects=False, data={
+        "supplier_id": "1", "grn_id": str(grn_id), "supplier_inv_no": "SHOP-3-BILL", "lines": lines})
+    assert r.status_code == 303, r.text
+    with get_sessionmaker("main")() as db:
+        inv = db.get(PurchaseInvoice, int(r.headers["location"].rsplit("/", 1)[1]))
+        assert (inv.shop_id, inv.po_id) == (3, poid)
+
+
+def _stocked_product(sku: str, shop_id: int, qty: float) -> int:
+    with get_sessionmaker("main")() as db:
+        p = Product(sku=sku, name=f"Product {sku}", price=100, cost=40)
+        db.add(p)
+        db.flush()
+        db.add(StockMove(product_id=p.id, shop_id=shop_id, qty=qty, unit_cost=40, reason="opening"))
+        db.commit()
+        return p.id
+
+
+def _sell(client, pid: int, qty: float = 1, **cart):
+    return client.post("/pos/checkout", follow_redirects=False, data={"cart": json.dumps({
+        "items": [{"product_id": pid, "qty": qty, "unit_price": 100}],
+        "payments": [{"method": "cash", "amount": 100 * qty}], **cart})})
+
+
+def _sale(resp) -> Sale:
+    assert resp.status_code == 303, resp.text
+    with get_sessionmaker("main")() as db:
+        return db.get(Sale, int(resp.headers["location"].rsplit("/", 1)[1]))
+
+
+def test_pos_sells_from_the_picked_shop_with_its_own_shift():
+    client = _admin()
+    pid = _stocked_product("PICK-POS", 2, 5)
+    for shop in ("1", "2"):
+        assert client.post("/pos/shift/open", data={"float": "50", "shop_id": shop},
+                           follow_redirects=False).status_code == 303
+    sale = _sale(_sell(client, pid, 2, shop_id=2))
+    with get_sessionmaker("main")() as db:
+        assert (stock_on_hand(db, pid, 1), stock_on_hand(db, pid, 2)) == (0, 3)
+        assert sale.shop_id == 2 and db.get(Shift, sale.shift_id).shop_id == 2
+        assert db.execute(select(JournalEntry.shop_id).where(
+            JournalEntry.ref_type == "sale", JournalEntry.ref_id == sale.id)).scalars().first() == 2
+        shop_name = db.get(Shop, 2).name
+    assert shop_name in client.get(f"/pos/receipt/{sale.id}").text
+
+    def search(**params):
+        hits = client.get("/api/products/search", params={"q": "PICK-POS", **params}).json()
+        return hits[0]["stock"]
+    assert (search(shop_id=1), search(shop_id=2), search()) == (0, 3, 3)
+
+    # closing shop 2's drawer leaves shop 1's open
+    client.post("/pos/shift/close", data={"counted": "250", "shop_id": "2"})
+    with get_sessionmaker("main")() as db:
+        assert db.get(Shift, sale.shift_id).expected_cash == 250
+        assert db.execute(select(Shift.shop_id).where(Shift.status == "open")).scalars().all() == [1]
+    client.post("/pos/shift/close", data={"counted": "50", "shop_id": "1"})
+
+
+def test_picked_shop_is_remembered_on_this_computer():
+    client = _admin()
+    assert '<option value="1" selected>' in client.get("/pos").text
+    client.cookies.set("of_shop", "3")
+    for page in ("/pos", "/orders/new", "/purchasing/new"):
+        assert '<option value="3" selected>' in client.get(page).text, page
+    assert _order(_post_order(client)).shop_id == 3
+    for junk in ("999", "abc", "-1", "\u00b2"):
+        client.cookies.delete("of_shop")
+        page = client.get("/pos", headers={"cookie": f"of_session={client.cookies['of_session']}; of_shop={junk}".encode("latin-1")})
+        assert '<option value="1" selected>' in page.text, junk
+
+
+def test_order_advance_and_delivery_use_the_order_shop():
+    client = _admin()
+    pid = _stocked_product("PICK-ORDER", 3, 4)
+    order = _order(_post_order(client, shop_id="3", customer_name="Shop Three Buyer", customer_phone="9000012345",
+                               lines=json.dumps([{"product_id": pid, "qty": 1, "unit_price": 100}])))
+    assert order.shop_id == 3
+    client.post("/advances/add", data={"customer_id": order.customer_id, "order_id": order.id, "amount": "20"})
+    with get_sessionmaker("main")() as db:
+        assert db.execute(select(CustomerAdvance.shop_id).where(
+            CustomerAdvance.order_id == order.id)).scalars().all() == [3]
+        line = db.execute(select(SalesOrderLine.id).where(SalesOrderLine.order_id == order.id)).scalar_one()
+        shop_name = db.get(Shop, 3).name
+    assert client.post(f"/orders/{order.id}/deliver", data={f"deliver_{line}": "1"},
+                       follow_redirects=False).status_code == 303
+    with get_sessionmaker("main")() as db:
+        assert (stock_on_hand(db, pid, 1), stock_on_hand(db, pid, 3)) == (0, 3)
+    for page in ("/orders", f"/orders/{order.id}", f"/orders/{order.id}/print"):
+        assert shop_name in client.get(page).text, page
+
+
+def test_user_tied_to_one_shop_cannot_sell_from_another():
+    with get_sessionmaker("main")() as db:
+        cashier = db.execute(select(User).where(User.username == "cashier")).scalar_one()
+        cashier.shop_id, cashier.must_change_password = 2, False
+        db.commit()
+        token = auth.store.create(cashier)
+    client = TestClient(app)
+    client.cookies.set(auth.SESSION_COOKIE, token)
+    client.cookies.set("of_shop", "3")
+    try:
+        page = client.get("/pos").text
+        assert 'id="shopSel" name="shop_id" value="2"' in page and "<select id=\"shopSel\"" not in page
+        pid = _stocked_product("PICK-LOCK", 2, 5)
+        assert _sell(client, pid, shop_id=3).status_code == 403
+        assert _post_order(client, shop_id="3").status_code == 403
+        assert client.post("/pos/shift/open", data={"shop_id": "3"}).status_code == 403
+        assert _sale(_sell(client, pid)).shop_id == 2
+    finally:
+        with get_sessionmaker("main")() as db:
+            db.get(User, cashier.id).shop_id = None
+            db.commit()
+
+
+def test_stock_corrections_change_the_picked_shop_only():
+    client = _admin()
+    pid = _stocked_product("PICK-ADJ", 1, 5)
+
+    def on_hand():
+        with get_sessionmaker("main")() as db:
+            return stock_on_hand(db, pid, 1), stock_on_hand(db, pid, 2)
+
+    note = "shelf count correction after audit"
+    r = client.post("/inventory/adjust", follow_redirects=False, data={
+        "product_id": pid, "qty": "4", "reason": "adjust", "note": note, "shop_id": "2"})
+    assert r.headers["location"] == "/inventory" and on_hand() == (5, 4)
+    r = client.post("/inventory/damages", follow_redirects=False, data={
+        "product_id": pid, "qty": "1", "reason": "broken", "note": note, "shop_id": "2"})
+    assert r.status_code == 303 and on_hand() == (5, 3)
+    with get_sessionmaker("main")() as db:
+        dmg = db.execute(select(Damage).where(Damage.product_id == pid)).scalar_one()
+        shop_name = db.get(Shop, 2).name
+    client.post(f"/inventory/damages/{dmg.id}/recover")
+    assert dmg.shop_id == 2 and on_hand() == (5, 4)
+    assert f"<td>{shop_name}</td>" in client.get("/inventory/damages").text
+    assert f"<td>{shop_name}</td>" in client.get("/inventory/movements").text
+    client.cookies.set("of_shop", "2")
+    for page in ("/inventory/adjust", "/inventory/damages"):
+        assert '<option value="2" selected>' in client.get(page).text, page
+
+
+def test_admin_changes_the_shop_of_an_existing_user():
+    client = _admin()
+    with get_sessionmaker("main")() as db:
+        manager = db.execute(select(User).where(User.username == "manager")).scalar_one()
+        manager.must_change_password = False
+        db.commit()
+        token = auth.store.create(manager)
+    other = TestClient(app)
+    other.cookies.set(auth.SESSION_COOKIE, token)
+    pid = _stocked_product("PICK-USER", 2, 5)
+    fix = {"product_id": pid, "qty": "1", "reason": "adjust", "note": "found behind the counter", "shop_id": "3"}
+
+    def set_shop(value, by=client):
+        return by.post(f"/users/{manager.id}/shop", data={"shop_id": value}, follow_redirects=False).status_code
+
+    assert set_shop("2", by=other) == 403                     # managers cannot lift their own limit
+    assert set_shop("2") == 303                               # applies without signing in again
+    assert 'id="shopSel" name="shop_id" value="2"' in other.get("/inventory/adjust").text
+    assert other.post("/inventory/adjust", data=fix).status_code == 403
+    assert other.post("/inventory/damages", data={**fix, "reason": "lost"}).status_code == 403
+    for bad in ("999", "abc"):
+        assert set_shop(bad) == 400, bad
+    with get_sessionmaker("main")() as db:
+        assert db.get(User, manager.id).shop_id == 2          # a refused change leaves it alone
+    assert set_shop("") == 303
+    assert '<select id="shopSel"' in other.get("/inventory/adjust").text
+
+
+def test_quotation_and_backorder_follow_the_shop():
+    client = _admin()
+    client.cookies.set("of_shop", "2")
+    client.post("/quotations", data={"note": "shop two quote"})
+    with get_sessionmaker("main")() as db:
+        assert db.execute(select(Quotation.shop_id).where(
+            Quotation.note == "shop two quote")).scalar_one() == 2
+    pid = _stocked_product("PICK-BACK", 1, 5)
+    _sale(_sell(client, pid, 1, shop_id=2))       # shop 2 holds none of it
+    with get_sessionmaker("main")() as db:
+        assert db.execute(select(Backorder.shop_id).where(Backorder.product_id == pid)).scalars().all() == [2]
+    assert client.post("/backorders/create-pos").status_code == 200
+    with get_sessionmaker("main")() as db:
+        po_id = db.execute(select(Backorder.po_id).where(Backorder.product_id == pid)).scalar_one()
+        assert db.get(PurchaseOrder, po_id).shop_id == 2
+
+
+def test_customer_place_does_not_disturb_the_gst_state():
+    client = _admin()
+    r = client.post("/customers/new", data={"name": "Place Test", "phone": "9000077777",
+                                            "place": "Kochi"}, follow_redirects=False)
+    url = r.headers["location"]
+    page = client.get(url).text
+    assert "Place:" in page and "Kochi" in page and "State:" not in page
+    cid = int(url.rsplit("/", 1)[1])
+    with get_sessionmaker("main")() as db:
+        assert db.get(Customer, cid).state == "Kerala"
+    client.post(f"{url}/edit", data={"name": "Place Test", "phone": "9000077777",
+                                     "place": "Aluva", "active": "on"})
+    with get_sessionmaker("main")() as db:
+        c = db.get(Customer, cid)
+        assert (c.place, c.state) == ("Aluva", "Kerala")
+    assert state_for_place("tamil nadu", "Kerala") == "Tamil Nadu"
+
+
+def test_new_manufacturer_can_be_typed_on_a_product():
+    client = _admin()
+    for name, brand in (("Frame A", "Titan Eye"), ("Frame B", "titan eye")):
+        r = client.post("/products", data={"name": name, "brand": brand, "kind": "frame",
+                                           "barcode": f"BC-{name[-1]}"}, follow_redirects=False)
+        assert r.status_code == 303
+    assert client.post("/products", data={"name": "Dup", "barcode": "BC-A"}).status_code == 409
+    with get_sessionmaker("main")() as db:
+        assert len(db.execute(select(Brand).where(Brand.name.ilike("titan eye"))).all()) == 1
+    assert '"Titan Eye"' in client.get("/orders/new").text
+
+
+def test_data_reset_sits_under_administration():
+    from optiflow.templates_ctx import SIDEBAR
+    for role in ("admin", "manager"):
+        hits = [(g["title"], s["title"], i["label"]) for g in SIDEBAR[role] for s in g["subs"]
+                for i in s["items"] if i["path"] == "/reports/training"]
+        assert hits == [("System", "Administration", "Data Reset")]
+    assert "Data Reset" in _admin().get("/reports/training").text
+
+
+def test_sample_catalogue_removal(tmp_path):
+    src = sqlite3.connect(get_engine("main").url.database)
+    dst = sqlite3.connect(tmp_path / "node.db")
+    src.backup(dst)
+    src.close()
+    dst.close()
+    eng = create_engine(f"sqlite:///{tmp_path / 'node.db'}")
+    with sessionmaker(bind=eng)() as db:
+        db.add(Product(sku="REAL-1", name="Our own frame"))
+        renamed = db.execute(select(Product).where(Product.sku == "ACC-Case")).scalar_one()
+        renamed.name = "Silvan hard case"
+        db.add(StockMove(product_id=2, shop_id=1, qty=1, reason="grn"))
+        db.commit()
+        out = remove_sample_catalog(db)
+        left = {p.sku: p for p in db.execute(select(Product)).scalars()}
+        assert "REAL-1" in left and left["ACC-Case"].active      # not sample data
+        assert left["FRM-RB5154"].active is False                # on a document: kept, hidden
+        assert "SVC-FieldTest" not in left
+        assert out["deleted"] + out["retired"] == len(SAMPLE_PRODUCTS) - 1
+        assert db.get(SyncState, SAMPLES_REMOVED_KEY)
+        assert (tmp_path / "node.before-sample-removal.db").exists()
+    eng.dispose()

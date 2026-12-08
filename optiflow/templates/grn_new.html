@@ -2,16 +2,17 @@
 {% block content %}
 <h1 class="page-title">Receive Goods — {{ po.number }}</h1>
 <div class="card">
-  <p class="muted">Supplier order total: {{ po.total|money }} — enter received quantities and costs, plus any landed cost (freight/customs) to allocate.</p>
+  <p class="muted">{% if supplier %}<b>{{ supplier.name }}</b> · {% endif %}order total {{ po.total|money }}{% if shop %} · stock goes to <b>{{ shop.name }}</b>{% endif %}. Quantities are filled in from the purchase order — change a line only if fewer arrived (0 = not received). Add any landed cost (freight/customs) to allocate.</p>
   <form method="post" action="/purchasing/grn/{{ po.id }}" id="grnForm">
     <input type="hidden" name="lines" id="linesField">
     <table class="tbl"><thead><tr><th>Product</th><th class="num">Ordered</th><th class="num">Already recvd</th><th>Receive qty</th><th>Unit cost</th></tr></thead><tbody>
     {% for l in lines %}
     <tr>
-      <td>{{ products[l.product_id].name if l.product_id in products else l.product_id }}</td>
-      <td class="num">{{ l.qty }}</td>
-      <td class="num">{{ l.received_qty }}</td>
-      <td><input name="rq_{{ l.product_id }}" type="number" step="1" min="0" value="0" style="width:90px"></td>
+      {% set p = products.get(l.product_id) %}
+      <td>{{ p.name if p else 'Deleted product #%s' % l.product_id }}{% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size]|select|join(' · ') }}</div>{% endif %}</td>
+      <td class="num">{{ '%g'|format(l.qty) }}</td>
+      <td class="num">{{ '%g'|format(l.received_qty) }}</td>
+      <td><input name="rq_{{ l.product_id }}" type="number" step="any" min="0" max="{{ '%.10g'|format(l.pending) }}" value="{{ '%.10g'|format(l.pending) }}" style="width:90px"></td>
       <td><input name="rc_{{ l.product_id }}" type="number" step="0.01" value="{{ l.unit_cost }}" style="width:110px"></td>
     </tr>
     {% endfor %}

@@ -10,7 +10,7 @@ from ..models import (GRN, GRNLine, POLine, PurchaseOrder, Payable,
                       Product, Serial, StockMove, TaxRate,
                       PurchaseInvoice, PurchaseInvoiceLine)
 from . import accounting
-from .common import next_number, stock_on_hand
+from .common import next_number, stock_map
 from .sync_capture import capture, txn
 
 
@@ -60,19 +60,19 @@ def receive_grn(
             p = session.get(Product, ln["product_id"])
             qty = float(ln["qty"])
             cost = float(ln.get("unit_cost", 0.0))
-            if po_id:
-                po_line = session.execute(
-                    select(POLine).where(
-                        POLine.po_id == po_id, POLine.product_id == ln["product_id"]
-                    )
-                ).scalars().first()
-                if po_line:
-                    already = float(po_line.received_qty or 0.0)
-                    if already + qty > float(po_line.qty or 0.0) + 0.001:
-                        pname = p.name if p else f"product {ln['product_id']}"
-                        raise ValueError(
-                            f"cannot receive {qty:g} × {pname}: order line is for "
-                            f"{float(po_line.qty):g} and {already:g} already received")
+            # the same product can sit on several lines of one PO
+            po_lines = session.execute(
+                select(POLine).where(POLine.po_id == po_id,
+                                     POLine.product_id == ln["product_id"])
+                .order_by(POLine.id)).scalars().all() if po_id else []
+            if po_lines:
+                ordered = sum(float(pl.qty or 0.0) for pl in po_lines)
+                already = sum(float(pl.received_qty or 0.0) for pl in po_lines)
+                if already + qty > ordered + 0.001:
+                    pname = p.name if p else f"product {ln['product_id']}"
+                    raise ValueError(
+                        f"cannot receive {qty:g} × {pname}: order line is for "
+                        f"{ordered:g} and {already:g} already received")
             session.add(GRNLine(grn_id=grn.id, product_id=ln["product_id"],
                                 qty=qty, unit_cost=cost))
             session.add(StockMove(
@@ -88,20 +88,19 @@ def receive_grn(
                         serial=ln.get("serial", "") or "",
                         grn_id=grn.id, cost=cost,
                     ))
-            if po_id:
-                po_line = session.execute(
-                    select(POLine).where(
-                        POLine.po_id == po_id, POLine.product_id == ln["product_id"]
-                    )
-                ).scalars().first()
-                if po_line:
-                    po_line.received_qty += qty
+            left = qty
+            for pl in po_lines:
+                take = min(left, max(float(pl.qty or 0.0) - float(pl.received_qty or 0.0), 0.0))
+                pl.received_qty = float(pl.received_qty or 0.0) + take
+                left -= take
             goods_total += qty * cost
         grn.total = round(goods_total, 2)
         session.flush()  # pending moves must be queryable for costing below
 
         # moving average: fold the receipt into the product cost, then add
-        # the per-unit landed-cost share pro-rata by value
+        # the per-unit landed-cost share pro-rata by value. Product cost is
+        # shared by every shop, so it is weighted by stock in all of them.
+        on_hand = stock_map(session)
         for ln in lines:
             p = session.get(Product, ln["product_id"])
             if not p:
@@ -110,7 +109,7 @@ def receive_grn(
             cost = float(ln.get("unit_cost", 0.0))
             if qty <= 0:
                 continue
-            cur_qty = stock_on_hand(session, p.id, shop_id) - qty  # move already added
+            cur_qty = on_hand.get(p.id, 0.0) - qty  # move already added
             old_value = max(cur_qty, 0.0) * (p.cost or 0.0)
             new_avg = (old_value + qty * cost) / (max(cur_qty, 0.0) + qty)
             p.cost = round(new_avg, 2)

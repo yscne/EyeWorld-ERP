@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Product, Serial, StockMove, Damage
+from ..models import Product, Serial, Shop, StockMove, Damage
 from ..services import damages as dmg_svc
-from ..services.common import stock_map
+from ..services.common import stock_by_shop, stock_map
 from ..services.sync_capture import capture, txn
-from ..web import render, redirect, bind
+from ..web import (render, redirect, bind, selling_shops, current_shop_id,
+                   posted_shop_id)
 
 router = APIRouter()
 
@@ -38,7 +39,8 @@ def levels(request: Request, user=Depends(auth.require_user), db: Session = Depe
 def movements(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     rows = db.execute(select(StockMove).order_by(StockMove.id.desc()).limit(200)).scalars().all()
     pname = {p.id: p for p in db.execute(select(Product)).scalars()}
-    return render(request, "movements.html", {"user": user, "rows": rows, "pname": pname,
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    return render(request, "movements.html", {"user": user, "rows": rows, "pname": pname, "shops": shops,
                                               "page_title": "Stock Movements"})
 
 
@@ -53,18 +55,20 @@ def serials(request: Request, user=Depends(auth.require_user), db: Session = Dep
 @router.get("/inventory/adjust")
 async def adjust_form(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
-    from ..services.common import stock_map
-    stock = stock_map(db)
-    rows = [{"p": p, "qty": round(stock.get(p.id, 0.0), 2)} for p in products]
-    return render(request, "adjust.html", {"user": user, "rows": rows,
+    shops = selling_shops(db, user)
+    return render(request, "adjust.html", {"user": user, "products": products,
+                                           "shops": shops, "shop_id": current_shop_id(request, shops),
+                                           "shop_form": "adjForm",
+                                           "stock": stock_by_shop(db, [s.id for s in shops]),
                                            "error": request.query_params.get("error", ""),
                                            "page_title": "Stock Adjustment"})
 
 
 @router.post("/inventory/adjust")
 async def adjust_post(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    from ..services.common import stock_map, validate_narration
+    from ..services.common import validate_narration
     form = await request.form()
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     pid = int(form.get("product_id", 0))
     qty = float(form.get("qty", 0) or 0)
     reason = form.get("reason", "adjust")
@@ -79,7 +83,7 @@ async def adjust_post(request: Request, user=Depends(auth.require_user), db: Ses
         from urllib.parse import quote
         return redirect(f"/inventory/adjust?error={quote(err)}")
     move = StockMove(
-        product_id=pid, shop_id=1, qty=qty, unit_cost=p.cost,
+        product_id=pid, shop_id=shop_id, qty=qty, unit_cost=p.cost,
         reason=reason, ref_type="adjust", ref_id=0,
         note=note,
     )
@@ -151,10 +155,13 @@ def damages_page(request: Request, user=Depends(auth.require_user),
     rows = dmg_svc.register(db)
     products = {p.id: p for p in db.execute(select(Product)).scalars()}
     totals = dmg_svc.reason_totals(db)
+    shops = selling_shops(db, user)
     return render(request, "damages.html", {
         "user": user, "rows": rows, "products": products,
         "reasons": dmg_svc.REASONS, "totals": totals,
         "loss_total": sum(totals.values()),
+        "shops": shops, "shop_id": current_shop_id(request, shops), "shop_form": "dmgForm",
+        "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
         "page_title": "Damage Register"})
 
 
@@ -169,13 +176,14 @@ async def damages_record(request: Request, user=Depends(auth.require_user),
     err = validate_narration(note, "Damage note")
     if err:
         raise HTTPException(400, err)
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         dmg_svc.record(
             db, product_id=int(form.get("product_id", 0) or 0),
             qty=float(form.get("qty", 0) or 0),
             reason=form.get("reason", "damaged"),
             note=note,
-            shop_id=int(form.get("shop_id", 1) or 1),
+            shop_id=shop_id,
             serial_id=int(form["serial_id"]) if form.get("serial_id") else None,
             user_id=user.id)
         db.commit()

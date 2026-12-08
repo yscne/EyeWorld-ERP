@@ -2,15 +2,16 @@
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
 <div class="card">
-<table class="tbl"><thead><tr><th>GRN</th><th>Date</th><th>Supplier</th><th class="num">Goods total</th><th class="num">Landed cost</th><th>Supplier PO</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>GRN</th><th>Date</th><th>Supplier</th><th>Shop</th><th class="num">Goods total</th><th class="num">Landed cost</th><th>Supplier PO</th></tr></thead><tbody>
 {% for g in rows %}
 <tr><td><span class="mono">{{ g.number }}</span></td>
     <td class="muted">{{ g.received_date.strftime('%d/%m/%Y') }}</td>
     <td>{{ sups[g.supplier_id].name if g.supplier_id in sups else g.supplier_id }}</td>
+    <td>{{ shops[g.shop_id].name if g.shop_id in shops else g.shop_id }}</td>
     <td class="num">{{ g.total|money }}</td>
     <td class="num">{{ g.landed_cost|money }}</td>
     <td class="muted">{% if g.po_id %}<a href="/purchasing/{{ g.po_id }}">{{ g.po_id }}</a>{% else %}—{% endif %}</td></tr>
-{% else %}<tr><td colspan="6" class="empty">No goods receipts yet.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7" class="empty">No goods receipts yet.</td></tr>{% endfor %}
 </tbody></table>
 </div>
 {% endblock %}

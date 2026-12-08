@@ -10,6 +10,7 @@ _TMP = tempfile.mkdtemp(prefix="optiflow_sec_test_")
 os.environ["OPTIFLOW_DATA_DIR"] = _TMP
 os.environ["OPTIFLOW_DB"] = os.path.join(_TMP, "test_hq.db")
 os.environ["OPTIFLOW_TEST_MODE"] = "1"
+os.environ["OPTIFLOW_SEED"] = "demo"  # the suite needs the sample catalogue
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
@@ -206,7 +207,8 @@ def test_customer_new_next_redirect_and_open_redirect_guard():
     cid = loc.split("customer_id=")[1]
     follow = client.get(loc)
     assert follow.status_code == 200
-    assert f'<option value="{cid}" selected>' in follow.text
+    assert f'id="custId" value="{cid}"' in follow.text
+    assert 'value="QoL Order Walkin"' in follow.text
 
     # Existing query string preserved when appending customer_id
     r2 = client.post(

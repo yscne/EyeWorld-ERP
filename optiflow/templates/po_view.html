@@ -4,10 +4,12 @@
   <span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span>
 </h1>
 <div class="card">
-  <p><b>{{ supplier.name if supplier else '—' }}</b> · ordered {{ po.order_date.strftime('%d/%m/%Y') }} · total {{ po.total|money }}</p>
+  <p><b>{{ supplier.name if supplier else '—' }}</b> · ordered {{ po.order_date.strftime('%d/%m/%Y') }} {% if po.shop_id in shops %}· deliver to {{ shops[po.shop_id].name }} {% endif %}· total {{ po.total|money }}</p>
   <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Unit cost</th><th class="num">Line total</th></tr></thead><tbody>
   {% for l in lines %}
-  <tr><td>{{ products[l.product_id].name if l.product_id in products else l.product_id }}</td>
+  {% set p = products.get(l.product_id) %}
+  <tr><td>{{ p.name if p else 'Deleted product #%s' % l.product_id }}
+        {% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size, p.barcode]|select|join(' · ') }}</div>{% endif %}</td>
       <td class="num">{{ l.qty }}</td><td class="num">{{ l.received_qty }}</td>
       <td class="num">{{ l.unit_cost|money }}</td>
       <td class="num">{{ (l.qty * l.unit_cost)|money }}</td></tr>
@@ -25,7 +27,7 @@
   {% for g in grns %}
   <tr><td><b>{{ g.number }}</b></td>
       <td>{{ g.created_at.strftime('%d/%m/%Y') if g.created_at else '' }}</td>
-      <td>{{ g.shop_id }}</td>
+      <td>{{ shops[g.shop_id].name if g.shop_id in shops else g.shop_id }}</td>
       <td class="num">{{ g.total|money }}</td>
       <td><a class="btn sm secondary" href="/purchasing/invoices/new?grn_id={{ g.id }}">Raise invoice</a></td></tr>
   {% endfor %}

@@ -21,6 +21,7 @@ function deliverGuard(form) {
     </h1>
     <p class="muted">
       Customer: <b>{{ cust.name if cust else '—' }}</b>
+      {% if shop %} · shop <b>{{ shop.name }}</b>{% endif %}
       {% if quote %} · from quotation <a href="/quotations/{{ quote.id }}">{{ quote.number }}</a>{% endif %}
       · ordered {{ order.order_date.strftime('%d/%m/%Y') if order.order_date else '' }}
       {% if order.expected_date %} · expected {{ order.expected_date.strftime('%d/%m/%Y') }}{% endif %}

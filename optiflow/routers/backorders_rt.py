@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Backorder, Customer, Product
+from ..models import Backorder, Customer, Product, Shop
 from ..services import backorders as bo_svc
 from ..web import redirect, render
 
@@ -25,6 +25,7 @@ def backorders_page(request: Request, user=Depends(auth.require_user),
     return render(request, "backorders.html", {
         "user": user, "rows": rows, "products": products,
         "customers": customers,
+        "shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
         "page_title": "POS Backorders"})
 
 
@@ -33,9 +34,10 @@ async def create_pos(request: Request, user=Depends(auth.require_user),
                      db: Session = Depends(get_main_session)):
     if user.role not in ("admin", "manager"):
         raise HTTPException(403, "Only admin/manager can create POs")
-    form = await request.form()
-    shop_id = int(form.get("shop_id", 1) or 1)
-    created = bo_svc.create_purchase_orders(db, shop_id=shop_id, user_id=user.id)
+    # goods must arrive where they were sold, so every shop gets its own POs
+    created = []
+    for shop_id in sorted({b.shop_id for b in bo_svc.open_rows(db) if b.status == "open"}):
+        created += bo_svc.create_purchase_orders(db, shop_id=shop_id, user_id=user.id)
     db.commit()
     pos = [c for c in created if c.get("po_id")]
     skipped = sum(len(c.get("skipped_no_supplier", [])) for c in created)

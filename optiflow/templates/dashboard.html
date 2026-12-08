@@ -209,7 +209,7 @@
       <tr><td><a href="/pos/receipt/{{ s.id }}">{{ s.number }}</a></td><td class="muted">{{ s.created_at.strftime('%d/%m/%Y %H:%M') }}</td><td class="num">{{ s.total|money }}</td></tr>
       {% endfor %}
     </tbody></table>
-    {% else %}<div class="empty">No sales yet — open the <a href="/pos">POS</a> to make the first one, or load <a href="/reports/training">sample training data</a>.</div>{% endif %}
+    {% else %}<div class="empty">No sales yet — open the <a href="/pos">POS</a> to make the first one.</div>{% endif %}
   </div>
 </div>
 

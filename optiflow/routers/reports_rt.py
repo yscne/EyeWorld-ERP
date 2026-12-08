@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth
+from .. import auth, config
 from ..db import get_main_session
 from ..models import Brand, Category, Product, Sale, SaleLine, Shop, StockMove, Customer
 from ..services import reports as reports_svc
@@ -197,20 +197,27 @@ def export_pnl_pdf(user=Depends(auth.require_user), db: Session = Depends(get_ma
                              headers={"Content-Disposition": "attachment; filename=pnl.pdf"})
 
 
-# ------------------------------------------------------- training data loader
+# ------------------------------------------------------- data reset (+ demo-node sample loader)
+def _data_reset_page(request: Request, user, db: Session, **ctx):
+    from ..services import demo_data
+    return render(request, "training.html", {
+        "user": user, "can_load": demo_data.has_sample_catalog(db),
+        "page_title": "Data Reset", **ctx})
+
+
 @router.get("/reports/training")
-def training_page(request: Request, user=Depends(auth.require_user)):
+def training_page(request: Request, user=Depends(auth.require_user),
+                  db: Session = Depends(get_main_session)):
     if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can manage training data")
-    return render(request, "training.html", {"user": user,
-                                             "page_title": "Training Data"})
+        raise HTTPException(403, "Only admin/manager can open Data Reset")
+    return _data_reset_page(request, user, db)
 
 
 @router.post("/reports/training/load")
 async def training_load(request: Request, user=Depends(auth.require_user),
                         db: Session = Depends(get_main_session)):
     if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can load training data")
+        raise HTTPException(403, "Only admin/manager can load sample data")
     from ..services import demo_data
     form = await request.form()
     months = int(form.get("months", 3) or 3)
@@ -219,23 +226,26 @@ async def training_load(request: Request, user=Depends(auth.require_user),
     try:
         stats = demo_data.generate(months=months, reset=reset, shops=shops)
     except ValueError as e:
-        return render(request, "training.html", {"user": user, "error": str(e),
-                                                 "page_title": "Training Data"})
+        return _data_reset_page(request, user, db, error=str(e))
     return redirect(f"/dashboard?demo=1&sales={stats['sales']}&days={stats['days']}")
 
 
 @router.post("/reports/training/reset")
-async def training_reset(request: Request, user=Depends(auth.require_user)):
+async def training_reset(request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
     if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can reset training data")
+        raise HTTPException(403, "Only admin/manager can reset data")
     from ..services import demo_data
     confirm = (await request.form()).get("confirm", "")
     if confirm.strip().upper() != "RESET":
-        return render(request, "training.html",
-                      {"user": user, "error": "Type RESET (in capitals) to confirm the wipe.",
-                       "page_title": "Training Data"})
+        return _data_reset_page(request, user, db,
+                                error="Type RESET (in capitals) to confirm the wipe.")
     wiped = demo_data.reset_ledger()
     total = sum(wiped.values())
+    if config.seed_mode() == "clean":
+        # sample products kept only for their old documents can go now
+        from ..seed import remove_sample_catalog
+        remove_sample_catalog(db, only_retired=True)
     # group the per-table counts into readable areas for the confirmation banner
     areas = {
         "sales & POS receipts": ("sales", "sale_lines", "payments", "shifts"),
@@ -271,10 +281,8 @@ async def training_reset(request: Request, user=Depends(auth.require_user)):
         n = sum(wiped.get(t, 0) for t in tables)
         if n:
             summary.append(f"{label}: {n}")
-    return render(request, "training.html",
-                  {"user": user, "reset_done": True, "reset_total": total,
-                   "reset_summary": summary,
-                   "page_title": "Training Data"})
+    return _data_reset_page(request, user, db, reset_done=True, reset_total=total,
+                            reset_summary=summary)
 
 
 # legacy URLs → renamed training pages

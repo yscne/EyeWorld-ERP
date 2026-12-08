@@ -76,9 +76,10 @@ def mode() -> str:
 
 
 def seed_mode() -> str:
-    """Seed flavour: 'demo' (feature-suite catalog) or 'sample' (imported
-    Silvan Eye World data). Sample is a no-op on an already-imported DB."""
-    return os.environ.get("OPTIFLOW_SEED", "demo").strip().lower()
+    """Seed flavour: 'clean' (no sample products), 'demo' (feature-suite
+    catalog) or 'sample' (imported Silvan Eye World data). Sample is a no-op
+    on an already-imported DB."""
+    return os.environ.get("OPTIFLOW_SEED", "clean").strip().lower()
 
 
 def is_shop() -> bool:

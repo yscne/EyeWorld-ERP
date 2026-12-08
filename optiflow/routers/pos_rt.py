@@ -10,11 +10,18 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Staff, StockMove
+from ..models import Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Shop, Staff, StockMove
 from ..services import sales as sales_svc
-from ..web import render, redirect, parse_lines_json
+from ..web import (render, redirect, parse_lines_json, selling_shops,
+                   current_shop_id, posted_shop_id)
 
 router = APIRouter()
+
+
+def _open_shift(db: Session, shop_id: int) -> Shift | None:
+    """Each shop has its own drawer, so its own open shift."""
+    return db.execute(select(Shift).where(Shift.status == "open", Shift.shop_id == shop_id)
+                      .order_by(Shift.id.desc()).limit(1)).scalar_one_or_none()
 
 
 @router.get("/pos")
@@ -22,9 +29,8 @@ def pos_home(request: Request, user=Depends(auth.require_user),
              db: Session = Depends(get_main_session), customer_id: int = 0):
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403, "no POS permission")
-    open_shift = db.execute(
-        select(Shift).where(Shift.status == "open").order_by(Shift.id.desc()).limit(1)
-    ).scalar_one_or_none()
+    shops = selling_shops(db, user)
+    shifts = {s.id: _open_shift(db, s.id) for s in shops}
     products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
     customers = db.execute(select(Customer).where(Customer.active == True).order_by(Customer.name)).scalars().all()  # noqa: E712
     sellers = db.execute(
@@ -34,12 +40,14 @@ def pos_home(request: Request, user=Depends(auth.require_user),
     promoters = db.execute(
         select(Freelancer).where(Freelancer.active == True)  # noqa: E712
         .order_by(Freelancer.name)).scalars().all()
-    from ..services.common import stock_map
-    stock_of = stock_map(db)
+    from ..services.common import stock_by_shop
     return render(request, "pos.html", {
         "user": user, "products": products, "customers": customers,
-        "sellers": sellers, "promoters": promoters, "stock_of": stock_of,
-        "open_shift": open_shift, "f_customer": customer_id,
+        "sellers": sellers, "promoters": promoters, "f_customer": customer_id,
+        "shops": shops, "shop_id": current_shop_id(request, shops),
+        "stock": stock_by_shop(db, [s.id for s in shops]),
+        "services": [p.id for p in products if p.kind == "service"],
+        "shifts": {sid: {"id": sh.id, "float": sh.opening_float} for sid, sh in shifts.items() if sh},
         "page_title": "Point of Sale",
     })
 
@@ -61,6 +69,7 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     items, payments = payload.get("items", []), payload.get("payments", [])
     if not items:
         raise HTTPException(400, "empty cart")
+    shop_id = posted_shop_id(request, db, user, payload.get("shop_id"))
     customer_id = payload.get("customer_id") or None
     # Walk-in capture: when no customer is chosen, the cashier may record the
     # buyer's name/phone; the phone links the sale to a real customer record.
@@ -83,7 +92,6 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
                 db.add(cust)
                 db.flush()
                 customer_id = cust.id
-    shop_id = int(payload.get("shop_id", 1))
     disc_amt = float(payload.get("discount", 0) or 0)
     redeem_pts = int(payload.get("redeem_points", 0) or 0)
     redeem_used = 0
@@ -107,7 +115,7 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     if redeem_used > 0 and sale.customer_id:
         from ..services.clinical import redeem_loyalty
         redeem_loyalty(db, sale.customer_id, redeem_used, sale=sale, shop_id=sale.shop_id)
-    shift = db.execute(select(Shift).where(Shift.status == "open").order_by(Shift.id.desc()).limit(1)).scalar_one_or_none()
+    shift = _open_shift(db, shop_id)
     sales_svc.attach_shift(db, sale, shift.id if shift else None)
     db.commit()
     return redirect(f"/pos/receipt/{sale.id}")
@@ -128,6 +136,7 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     return render(request, "receipt.html", {
         "user": user, "sale": sale, "lines": lines, "payments": pays,
         "customer": customer, "orig_sale": orig_sale, "pname_map": pname_map,
+        "shop": db.get(Shop, sale.shop_id),
         "total_words": "Rupees " + number_to_words(sale.total) + " Only",
         "page_title": f"Receipt {sale.number}",
     })
@@ -176,7 +185,8 @@ async def shift_open(request: Request, user=Depends(auth.require_user), db: Sess
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403)
     form = await request.form()
-    sh = sales_svc.open_shift(db, shop_id=1, cashier_id=user.id, opening_float=float(form.get("float", 0) or 0))
+    sh = sales_svc.open_shift(db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
+                              cashier_id=user.id, opening_float=float(form.get("float", 0) or 0))
     db.commit()
     return redirect("/pos")
 
@@ -186,7 +196,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403)
     form = await request.form()
-    sh = db.execute(select(Shift).where(Shift.status == "open").order_by(Shift.id.desc()).limit(1)).scalar_one_or_none()
+    sh = _open_shift(db, posted_shop_id(request, db, user, form.get("shop_id")))
     if sh:
         sales_svc.close_shift(db, sh.id, float(form.get("counted", 0) or 0))
         db.commit()
@@ -195,7 +205,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
 
 # ---------------------------------------------------------------- search api
 @router.get("/api/products/search")
-def product_search(q: str = "", user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     stmt = select(Product).where(Product.active == True)  # noqa: E712
     if q:
         like = f"%{q}%"
@@ -205,7 +215,7 @@ def product_search(q: str = "", user=Depends(auth.require_user), db: Session = D
     from ..web import _product_img
     from ..services.common import stock_map
     from ..services.phase7 import best_promotion_for
-    qty = stock_map(db)
+    qty = stock_map(db, shop_id or None)
     out = []
     for p in rows:
         stock = round(qty.get(p.id, 0.0), 2)

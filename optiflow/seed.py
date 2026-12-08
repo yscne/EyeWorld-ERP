@@ -13,7 +13,7 @@ from . import auth, config
 from .db import get_engine, session_scope
 from .models import (Account, Brand, Category, CostCenter, CostElement,
                      Customer, Doctor, InsuranceProvider, Product, Shop,
-                     Staff, Supplier, User)
+                     Staff, Supplier, SyncState, User)
 
 COA = [
     # ============================================================ ASSETS (1xxx)
@@ -295,6 +295,95 @@ def _seed_barcode(sku: str) -> str | None:
     return None
 
 
+SAMPLE_BRANDS = ["RayBan", "Oakley", "Gucci", "Zegna", "Tom Ford", "OptiKids",
+                 "EyeWitness", "OptiClear"]
+
+# (sku, name, kind, brand, category, cost, price, serial-tracked)
+SAMPLE_PRODUCTS = [
+    ("FRM-RB3025", "RayBan Aviator Classic", "frame", "RayBan", "Frames", 420, 899, True),
+    ("FRM-RB5154", "RayBan Clubmaster", "frame", "RayBan", "Frames", 390, 849, True),
+    ("FRM-OK8156", "Oakley Titanium Square", "frame", "Oakley", "Frames", 510, 1150, True),
+    ("FRM-GC2233", "Gucci Cat-Eye Gold", "frame", "Gucci", "Frames", 900, 2100, True),
+    ("FRM-ZG4400", "Zegna Rimless Titanium", "frame", "Zegna", "Frames", 700, 1650, True),
+    ("FRM-TF5208", "Tom Ford Blue Block Round", "frame", "Tom Ford", "Frames", 780, 1890, True),
+    ("FRM-KD1088", "Kids Flex Fit 1088", "frame", "OptiKids", "Frames", 180, 449, True),
+    ("SUN-RB2140", "RayBan Wayfarer Sunglasses", "frame", "RayBan", "Sunglasses", 450, 950, True),
+    ("SUN-OK9102", "Oakley Holbrook Polarized", "frame", "Oakley", "Sunglasses", 480, 1050, True),
+    ("LEN-BlueCut1.6", "Blue-Cut Single Vision 1.6", "lens", "OptiClear", "Lenses", 120, 350, False),
+    ("LEN-Progressive", "Progressive Office Lenses", "lens", "OptiClear", "Lenses", 300, 900, False),
+    ("CL-AcuvueOasys", "Acuvue Oasys (6 pack)", "contact_lens", "EyeWitness", "Contact Lenses", 140, 260, False),
+    ("CL-Biofinity", "Biofinity Monthly (6 pack)", "contact_lens", "EyeWitness", "Contact Lenses", 160, 295, False),
+    ("SOL-Renu", "Renu MultiPlus 360ml", "solution", "OptiClear", "Solutions", 28, 65, False),
+    ("ACC-Case", "Hard Shell Case", "accessory", "OptiClear", "Accessories", 12, 35, False),
+    ("ACC-Cloth", "Microfiber Cloth", "accessory", "OptiClear", "Accessories", 3, 15, False),
+    ("SVC-EyeTest", "Comprehensive Eye Exam", "service", "OptiClear", "Services", 0, 150, False),
+    ("SVC-Consult", "Doctor Consultation Fee", "service", "OptiClear", "Services", 0, 250, False),
+    ("SVC-Fitting", "Contact Lens Fitting & Training", "service", "OptiClear", "Services", 0, 200, False),
+    ("SVC-Adjust", "Frame Adjustment & Minor Repair", "service", "OptiClear", "Services", 0, 50, False),
+    ("SVC-FieldTest", "Visual Field Test (Instrument)", "service", "OptiClear", "Services", 0, 180, False),
+]
+
+SAMPLES_REMOVED_KEY = "sample_catalog_removed"
+
+
+def _mark_samples_removed(db) -> None:
+    if db.get(SyncState, SAMPLES_REMOVED_KEY) is None:
+        db.add(SyncState(key=SAMPLES_REMOVED_KEY, value=datetime.utcnow().isoformat()))
+
+
+def _backup_database(db) -> None:
+    """Copy the live database next to itself before sample rows are deleted."""
+    import sqlite3
+    src = db.get_bind().url.database
+    dst = f"{os.path.splitext(src)[0]}.before-sample-removal.db"
+    if os.path.exists(dst):
+        return
+    a, b = sqlite3.connect(src), sqlite3.connect(dst)
+    try:
+        a.backup(b)
+    finally:
+        b.close()
+        a.close()
+
+
+def remove_sample_catalog(db, only_retired: bool = False) -> dict:
+    """Delete the bundled sample products and manufacturers.
+
+    Only rows whose SKU *and* name still match the sample list are touched. A
+    sample product already used on a document (sale, PO, stock move…) is
+    deactivated instead, so that history keeps its product name; a later Data
+    Reset clears the documents and then removes it (only_retired=True)."""
+    names = {row[0]: row[1] for row in SAMPLE_PRODUCTS}
+    samples = [p for p in db.execute(select(Product).where(Product.sku.in_(names))).scalars()
+               if p.name == names[p.sku] and not (only_retired and p.active)]
+    out = {"deleted": 0, "retired": 0, "brands": 0}
+
+    def used(column: str, ident: int) -> bool:
+        return any(db.execute(select(t.c[column]).where(t.c[column] == ident).limit(1)).first()
+                   for t in Product.metadata.sorted_tables if column in t.c)
+
+    if samples:
+        _backup_database(db)
+    for p in samples:
+        if used("product_id", p.id):
+            p.active = False
+            out["retired"] += 1
+        else:
+            db.delete(p)
+            out["deleted"] += 1
+    db.flush()
+    if samples:
+        for b in db.execute(select(Brand).where(Brand.name.in_(SAMPLE_BRANDS))).scalars().all():
+            if not used("brand_id", b.id):
+                db.delete(b)
+                out["brands"] += 1
+    _mark_samples_removed(db)
+    db.commit()
+    if samples:
+        print(f"[seed] sample catalogue removed: {out}")
+    return out
+
+
 def seed_if_empty() -> None:
     from datetime import datetime as _dt
     from .db import get_sessionmaker
@@ -306,6 +395,8 @@ def seed_if_empty() -> None:
             _top_up_coa(db)
             _top_up_users(db)
             db.commit()
+            if config.seed_mode() == "clean" and db.get(SyncState, SAMPLES_REMOVED_KEY) is None:
+                remove_sample_catalog(db)
             return
         su = config.seed_user()
         from . import security as _sec
@@ -334,7 +425,9 @@ def seed_if_empty() -> None:
         ]
         db.add_all(shops)
 
-        brands = [Brand(name=n) for n in ["RayBan", "Oakley", "Gucci", "Zegna", "Tom Ford", "OptiKids", "EyeWitness", "OptiClear"]]
+        # sample catalogue is opt-in: a normal install starts with no products
+        with_samples = config.seed_mode() in ("demo", "sample")
+        brands = [Brand(name=n) for n in SAMPLE_BRANDS] if with_samples else []
         db.add_all(brands)
         cats = [Category(name=n) for n in ["Frames", "Sunglasses", "Lenses", "Contact Lenses", "Solutions", "Accessories", "Services"]]
         db.add_all(cats)
@@ -343,30 +436,7 @@ def seed_if_empty() -> None:
         brand_map = {b.name: b.id for b in brands}
         cat_map = {c.name: c.id for c in cats}
 
-        products = [
-            ("FRM-RB3025", "RayBan Aviator Classic", "frame", "RayBan", "Frames", 420, 899, True),
-            ("FRM-RB5154", "RayBan Clubmaster", "frame", "RayBan", "Frames", 390, 849, True),
-            ("FRM-OK8156", "Oakley Titanium Square", "frame", "Oakley", "Frames", 510, 1150, True),
-            ("FRM-GC2233", "Gucci Cat-Eye Gold", "frame", "Gucci", "Frames", 900, 2100, True),
-            ("FRM-ZG4400", "Zegna Rimless Titanium", "frame", "Zegna", "Frames", 700, 1650, True),
-            ("FRM-TF5208", "Tom Ford Blue Block Round", "frame", "Tom Ford", "Frames", 780, 1890, True),
-            ("FRM-KD1088", "Kids Flex Fit 1088", "frame", "OptiKids", "Frames", 180, 449, True),
-            ("SUN-RB2140", "RayBan Wayfarer Sunglasses", "frame", "RayBan", "Sunglasses", 450, 950, True),
-            ("SUN-OK9102", "Oakley Holbrook Polarized", "frame", "Oakley", "Sunglasses", 480, 1050, True),
-            ("LEN-BlueCut1.6", "Blue-Cut Single Vision 1.6", "lens", "OptiClear", "Lenses", 120, 350, False),
-            ("LEN-Progressive", "Progressive Office Lenses", "lens", "OptiClear", "Lenses", 300, 900, False),
-            ("CL-AcuvueOasys", "Acuvue Oasys (6 pack)", "contact_lens", "EyeWitness", "Contact Lenses", 140, 260, False),
-            ("CL-Biofinity", "Biofinity Monthly (6 pack)", "contact_lens", "EyeWitness", "Contact Lenses", 160, 295, False),
-            ("SOL-Renu", "Renu MultiPlus 360ml", "solution", "OptiClear", "Solutions", 28, 65, False),
-            ("ACC-Case", "Hard Shell Case", "accessory", "OptiClear", "Accessories", 12, 35, False),
-            ("ACC-Cloth", "Microfiber Cloth", "accessory", "OptiClear", "Accessories", 3, 15, False),
-            ("SVC-EyeTest", "Comprehensive Eye Exam", "service", "OptiClear", "Services", 0, 150, False),
-            ("SVC-Consult", "Doctor Consultation Fee", "service", "OptiClear", "Services", 0, 250, False),
-            ("SVC-Fitting", "Contact Lens Fitting & Training", "service", "OptiClear", "Services", 0, 200, False),
-            ("SVC-Adjust", "Frame Adjustment & Minor Repair", "service", "OptiClear", "Services", 0, 50, False),
-            ("SVC-FieldTest", "Visual Field Test (Instrument)", "service", "OptiClear", "Services", 0, 180, False),
-        ]
-        for sku, name, kind, brand, cat, cost, price, serial in products:
+        for sku, name, kind, brand, cat, cost, price, serial in (SAMPLE_PRODUCTS if with_samples else []):
             db.add(Product(
                 sku=sku, name=name, kind=kind,
                 brand_id=brand_map[brand], category_id=cat_map[cat],
@@ -530,7 +600,10 @@ def seed_if_empty() -> None:
             db.commit()
         except Exception:
             db.rollback()
-        print("[seed] created demo users, accounts, shops, catalog")
+        if not with_samples:
+            _mark_samples_removed(db)
+            db.commit()
+        print("[seed] created default users, accounts, shops")
         # ---- sample mode: replace the demo catalog with the migrated
         # Silvan Eye World data (idempotent — run() no-ops when applied).
         # kind='service' products survive: they have no stock and keep

@@ -14,7 +14,7 @@ from ..models import (GRN, GRNLine, POLine, PurchaseOrder, Payable, Product,
                       Shop, Staff, Supplier, PurchaseInvoice, PurchaseInvoiceLine,
                       Category, User)
 from ..services import purchasing as purch_svc
-from ..web import render, redirect, bind, parse_lines_json as web_parse_lines
+from ..web import render, redirect, bind, current_shop_id, parse_lines_json as web_parse_lines
 
 router = APIRouter()
 
@@ -25,7 +25,17 @@ def po_list(request: Request, user=Depends(auth.require_user), db: Session = Dep
         raise HTTPException(403)
     rows = db.execute(select(PurchaseOrder).order_by(PurchaseOrder.id.desc()).limit(100)).scalars().all()
     sup = {s.id: s for s in db.execute(select(Supplier)).scalars()}
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    po_lines: dict[int, list[POLine]] = {}
+    for ln in db.execute(select(POLine).where(POLine.po_id.in_([po.id for po in rows]))
+                         .order_by(POLine.id)).scalars():
+        po_lines.setdefault(ln.po_id, []).append(ln)
+    pids = {ln.product_id for lns in po_lines.values() for ln in lns}
+    products = {p.id: p for p in db.execute(
+        select(Product).where(Product.id.in_(pids))).scalars()}
     return render(request, "purchase_orders.html", {"user": user, "rows": rows, "sup": sup,
+                                                    "shops": shops, "po_lines": po_lines,
+                                                    "products": products,
                                                     "page_title": "Purchase Orders"})
 
 
@@ -39,7 +49,7 @@ def po_new(request: Request, user=Depends(auth.require_user), db: Session = Depe
         "id": p.id, "name": p.name, "sku": p.sku, "cost": round(p.cost or 0.0, 2),
     } for p in products])
     return render(request, "po_new.html", {"user": user, "prods_json": prods_json,
-                                           "shops": shops,
+                                           "shops": shops, "shop_id": current_shop_id(request, shops),
                                            "suppliers": suppliers, "page_title": "New Purchase Order"})
 
 
@@ -71,7 +81,8 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
 def grn_list(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     rows = db.execute(select(GRN).order_by(GRN.id.desc()).limit(100)).scalars().all()
     sups = {s.id: s for s in db.execute(select(Supplier)).scalars()}
-    return render(request, "grns.html", {"user": user, "rows": rows, "sups": sups,
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    return render(request, "grns.html", {"user": user, "rows": rows, "sups": sups, "shops": shops,
                                          "page_title": "Goods Receipts"})
 
 
@@ -82,13 +93,27 @@ def grn_form(po_id: int, request: Request,
     po = db.get(PurchaseOrder, po_id)
     if not po:
         raise HTTPException(404)
-    lines = db.execute(select(POLine).where(POLine.po_id == po_id)).scalars().all()
+    # One row per product: a PO raised from a sales order can list the same
+    # product on several lines (e.g. a left and a right lens).
+    lines: dict[int, dict] = {}
+    for pl in db.execute(select(POLine).where(POLine.po_id == po_id)
+                         .order_by(POLine.id)).scalars():
+        row = lines.setdefault(pl.product_id, {
+            "product_id": pl.product_id, "qty": 0.0, "received_qty": 0.0, "value": 0.0})
+        row["qty"] += pl.qty
+        row["received_qty"] += pl.received_qty
+        row["value"] += pl.qty * pl.unit_cost
+    for row in lines.values():
+        row["unit_cost"] = round(row["value"] / row["qty"], 2) if row["qty"] else 0.0
+        row["pending"] = max(row["qty"] - row["received_qty"], 0.0)
     products = {p.id: p for p in db.execute(select(Product)).scalars()}
     purchasers = db.execute(
         select(Staff).where(Staff.active == True,  # noqa: E712
                             Staff.role.in_(["purchaser", "manager"]))
         .order_by(Staff.name)).scalars().all()
-    return render(request, "grn_new.html", {"user": user, "po": po, "lines": lines,
+    return render(request, "grn_new.html", {"user": user, "po": po, "lines": list(lines.values()),
+                                            "supplier": db.get(Supplier, po.supplier_id),
+                                            "shop": db.get(Shop, po.shop_id or 1),
                                             "products": products, "purchasers": purchasers,
                                             "page_title": "Receive Goods"})
 
@@ -115,7 +140,7 @@ async def grn_post(po_id: int, request: Request,
     try:
         grn = purch_svc.receive_grn(
             db, po_id=po_id or None, supplier_id=po.supplier_id if po else int(form.get("supplier_id", 1)),
-            shop_id=1, lines=lines, landed_cost=float(form.get("landed", 0) or 0),
+            shop_id=(po.shop_id if po else None) or 1, lines=lines, landed_cost=float(form.get("landed", 0) or 0),
             note=form.get("note", ""), purchaser_id=form.get("purchaser_id") or None,
         )
     except ValueError as e:
@@ -225,16 +250,19 @@ async def invoice_create(request: Request, user=Depends(auth.require_user),
             ln["model"] = ln.get("model") or p.model
             ln["colour"] = ln.get("colour") or p.colour
             ln["size"] = ln.get("size") or p.size
+    # book the bill to the shop that received (or ordered) the goods
+    po_id = int(form.get("po_id", 0) or 0) or None
+    grn_id = int(form.get("grn_id", 0) or 0) or None
+    source = (db.get(GRN, grn_id) if grn_id else None) or (db.get(PurchaseOrder, po_id) if po_id else None)
     try:
         inv = purch_svc.create_purchase_invoice(
-            db, shop_id=1,
+            db, shop_id=(source.shop_id if source else None) or 1,
             supplier_id=int(form.get("supplier_id", 0) or 0),
             user_id=user.id, lines=lines,
             supplier_inv_no=(form.get("supplier_inv_no") or "").strip(),
             supplier_inv_date=form.get("supplier_inv_date") or None,
             due_date=form.get("due_date") or None,
-            po_id=int(form.get("po_id", 0) or 0) or None,
-            grn_id=int(form.get("grn_id", 0) or 0) or None,
+            po_id=po_id, grn_id=grn_id,
             discount=float(form.get("discount", 0) or 0),
             charges=float(form.get("charges", 0) or 0),
             note=form.get("note", ""),
@@ -386,6 +414,7 @@ def po_view(po_id: int, request: Request, user=Depends(auth.require_user), db: S
     return render(request, "po_view.html", {"user": user, "po": po, "lines": lines,
                                             "supplier": supplier, "products": products,
                                             "grns": grns, "invoices": invoices,
+                                            "shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
                                             "page_title": po.number})
 
 

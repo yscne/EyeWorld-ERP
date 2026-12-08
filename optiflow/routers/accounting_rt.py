@@ -377,7 +377,8 @@ def _require_acct(user):
 
 def _parse_date(raw: str | None, default: datetime) -> datetime:
     try:
-        return parse_date(raw)
+        # parse_date returns its default (not an error) for a blank value
+        return parse_date(raw, default)
     except (TypeError, ValueError):
         return default
 
@@ -412,16 +413,20 @@ def day_book(request: Request, user=Depends(auth.require_user),
 
 
 # ------------------------------------------------------------- cash book
+def _cash_book_period(request: Request) -> tuple[datetime, datetime]:
+    """(first day, last day) of the requested period, both inclusive."""
+    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    start = _parse_date(request.query_params.get("from"), today - timedelta(days=29))
+    last = _parse_date(request.query_params.get("to"), today)
+    return (last, start) if last < start else (start, last)
+
+
 @router.get("/accounting/cash-book")
 def cash_book(request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session)):
     _require_acct(user)
-    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    default_start = today - timedelta(days=29)
-    start = _parse_date(request.query_params.get("from"), default_start)
-    end = _parse_date(request.query_params.get("to"), today + timedelta(days=1))
-    if end < start:
-        start, end = end, start
+    start, last = _cash_book_period(request)
+    end = last + timedelta(days=1)  # exclusive bound: the "To" day is included
 
     cash = db.execute(select(Account)
                       .where(Account.code.in_(("1100", "1105", "1150")))).scalars().all()
@@ -457,7 +462,7 @@ def cash_book(request: Request, user=Depends(auth.require_user),
         day["rows"].append({"entry": entry, "line": line, "amount": amt})
     days = [{"day": k, **v} for k, v in sorted(by_day.items())]
     return render(request, "cash_book.html", {
-        "user": user, "start": start, "end": end, "days": days,
+        "user": user, "start": start, "end": last, "days": days,
         "accs": accs, "opening": opening, "closing": closing,
         "total_in": round(sum(d["in"] for d in days), 2),
         "total_out": round(sum(d["out"] for d in days), 2),
@@ -644,11 +649,8 @@ def export_day_book(fmt: str, request: Request,
 def export_cash_book(fmt: str, request: Request,
                      user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     _require_acct(user)
-    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    start = _parse_date(request.query_params.get("from"), today - timedelta(days=29))
-    end = _parse_date(request.query_params.get("to"), today + timedelta(days=1))
-    if end < start:
-        start, end = end, start
+    start, last = _cash_book_period(request)
+    end = last + timedelta(days=1)
     cash = db.execute(select(Account).where(Account.code.in_(("1100", "1105", "1150")))).scalars().all()
     cash_ids = [a.id for a in cash]
     lines = db.execute(
@@ -665,7 +667,7 @@ def export_cash_book(fmt: str, request: Request,
         rows.append([entry.date.strftime("%d/%m/%Y %H:%M"), entry.number,
                      f"{a.code} {a.name}", entry.memo, amt,
                      "in" if amt >= 0 else "out"])
-    period = f"{start.strftime('%d/%m/%Y')} → {end.strftime('%d/%m/%Y')}"
+    period = f"{start.strftime('%d/%m/%Y')} → {last.strftime('%d/%m/%Y')}"
     return _file_response(fmt, "Cash Book", period, user,
                           {"Cash Book": (["Date", "JE #", "Cash account", "Memo", "Amount", "Direction"], rows)},
                           "cash_book")

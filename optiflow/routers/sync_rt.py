@@ -139,12 +139,39 @@ async def shop_create(request: Request, user=Depends(auth.require_user), db: Ses
     return redirect("/shops")
 
 
+def _brand_for(db: Session, name: str) -> int | None:
+    """Manufacturer id for a typed name; an unknown one is registered."""
+    from ..services.sync_capture import capture, txn
+    name = " ".join(str(name or "").split())[:80]
+    if not name:
+        return None
+    brand = db.execute(select(Brand).where(func.lower(Brand.name) == name.lower())).scalars().first()
+    if brand is None:
+        brand = Brand(name=name)
+        with txn() as t:
+            db.add(brand)
+            db.flush()
+            capture(db, brand, "insert", t)
+    elif not brand.active:
+        brand.active = True
+    return brand.id
+
+
+def _barcode_clash(db: Session, code: str, pid: int = 0) -> str:
+    """A scan must identify exactly one product."""
+    other = db.execute(select(Product).where(Product.barcode == code, Product.id != pid)
+                       ).scalars().first() if code else None
+    return f"Barcode {code} is already used by {other.name}." if other else ""
+
+
 @router.get("/products")
 def products(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     rows = db.execute(select(Product).order_by(Product.sku)).scalars().all()
     from ..services.common import stock_map
     qty = stock_map(db)
+    brands = db.execute(select(Brand).where(Brand.active == True).order_by(Brand.name)).scalars().all()  # noqa: E712
     return render(request, "products.html", {"user": user, "rows": rows, "qty": qty,
+                                             "brands": brands,
                                              "page_title": "Products & Prices"})
 
 
@@ -170,6 +197,11 @@ async def product_save(request: Request, user=Depends(auth.require_perm("invento
     if not data.get("sku"):
         n = (db.execute(select(func.count(Product.id))).scalar() or 0) + 1
         data["sku"] = f"{data.get('kind', 'item')[:3].upper()}-{n:05d}"
+    data["barcode"] = str(data.get("barcode", "") or "").strip()
+    clash = _barcode_clash(db, data["barcode"])
+    if clash:
+        raise HTTPException(409, clash)
+    data["brand_id"] = _brand_for(db, (await request.form()).get("brand", ""))
     p = Product(**data)
     from ..services.sync_capture import capture, txn
     with txn() as t:
@@ -218,10 +250,14 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
         dup = db.execute(select(Product).where(Product.sku == sku, Product.id != pid)).scalars().first()
         if dup:
             return redirect(f"/products/{pid}/edit?error={quote('SKU ' + sku + ' is already used by ' + dup.name + '.')}")
+    barcode = str(form.get("barcode", "") or "").strip()
+    clash = _barcode_clash(db, barcode, pid) if barcode != p.barcode else ""
+    if clash:
+        return redirect(f"/products/{pid}/edit?error={quote(clash)}")
     p.name = name
     p.sku = sku or p.sku
     p.kind = str(form.get("kind", p.kind) or p.kind)
-    p.barcode = str(form.get("barcode", "") or "").strip()
+    p.barcode = barcode
     old_price = float(p.price or 0.0)
     p.cost, p.price, p.tax_rate, p.min_level = cost, price, tax, min_level
     p.unit = str(form.get("unit", "") or p.unit or "pcs")
@@ -232,9 +268,8 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
     p.description = str(form.get("description", "") or "")
     p.track_serial = form.get("track_serial") in ("on", "true", "1")
     p.active = form.get("active") in ("on", "true", "1")
-    brand_id = int(form.get("brand_id", 0) or 0)
     cat_id = int(form.get("category_id", 0) or 0)
-    p.brand_id = brand_id or None
+    p.brand_id = _brand_for(db, form.get("brand", ""))
     p.category_id = cat_id or None
     repl = int(form.get("replacement_months", 0) or 0)
     p.replacement_months = max(0, repl)

@@ -13,8 +13,31 @@
   or follow the <a href="/help/training">guided training</a>.
 </div>
 {% endif %}
-<div class="card" style="max-width:760px">
-  <h3>What this does</h3>
+<div class="card" style="max-width:760px;border:1px solid #e4b6b6">
+  <h3 style="color:#a12626">Reset data — clear all transactions</h3>
+  <p>Wipes <b>every transaction</b> on this node: sales, purchases, journals, vouchers, expenses,
+  exams, orders, stock movements, payroll… — everything posted after go-live.
+  <b>Master data is kept</b>: chart of accounts, products &amp; prices, customers, suppliers,
+  staff, shops, users, cost centers/elements, doctors, insurance providers and tax settings.</p>
+  <ul>
+    <li>Use this to <b>start the training exercises from a clean slate</b> (see the
+        <a href="/help/training">training guide</a>), or to clear practice postings before go-live.</li>
+    <li>Customer loyalty points &amp; tiers are zeroed back to silver.</li>
+    <li>Cannot be undone — export anything you want to keep first
+        (<a href="/reports/export/sales.xlsx">sales</a>,
+        <a href="/accounting/export/gl.xlsx">ledger (xlsx)</a>,
+        <a href="/backup">backup</a>).</li>
+  </ul>
+  <form method="post" action="/reports/training/reset" class="actions mt"
+        data-confirm="Wipe ALL transactions on this node? Master data is kept. This cannot be undone.">
+    <input name="confirm" placeholder="Type RESET to confirm" required
+           style="width:220px;text-transform:uppercase">
+    <button class="btn" style="background:#a12626">Reset all transactions</button>
+  </form>
+</div>
+{% if can_load %}
+<div class="card" style="max-width:760px;margin-top:16px">
+  <h3>Load a sample trading history</h3>
   <p>Generates a realistic <b>trading history</b> for this node so you can explore every report with meaningful numbers:</p>
   <ul>
     <li>Opening stock delivery + monthly supplier restocks (with landed costs)</li>
@@ -76,27 +99,5 @@
   <a href="/accounting/costing">Cost Control</a> page or the
   <a href="/reports">Management Reports</a>.</p>
 </div>
-
-<div class="card" style="max-width:760px;margin-top:16px;border:1px solid #e4b6b6">
-  <h3 style="color:#a12626">Reset data — clear all transactions</h3>
-  <p>Wipes <b>every transaction</b> on this node: sales, purchases, journals, vouchers, expenses,
-  exams, orders, stock movements, payroll… — everything posted after go-live.
-  <b>Master data is kept</b>: chart of accounts, products &amp; prices, customers, suppliers,
-  staff, shops, users, cost centers/elements, doctors, insurance providers and tax settings.</p>
-  <ul>
-    <li>Use this to <b>start the training exercises from a clean slate</b> (see the
-        <a href="/help/training">training guide</a>), or to clear practice postings before go-live.</li>
-    <li>Customer loyalty points &amp; tiers are zeroed back to silver.</li>
-    <li>Cannot be undone — export anything you want to keep first
-        (<a href="/reports/export/sales.xlsx">sales</a>,
-        <a href="/accounting/export/gl.xlsx">ledger (xlsx)</a>,
-        <a href="/backup">backup</a>).</li>
-  </ul>
-  <form method="post" action="/reports/training/reset" class="actions mt"
-        data-confirm="Wipe ALL transactions on this node? Master data is kept. This cannot be undone.">
-    <input name="confirm" placeholder="Type RESET to confirm" required
-           style="width:220px;text-transform:uppercase">
-    <button class="btn" style="background:#a12626">Reset all transactions</button>
-  </form>
-</div>
+{% endif %}
 {% endblock %}

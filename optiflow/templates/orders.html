@@ -42,7 +42,7 @@
   <tbody>
   {% for o in rows %}
     <tr>
-      <td><a href="/orders/{{ o.id }}"><b>{{ o.number }}</b></a></td>
+      <td><a href="/orders/{{ o.id }}"><b>{{ o.number }}</b></a>{% if o.shop_id in shops %}<div class="muted small">{{ shops[o.shop_id].name }}</div>{% endif %}</td>
       <td>{{ custs.get(o.customer_id).name if custs.get(o.customer_id) else '—' }}</td>
       <td>{{ o.order_date.strftime('%d/%m/%Y') if o.order_date else '' }}</td>
       <td>{{ o.expected_date.strftime('%d/%m/%Y') if o.expected_date else '—' }}</td>

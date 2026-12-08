@@ -47,7 +47,7 @@ numbers in the books.</p>
 <i>read aloud or pasted into a slide deck</i>: each part opens with the story of <i>why</i>,
 each numbered step says exactly <i>what to click and what you will see</i>, and each ✓ check
 gives the <i>verification narration</i> (“open X — you should see Y”). Sample numbers come from
-the <b>Training Data</b> loader (Part 2), so every figure you are told to expect is really on
+the <b>Data Reset</b> page's sample loader (Part 2), so every figure you are told to expect is really on
 screen. Screenshots with highlighted buttons appear beside the steps they describe; if your
 screen differs, you are on an older build — reload with Ctrl/Cmd+Shift+R. The printable
 document version of this course (with the same chapters and screenshots) is
@@ -62,7 +62,7 @@ document version of this course (with the same chapters and screenshots) is
   <h3 style="margin-top:0">Contents</h3>
   <div class="toc">
     <a href="#p1"><b>Part 1</b> — Orientation: the map of OptiFlow</a>
-    <a href="#p2"><b>Part 2</b> — Clean slate: Training Data (reset &amp; load)</a>
+    <a href="#p2"><b>Part 2</b> — Clean slate: Data Reset (reset &amp; load)</a>
     <a href="#p3"><b>Part 3</b> — The cashier's day: POS</a>
     <a href="#p4"><b>Part 4</b> — Front shop &amp; clinic: customers, exams, prescriptions</a>
     <a href="#p5"><b>Part 5</b> — Selling on order: quotations, orders, deposits, returns</a>
@@ -109,7 +109,7 @@ One codebase runs in two shapes:</p>
 <table>
   <tr><th>Login</th><th>Role</th><th>Sees</th></tr>
   <tr><td class="kbd">admin / OptiFlow#Admin1</td><td><span class="role r-admin">admin</span></td>
-      <td>Everything — all 9 sidebar sections, user management, sync, audit, training data.</td></tr>
+      <td>Everything — all 9 sidebar sections, user management, sync, audit, data reset.</td></tr>
   <tr><td class="kbd">manager / OptiBoss#22x</td><td><span class="role r-mgr">manager</span></td>
       <td>The shop floor view: POS, selling, stock, purchasing, clinic, service, HR-lite, reports, growth tools.</td></tr>
   <tr><td class="kbd">cashier / Counter#Sale7</td><td><span class="role r-csh">cashier</span></td>
@@ -169,21 +169,21 @@ role matrix at <a href="#roles">Appendix A</a>.</p>
 </table>
 
 <!-- ==================================================== PART 2 -->
-<h2 id="p2">Part 2 — Clean slate: Training Data (reset &amp; load)</h2>
+<h2 id="p2">Part 2 — Clean slate: Data Reset (reset &amp; load)</h2>
 <p><i>Narration: every good course needs a sandbox. This part gives you a realistic three-month
 trading history in twenty seconds — and a reset button so mistakes cost nothing. Load it now;
 every later “you should see…” in this course refers to this data.</i></p>
 <p><span class="role r-admin">admin</span> <span class="role r-mgr">manager</span>
-Open <a href="/reports/training">Insights → Training Data</a>. This one page has the two
-levers you will use constantly during training:</p>
+Open <a href="/reports/training">System → Administration → Data Reset</a>. This one page has the two
+levers you will use constantly during training. The sample loader appears only on a training node started with <code>OPTIFLOW_SEED=demo</code>; a normal install has no sample products.</p>
 <figure class="wide">
-  <img src="/static/img/docs/h20_training.png" alt="Training Data page with load and reset cards">
-  <figcaption><b>Fig 3.</b> <b>Training Data</b>: top card loads a 3-month sample history
-  (choose months &amp; shops), the red card wipes all transactions (master data survives).</figcaption>
+  <img src="/static/img/docs/h20_training.png" alt="Data Reset page with load and reset cards">
+  <figcaption><b>Fig 3.</b> <b>Data Reset</b>: the red card wipes all transactions (master data survives),
+  the sample loader (training nodes only) creates a 3-month history (choose months &amp; shops).</figcaption>
 </figure>
 
 <h3>2.1 Reset — wipe all transactions, keep master data</h3>
-<p class="step"><b class="n">1.</b> Scroll to the red card <b>“Reset data — clear all transactions”</b>.</p>
+<p class="step"><b class="n">1.</b> Find the red card <b>“Reset data — clear all transactions”</b>.</p>
 <p class="step"><b class="n">2.</b> Type <span class="kbd">RESET</span> in the confirm box and press
    <b>Reset all transactions</b>. The browser asks a second confirmation.</p>
 <p class="step"><b class="n">3.</b> Read the green result banner: it lists how many rows were cleared
@@ -201,7 +201,7 @@ Open the <a href="/accounting/trial-balance">trial balance</a> — it must net t
 <a href="/accounting/export/gl.xlsx">xlsx</a>, or a full <a href="/backup">backup</a>).</div>
 
 <h3>2.2 Load the sample trading history (3 months in 20 seconds)</h3>
-<p class="step"><b class="n">1.</b> In the top card pick <b>3 months</b> and
+<p class="step"><b class="n">1.</b> In the sample-history card pick <b>3 months</b> and
    <b>6 shops (full chain)</b>; tick <b>Reset ledger first</b> when you want a clean reload
    (it runs the Part-2.1 wipe automatically first).</p>
 <p class="step"><b class="n">2.</b> Press <b>Load trading history</b>. You land on the
@@ -226,7 +226,8 @@ Log in as <b>cashier</b>. This is the screen the shop lives on.</p>
 </figure>
 
 <h3>3.1 Open the shift</h3>
-<p class="step"><b class="n">1.</b> <a href="/pos">POS</a> → <b>Open shift</b> with your
+<p class="step"><b class="n">1.</b> <a href="/pos">POS</a> → check the <b>Shop</b> at the top
+   right (this computer remembers it; each shop has its own shift) → <b>Open shift</b> with your
    opening float (e.g. 200.00). The till is now accountable — every sale, refund and the
    closing count belong to this shift.</p>
 
@@ -402,7 +403,7 @@ match when all three agree.</i></p>
 
 <h3>6.5 Keeping stock honest</h3>
 <ul>
-  <li><a href="/inventory/adjust">Stock Adjustment</a> — fix a wrong count (asks reason, posts to shrinkage).</li>
+  <li><a href="/inventory/adjust">Stock Adjustment</a> — fix a wrong count in the shop picked at the top right (asks reason, posts to shrinkage).</li>
   <li><a href="/counts">Stock Counts</a> — full physical take: new count session → enter counted
       qty per bin → post variances in one go.</li>
   <li><a href="/inventory/damages">Damage Register</a> — scratched frame? Record it (recoverable
@@ -855,7 +856,7 @@ balances intact even when internal row ids differ. This is the mechanism the
   <tr><td>HR &amp; payroll</td><td>✓</td><td>staff &amp; HR-lite</td><td>✗</td><td>accountant: payroll</td></tr>
   <tr><td>Assets, franchise, sync</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
   <tr><td>Reports &amp; growth tools</td><td>✓</td><td>✓</td><td>try-on/3D only</td><td>accountant: reports &amp; builder</td></tr>
-  <tr><td>Training Data (load/reset)</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td></tr>
+  <tr><td>Data Reset</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td></tr>
   <tr><td>Users, audit, backup</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
   <tr><td>Settings, Access Matrix, Portability</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
 </table>

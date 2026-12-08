@@ -159,9 +159,6 @@ SIDEBAR = {
                 {"path": "/tryon", "label": "Photo Try-On"},
                 {"path": "/try3d", "label": "3D Glasses Studio"},
             ]},
-            {"title": "Training Data", "items": [
-                {"path": "/reports/training", "label": "Training Data (Load & Reset)"},
-            ]},
         ]},
         {"title": "Governance", "subs": [
             {"title": "Control", "items": [
@@ -179,6 +176,7 @@ SIDEBAR = {
                 {"path": "/access", "label": "Role Access Matrix"},
                 {"path": "/portability", "label": "Backup & Restore"},
                 {"path": "/audit", "label": "Audit Trail"},
+                {"path": "/reports/training", "label": "Data Reset"},
                 {"path": "/help", "label": "User Guide"},
                 {"path": "/help/training", "label": "Guided Training"},
             ]},
@@ -260,8 +258,10 @@ SIDEBAR = {
                 {"path": "/tryon", "label": "Photo Try-On"},
                 {"path": "/try3d", "label": "3D Glasses Studio"},
             ]},
-            {"title": "Training Data", "items": [
-                {"path": "/reports/training", "label": "Training Data (Load & Reset)"},
+        ]},
+        {"title": "System", "subs": [
+            {"title": "Administration", "items": [
+                {"path": "/reports/training", "label": "Data Reset"},
             ]},
         ]},
     ],
@@ -475,7 +475,7 @@ PAGE_HELP: dict[str, str] = {
     "/recommendations": "AI product suggestions ranked by prescription match, loyalty tier, purchase history and active promotions — pick a customer and press Suggest.",
     "/reports": "Management reports: sales, margins, ageing, exports.",
     "/reports/builder": "Ad-hoc queries across sales and stock data.",
-    "/reports/training": "Load a sample trading history or wipe all transactions (master data kept).",
+    "/reports/training": "Wipe all transactions and start clean (master data is kept).",
     "/help/training": "Step-by-step training: from a clean ledger through every daily workflow.",
     "/camps": "Outreach eye camps and their conversions.",
     "/subscriptions": "Contact-lens subscription plans.",

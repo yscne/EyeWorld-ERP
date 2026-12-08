@@ -22,10 +22,9 @@
       <div class="field"><label>Unit</label><input name="unit" value="{{ p.unit }}"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Brand</label>
-        <select name="brand_id"><option value="">— none —</option>
-        {% for b in brands %}<option value="{{ b.id }}" {{ 'selected' if p.brand_id == b.id }}>{{ b.name }}</option>{% endfor %}
-        </select></div>
+      <div class="field"><label>Manufacturer <span class="muted">(pick, or type a new one)</span></label>
+        <input name="brand" list="brandList" autocomplete="off" value="{{ p.brand.name if p.brand else '' }}">
+        <datalist id="brandList">{% for b in brands %}<option value="{{ b.name }}">{% endfor %}</datalist></div>
       <div class="field"><label>Category</label>
         <select name="category_id"><option value="">— none —</option>
         {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if p.category_id == c.id }}>{{ c.name }}</option>{% endfor %}

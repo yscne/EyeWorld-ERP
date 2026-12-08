@@ -3,19 +3,36 @@
 <h1 class="page-title">{{ page_title }}
   <a class="btn" href="/purchasing/new">New Purchase Order</a>
 </h1>
-<div class="card">
-<table class="tbl"><thead><tr><th>PO</th><th>Supplier</th><th>Status</th><th>Ordered</th><th class="num">Total</th><th></th></tr></thead><tbody>
+<div class="card po-card">
+<table class="tbl po-list"><thead><tr><th>PO</th><th>Supplier</th><th>Products</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Pending</th><th>Shop</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>
 {% for po in rows %}
+{% set lines = po_lines.get(po.id, []) %}
+{% set ordered = lines|sum(attribute='qty') %}
+{% set received = lines|sum(attribute='received_qty') %}
+{% set s = sup.get(po.supplier_id) %}
 <tr>
-  <td><a href="/purchasing/{{ po.id }}">{{ po.number }}</a></td>
-  <td>{{ sup[po.supplier_id].name if po.supplier_id in sup else po.supplier_id }}</td>
-  <td><span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span></td>
-  <td class="muted">{{ po.order_date.strftime('%d/%m/%Y') }}</td>
+  <td class="nowrap"><a href="/purchasing/{{ po.id }}">{{ po.number }}</a>
+    <div class="muted small">Ordered {{ po.order_date|dmy }}</div>
+    {% if po.expected_date %}<div class="muted small">Expected {{ po.expected_date|dmy }}</div>{% endif %}</td>
+  <td>{{ s.name if s else '#%s' % po.supplier_id }}{% if s and s.phone %}<div class="muted small nowrap">{{ s.phone }}</div>{% endif %}</td>
+  <td class="po-items">
+    {% for l in lines[:4] %}{% set p = products.get(l.product_id) %}
+    <div><b>{{ p.name if p else 'Deleted product #%s' % l.product_id }}</b> <span class="nowrap">× {{ '%g'|format(l.qty) }} @ {{ l.unit_cost|money }}</span>
+      {% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size]|select|join(' · ') }}</div>{% endif %}</div>
+    {% else %}<span class="muted">No lines</span>{% endfor %}
+    {% if lines|length > 4 %}<a class="small" href="/purchasing/{{ po.id }}">+ {{ lines|length - 4 }} more</a>{% endif %}
+    {% if po.note %}<div class="muted small">Note: {{ po.note }}</div>{% endif %}
+  </td>
+  <td class="num">{{ '%g'|format(ordered) }}</td>
+  <td class="num">{{ '%g'|format(received) }}</td>
+  <td class="num">{{ '%g'|format([ordered - received, 0]|max) }}</td>
+  <td>{{ shops[po.shop_id].name if po.shop_id in shops else '—' }}</td>
   <td class="num">{{ po.total|money }}</td>
-  <td>{% if po.status in ('submitted', 'partial') %}<a class="btn sm" href="/purchasing/grn/{{ po.id }}">Receive</a>{% endif %}</td>
+  <td class="po-status"><span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span>
+    {% if po.status in ('submitted', 'partial') %}<a class="btn sm" href="/purchasing/grn/{{ po.id }}">Receive</a>{% endif %}</td>
 </tr>
 {% else %}
-<tr><td colspan="6" class="empty">No purchase orders yet.</td></tr>
+<tr><td colspan="9" class="empty">No purchase orders yet.</td></tr>
 {% endfor %}
 </tbody></table>
 </div>

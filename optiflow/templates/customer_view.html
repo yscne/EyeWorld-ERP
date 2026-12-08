@@ -15,7 +15,7 @@
     <div><span class="muted">DOB:</span> <b>{{ cust.birth_date|dmy if cust.birth_date else '—' }}</b></div>
     <div><span class="muted">Phone:</span> <b>{{ cust.phone or '—' }}</b></div>
     <div><span class="muted">Email:</span> <b>{{ cust.email or '—' }}</b></div>
-    <div><span class="muted">State:</span> <b>{{ cust.state or '—' }}</b></div>
+    <div><span class="muted">Place:</span> <b>{{ cust.place or '—' }}</b></div>
     <div><span class="muted">Loyalty:</span> <b>{{ cust.loyalty_tier|capitalize }} ({{ cust.loyalty_points }} pts)</b></div>
   </div>
   {% if cust.notes %}<p class="muted small mt">{{ cust.notes }}</p>{% endif %}

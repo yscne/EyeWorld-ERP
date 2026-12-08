@@ -26,6 +26,17 @@ def _require_admin(user=Depends(auth.require_user)) -> object:
     return user
 
 
+def _shop_scope(db: Session, raw) -> int | None:
+    """Shop id from a form; blank means all shops."""
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    shop = db.get(Shop, int(raw)) if raw.isascii() and raw.isdigit() else None
+    if not shop or not shop.active:
+        raise HTTPException(400, "Pick an active shop, or all shops")
+    return shop.id
+
+
 # ------------------------------------------------------------------ self-test
 _SELFTEST_STATE: dict = {}  # last report + running flag (per process)
 
@@ -99,7 +110,7 @@ async def user_create(request: Request, user=Depends(_require_admin),
     full_name = str(form.get("full_name", "")).strip()
     role = str(form.get("role", "cashier"))
     password = str(form.get("password", ""))
-    shop_raw = str(form.get("shop_id", "") or "")
+    shop_id = _shop_scope(db, form.get("shop_id"))
     error = ""
     if not username or not username.replace(".", "").replace("_", "").isalnum():
         error = "Username: letters/digits/._ only"
@@ -120,10 +131,23 @@ async def user_create(request: Request, user=Depends(_require_admin),
             "user": user, "rows": rows, "shops": shops, "roles": ROLES,
             "page_title": "User Accounts", "error": error})
     u = User(username=username, full_name=full_name, role=role,
-             shop_id=int(shop_raw) if shop_raw else None,
+             shop_id=shop_id,
              password_hash=hash_password(password), active=True,
              must_change_password=True)
     db.add(u)
+    db.commit()
+    return redirect("/users")
+
+
+@router.post("/users/{uid}/shop")
+async def user_shop(uid: int, request: Request, user=Depends(_require_admin),
+                    db: Session = Depends(get_main_session)):
+    """Tie an account to one shop, or open it to all. Applies from their next click."""
+    form = await request.form()
+    target = db.get(User, uid)
+    if not target or not target.active:
+        raise HTTPException(404, "user not found")
+    target.shop_id = _shop_scope(db, form.get("shop_id"))
     db.commit()
     return redirect("/users")
 

@@ -1,115 +1,424 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">{{ page_title }}</h1>
+<h1 class="page-title">{{ page_title }}
+  {% include "_shop_pick.html" %}
+</h1>
 {% if quote %}
 <div class="callout info">Creating from quotation <b>{{ quote.number }}</b> — lines prefilled; adjust quantities or prices if the order differs.</div>
 {% endif %}
-<div class="card">
-  <form method="post" action="/orders/new" id="orderForm">
-    <div class="form-row">
-      <div class="field"><label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/orders/new">+ New customer</a></span></label>
-        <select name="customer_id">
-          <option value="0">Walk-in / none</option>
-          {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if (quote and quote.customer_id == c.id) or f_customer == c.id }}>{{ c.name }}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}
-        </select></div>
-      <div class="field"><label>Expected Delivery</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="expected_date"></div>
-      <div class="field"><label>Order Discount</label><input type="number" step="0.01" name="discount" value="0"></div>
-      <div class="field grow"><label>Note</label><input name="note" placeholder="job card no, special instructions…"></div>
-      <input type="hidden" name="quotation_id" value="{{ quote.id if quote else 0 }}">
+<form method="post" action="/orders/new" id="orderForm" autocomplete="off">
+  <input type="hidden" name="quotation_id" value="{{ quote.id if quote else 0 }}">
+  <input type="hidden" name="customer_id" id="custId" value="{{ cust.id if cust else 0 }}">
+  <input type="hidden" name="lines" id="linesField">
+
+  <div class="card so-head">
+    <div class="lbl-row so-title"><h3>Customer</h3><a class="lbl-link" href="/customers/new?next=/orders/new">+ New customer with full details</a></div>
+    <div class="so-cust">
+      <div class="field"><label for="custPhone">Phone number</label>
+        <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div></div>
+      <div class="field"><label for="custName">Name</label>
+        <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Search or enter name" value="{{ cust.name if cust else '' }}"></div></div>
+      <div class="so-cust-state" id="custState" aria-live="polite"></div>
     </div>
-    <div class="lbl-row" style="margin:14px 0 6px"><h3 style="margin:0">Lines</h3><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></div>
+    <div class="so-meta">
+      <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ today }}"></div>
+      <div class="field"><label for="ordDisc">Order discount</label><input id="ordDisc" type="number" step="0.01" min="0" name="discount" value="0"></div>
+      <div class="field"><label for="ordNote">Note</label><input id="ordNote" name="note" maxlength="300" placeholder="job card no, special instructions…"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="lbl-row so-title"><h3>Lines</h3><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></div>
+    {% if not prods %}<div class="callout info">There are no products yet. <a href="/products">Add your products</a> first, then come back to take the order.</div>{% endif %}
     <div id="lines"></div>
-    <div class="actions mt">
-      <button type="button" class="btn secondary" onclick="addLine()">+ Add line</button>
-      <button class="btn primary">Create Order</button>
+    <button type="button" class="btn secondary" id="addLine">+ Add line</button>
+    <div class="so-foot">
+      <div class="so-err" id="formErr" role="alert" hidden></div>
+      <div class="totals so-totals">
+        <div class="row"><span>Subtotal</span><span class="mono" id="tSub">0.00</span></div>
+        <div class="row"><span>Discount</span><span class="mono" id="tDisc">0.00</span></div>
+        <div class="row"><span>GST</span><span class="mono" id="tTax">0.00</span></div>
+        <div class="row grand"><span>Total</span><span class="mono" id="tTotal">0.00</span></div>
+        <button class="btn primary block" id="createBtn">Create Order</button>
+      </div>
     </div>
-    <input type="hidden" name="lines" id="linesField">
-  </form>
-</div>
+  </div>
+</form>
+
+<template id="lineTpl">
+  <section class="so-line">
+    <header><b class="so-no"></b><span class="so-stock"></span><span class="so-total mono"></span>
+      <button type="button" class="btn sm secondary so-del" title="Remove line" aria-label="Remove line">&times;</button></header>
+    <div class="so-body">
+      <div class="so-item">
+        <div class="field f-code"><label>Barcode</label>
+          <div class="so-scan"><input data-f="barcode" maxlength="40" placeholder="Scan or type, then Enter"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera">Scan</button></div></div>
+        <div class="field f-prod"><label>Product</label>
+          <div class="ss-wrap"><input data-f="product" placeholder="Search name, SKU, model…"></div></div>
+        <div class="field f-brand"><label>Manufacturer</label><select data-f="brand"></select></div>
+        <div class="field"><label>Model</label><input data-f="model" maxlength="60"></div>
+        <div class="field"><label>Colour</label><input data-f="colour" maxlength="40"></div>
+        <div class="field"><label>Size</label><input data-f="size" maxlength="20"></div>
+        <div class="field"><label>Qty</label><input data-f="qty" type="number" min="1" step="1" value="1"></div>
+        <div class="field"><label>Price</label><input data-f="price" type="number" min="0" step="0.01"></div>
+        <div class="field"><label>Line discount</label><input data-f="disc" type="number" min="0" step="0.01" value="0"></div>
+        <div class="so-err" role="alert" hidden></div>
+      </div>
+      <fieldset class="so-lens"><legend>Lens details</legend>
+        <div class="field f-eye"><label>Eye</label><select data-f="eye"><option value="">—</option><option value="od">Right</option><option value="os">Left</option><option value="ou">Both</option></select></div>
+        <div class="field"><label>SPH</label><input data-f="sph" type="number" step="0.25"></div>
+        <div class="field"><label>CYL</label><input data-f="cyl" type="number" step="0.25"></div>
+        <div class="field"><label>Axis</label><input data-f="axis" type="number" step="1" min="0" max="180"></div>
+        <div class="field"><label>Add</label><input data-f="add" type="number" step="0.25"></div>
+      </fieldset>
+    </div>
+  </section>
+</template>
+
 <script>
-let n = 0;
-const PRODS = [
-  {% for p in products %}{"id": {{ p.id }}, "name": {{ p.name | tojson }}, "sku": {{ p.sku | tojson }}, "price": {{ '%.2f' | format(p.price or 0) }}, "tax": {{ '%.2f' | format((p.tax_rate or 0) * 100) }}, "brand": {{ (p.brand.name if p.brand else '') | tojson }}, "model": {{ p.model | tojson }}, "colour": {{ p.colour | tojson }}, "size": {{ p.size | tojson }}, "barcode": {{ p.barcode | tojson }}, "hsn": {{ p.hsn_code | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
-];
-const PREFILL = {{ prefill | tojson }};
-function addLine(pre) {
-  n++;
-  const div = document.createElement('div');
-  div.className = 'form-row';
-  div.id = 'ln' + n;
-  div.innerHTML = `
-    <div class="field grow"><label>Product</label>
-      <select id="prod${n}">${PRODS.map(p => `<option value="${p.id}" data-price="${p.price}" data-tax="${p.tax}" data-brand="${p.brand}" data-model="${p.model}" data-colour="${p.colour}" data-size="${p.size}" data-barcode="${p.barcode}" data-hsn="${p.hsn}">${p.sku} — ${p.name}</option>`).join('')}</select></div>
-    <div class="field"><label>Qty</label><input id="qty${n}" type="number" min="1" step="1" value="1"></div>
-    <div class="field"><label>Price</label><input id="price${n}" type="number" step="0.01"></div>
-    <div class="field"><label>Line Disc</label><input id="disc${n}" type="number" step="0.01" value="0"></div>
-    <div class="field"><label>Manufacturer</label><input id="brand${n}"></div>
-    <div class="field"><label>Model</label><input id="model${n}"></div>
-    <div class="field"><label>Colour</label><input id="colour${n}"></div>
-    <div class="field"><label>Size</label><input id="size${n}"></div>
-    <div class="field"><label>Barcode</label><input id="barcode${n}"></div>
-    <div class="field"><label>HSN</label><input id="hsn${n}"></div>
-    <div class="field"><label>L/R</label><input id="eye${n}" maxlength="4" placeholder="L/R"></div>
-    <div class="field"><label>SPH</label><input id="sph${n}" type="number" step="0.25"></div>
-    <div class="field"><label>Cyl</label><input id="cyl${n}" type="number" step="0.25"></div>
-    <div class="field"><label>Axis</label><input id="axis${n}" type="number" step="1" min="0" max="179"></div>
-    <div class="field"><label>+Add</label><input id="add${n}" type="number" step="0.25"></div>
-    <div class="field"><label>&nbsp;</label><button type="button" class="btn sm secondary" onclick="this.closest('#lines > div').remove()" title="Remove line">&times;</button></div>`;
-  document.getElementById('lines').appendChild(div);
-  const sel = div.querySelector('select');
-  const priceIn = div.querySelector('input[id^=price]');
-  const sync = () => {
-    const o = sel.selectedOptions[0].dataset;
-    priceIn.value = pre && pre.unit_price !== undefined ? pre.unit_price : o.price;
-    if (!(pre && pre.brand)) div.querySelector('input[id^=brand]').value = o.brand;
-    if (!(pre && pre.model)) div.querySelector('input[id^=model]').value = o.model;
-    if (!(pre && pre.colour)) div.querySelector('input[id^=colour]').value = o.colour;
-    if (!(pre && pre.size)) div.querySelector('input[id^=size]').value = o.size;
-    if (!(pre && pre.barcode)) div.querySelector('input[id^=barcode]').value = o.barcode;
-    if (!(pre && pre.hsn_code)) div.querySelector('input[id^=hsn]').value = o.hsn;
+(function () {
+  const PRODS = {{ prods | tojson }};
+  const PREFILL = {{ prefill | tojson }};
+  const STOCK = {{ stock | tojson }};   // shop id -> product id -> quantity
+  const BASE = window.OF_BASE || '';
+  const $ = id => document.getElementById(id);
+  const money = v => v.toFixed(2);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
   };
-  sel.onchange = sync;
-  if (pre) {
-    if (pre.qty !== undefined) div.querySelector('input[id^=qty]').value = pre.qty;
-    if (pre.product_id) sel.value = pre.product_id;
-    if (pre.tax_rate !== undefined) div.dataset.tax = pre.tax_rate;
-    if (pre.brand) div.querySelector('input[id^=brand]').value = pre.brand;
-    if (pre.model) div.querySelector('input[id^=model]').value = pre.model;
-    if (pre.colour) div.querySelector('input[id^=colour]').value = pre.colour;
-    if (pre.size) div.querySelector('input[id^=size]').value = pre.size;
-    if (pre.barcode) div.querySelector('input[id^=barcode]').value = pre.barcode;
-    if (pre.hsn_code) div.querySelector('input[id^=hsn]').value = pre.hsn_code;
-    if (pre.rx_eye) div.querySelector('input[id^=eye]').value = pre.rx_eye;
-    if (pre.rx_sph !== undefined && pre.rx_sph !== null) div.querySelector('input[id^=sph]').value = pre.rx_sph;
-    if (pre.rx_cyl !== undefined && pre.rx_cyl !== null) div.querySelector('input[id^=cyl]').value = pre.rx_cyl;
-    if (pre.rx_axis !== undefined && pre.rx_axis !== null) div.querySelector('input[id^=axis]').value = pre.rx_axis;
-    if (pre.rx_add !== undefined && pre.rx_add !== null) div.querySelector('input[id^=add]').value = pre.rx_add;
+  const showErr = (box, msg) => { box.textContent = msg || ''; box.hidden = !msg; };
+
+  /* Type-ahead list under an input. source(text) -> items (or a promise),
+     row(item) -> [title, detail], pick(item). firstOnEnter: Enter takes the top hit. */
+  function typeahead(box, source, row, pick, firstOnEnter) {
+    const list = el('div', 'ss-list');
+    list.setAttribute('role', 'listbox');
+    box.parentNode.appendChild(list);
+    let items = [], active = -1, run = 0;
+    const isOpen = () => list.style.display === 'block';
+    const close = () => { run++; list.style.display = 'none'; };
+    function mark(i) {
+      active = i;
+      [...list.children].forEach((c, n) => c.classList.toggle('active', n === i));
+      if (list.children[i]) list.children[i].scrollIntoView({block: 'nearest'});
+    }
+    async function open() {
+      const mine = ++run;
+      const found = await source(box.value.trim());
+      if (mine !== run || document.activeElement !== box) return;
+      items = found;
+      list.textContent = '';
+      items.forEach(it => {
+        const [title, detail] = row(it);
+        const d = el('div', 'ss-item', title);
+        d.setAttribute('role', 'option');
+        if (detail) d.appendChild(el('div', 'muted small', detail));
+        d.addEventListener('mousedown', e => { e.preventDefault(); close(); pick(it); });
+        list.appendChild(d);
+      });
+      active = -1;
+      list.style.display = items.length ? 'block' : 'none';
+    }
+    box.addEventListener('focus', open);
+    box.addEventListener('input', open);
+    box.addEventListener('blur', close);
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Escape') return close();
+      if (!isOpen()) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); mark(Math.min(active + 1, items.length - 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark(Math.max(active - 1, 0)); }
+      else if (e.key === 'Enter') {
+        const hit = items[active >= 0 ? active : (firstOnEnter && box.value.trim() ? 0 : -1)];
+        if (hit) { e.preventDefault(); close(); pick(hit); }
+      }
+    });
   }
-  sync();  // after pre overrides so price/brand/etc. match the selected product
-}
-function collect() {
-  const out = [];
-  for (let i = 1; i <= n; i++) {
-    const prod = document.getElementById('prod' + i);
-    if (!prod) continue;
-    const num = id => { const el = document.getElementById(id + i); return el && el.value !== '' ? +el.value : null; };
-    const row = {product_id: +prod.value, qty: +document.getElementById('qty' + i).value,
-                 unit_price: +document.getElementById('price' + i).value,
-                 discount: +document.getElementById('disc' + i).value,
-                 brand: document.getElementById('brand' + i).value,
-                 model: document.getElementById('model' + i).value,
-                 colour: document.getElementById('colour' + i).value,
-                 size: document.getElementById('size' + i).value,
-                 barcode: document.getElementById('barcode' + i).value,
-                 hsn_code: document.getElementById('hsn' + i).value,
-                 rx_eye: document.getElementById('eye' + i).value,
-                 rx_sph: num('sph'), rx_cyl: num('cyl'), rx_axis: num('axis'), rx_add: num('add')};
-    if (document.getElementById('ln' + i).dataset.tax) row.tax_rate = +document.getElementById('ln' + i).dataset.tax;
-    out.push(row);
+
+  /* ------------------------------------------------------------ customer */
+  const custId = $('custId'), phone = $('custPhone'), cname = $('custName');
+  const digits = s => s.replace(/\D/g, '');
+  async function findCustomers(q) {
+    if (q.length < 2) return [];
+    await new Promise(r => setTimeout(r, 180));
+    const r = await fetch(BASE + '/api/customers/search?q=' + encodeURIComponent(q));
+    return r.ok ? r.json() : [];
   }
-  document.getElementById('linesField').value = JSON.stringify(out);
-}
-document.getElementById('orderForm').addEventListener('submit', collect);
-if (PREFILL.length) PREFILL.forEach(p => addLine(p)); else addLine();
+  function custState() {
+    const box = $('custState'), known = +custId.value > 0;
+    const typed = phone.value.trim() || cname.value.trim();
+    const n = digits(phone.value).length;
+    phone.setCustomValidity(!known && phone.value.trim() && (n < 7 || n > 15)
+      ? 'Enter a phone number with 7 to 15 digits, or leave it blank.' : '');
+    box.textContent = '';
+    box.appendChild(el('span', 'badge ' + (known ? 'ok' : typed ? 'warn' : 'muted'),
+      known ? 'Existing customer' : typed ? 'New customer — saved with this order' : 'Walk-in — no customer'));
+    if (known) {
+      const a = el('a', 'lbl-link', 'Edit details ↗');
+      a.href = BASE + '/customers/' + custId.value + '/edit';
+      a.target = '_blank'; a.rel = 'noopener';
+      box.appendChild(a);
+    }
+  }
+  function pickCustomer(c) {
+    custId.value = c.id; phone.value = c.phone; cname.value = c.name;
+    custState();
+  }
+  const custRow = c => [c.name, [c.phone, c.place].filter(Boolean).join(' · ')];
+  [phone, cname].forEach(box => {
+    // any edit detaches the picked customer; a known phone re-attaches below
+    box.addEventListener('input', () => { custId.value = 0; custState(); });
+    typeahead(box, findCustomers, custRow, pickCustomer, false);
+  });
+  phone.addEventListener('change', async () => {
+    const want = digits(phone.value);
+    if (+custId.value || want.length < 7) return;
+    const hit = (await findCustomers(want)).find(c => digits(c.phone) === want);
+    if (hit && !+custId.value && digits(phone.value) === want) pickCustomer(hit);
+  });
+
+  /* --------------------------------------------------------------- lines */
+  const lines = [];
+  const label = p => p ? p.name : '';
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const BRANDS = [...new Set(PRODS.map(p => p.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+  function byCode(raw) {
+    const c = raw.trim();
+    if (!c) return null;
+    const bare = s => s.replace(/^0+/, '');   // UPC-A and EAN-13 differ by a leading 0
+    return PRODS.find(p => p.barcode && same(p.barcode, c))
+      || PRODS.find(p => same(p.sku, c))
+      || (/^\d{8,}$/.test(c) && PRODS.find(p => /^\d{8,}$/.test(p.barcode) && bare(p.barcode) === bare(c)))
+      || null;
+  }
+  function matches(q, brand) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return PRODS.filter(p => {
+      if (brand && p.brand !== brand) return false;
+      const hay = [p.name, p.sku, p.brand, p.model, p.colour, p.size, p.barcode].join(' ').toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
+  }
+
+  function addLine(pre) {
+    const node = $('lineTpl').content.firstElementChild.cloneNode(true);
+    const f = {};
+    node.querySelectorAll('[data-f]').forEach((i, n) => {
+      f[i.dataset.f] = i;
+      i.id = 'ln' + Date.now() + '_' + lines.length + '_' + n;
+      i.closest('.field').querySelector('label').htmlFor = i.id;
+    });
+    const line = {node, f, p: null, brand: '', tax: null, desc: ''};
+    const err = node.querySelector('.so-err');
+    line.err = msg => showErr(err, msg);
+
+    function fillBrands() {
+      const opt = (v, t) => f.brand.add(new Option(t, v));
+      f.brand.textContent = '';
+      if (line.p) {
+        // only manufacturers that really supply this product
+        [...new Set(PRODS.filter(p => same(p.name, line.p.name)).map(p => p.brand))]
+          .forEach(b => opt('b:' + b, b || 'No manufacturer set'));
+        opt('clear', 'Choose another…');
+        f.brand.value = 'b:' + line.p.brand;
+      } else {
+        opt('', 'All manufacturers');
+        BRANDS.forEach(b => opt('b:' + b, b));
+        f.brand.value = line.brand ? 'b:' + line.brand : '';
+      }
+    }
+    line.set = p => {
+      line.p = p; line.tax = null; line.desc = ''; line.brand = '';
+      line.err('');
+      f.product.value = label(p);
+      ['barcode', 'model', 'colour', 'size'].forEach(k => {
+        // keep a typed barcode when the product has none on file
+        f[k].value = p ? (p[k] || (k === 'barcode' ? f.barcode.value.trim() : '')) : '';
+      });
+      f.price.value = p ? money(p.price) : '';
+      line.showStock(); fillBrands(); totals();
+    };
+    line.showStock = () => {
+      const st = node.querySelector('.so-stock'), p = line.p;
+      st.textContent = '';
+      if (!p || p.kind === 'service') return;
+      const n = (STOCK[$('shopSel').value] || {})[p.id] || 0;
+      st.appendChild(el('span', 'stock-pill ' + (n <= 0 ? 'stock-out' : n <= 2 ? 'stock-low' : 'stock-in'),
+        n <= 0 ? 'out of stock in this shop' : 'stock ' + n));
+    };
+    /* returns true when the code identified a product */
+    line.code = raw => {
+      const p = byCode(raw);
+      if (p) { if (p !== line.p) line.set(p); else { f.barcode.value = p.barcode || raw.trim(); line.err(''); } return true; }
+      line.err('No product has the barcode “' + raw.trim() + '”. Pick the product, or add it under Products.');
+      if (line.p && line.p.barcode) f.barcode.value = line.p.barcode;
+      return false;
+    };
+
+    f.barcode.addEventListener('focus', () => f.barcode.select());
+    f.barcode.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || !f.barcode.value.trim()) return;
+      e.preventDefault();
+      if (line.code(f.barcode.value)) nextScan(); else f.barcode.select();
+    });
+    f.barcode.addEventListener('change', () => {
+      const v = f.barcode.value.trim();
+      if (!v) return line.err('');
+      if (line.p && (v === line.p.barcode || (!line.p.barcode && !byCode(v)))) return;
+      line.code(v);
+    });
+    node.querySelector('[data-scan]').addEventListener('click', () => scanWithCamera(code => {
+      f.barcode.value = code;
+      if (line.code(code)) nextScan(); else f.barcode.focus();
+    }));
+
+    typeahead(f.product, q => matches(line.p && q === label(line.p) ? '' : q, line.p ? '' : line.brand).slice(0, 60),
+      p => [p.name, [p.brand, p.sku, p.model, p.colour, p.size, '₹' + money(p.price)].filter(Boolean).join(' · ')],
+      p => { line.set(p); f.qty.focus(); f.qty.select(); }, true);
+    f.product.addEventListener('focus', () => f.product.select());
+    f.product.addEventListener('blur', () => {
+      const q = f.product.value.trim();
+      if (q === label(line.p)) return;
+      if (!q) return line.set(null);
+      const hit = matches(q, line.p ? '' : line.brand);
+      if (hit.length === 1) return line.set(hit[0]);
+      f.product.value = label(line.p);
+      if (!line.p) line.err(hit.length ? 'Several products match “' + q + '”. Pick one from the list.' : 'No product matches “' + q + '”.');
+    });
+    f.brand.addEventListener('change', () => {
+      const v = f.brand.value;
+      if (!line.p) { line.brand = v.slice(2); f.product.focus(); return; }
+      if (v === 'clear') { line.set(null); f.brand.focus(); return; }
+      line.set(PRODS.find(p => same(p.name, line.p.name) && p.brand === v.slice(2)));
+    });
+    ['qty', 'price', 'disc'].forEach(k => f[k].addEventListener('input', totals));
+    node.querySelector('.so-del').addEventListener('click', () => {
+      lines.splice(lines.indexOf(line), 1); node.remove();
+      if (!lines.length) addLine();
+      totals();
+    });
+
+    lines.push(line);
+    $('lines').appendChild(node);
+    fillBrands();
+    if (pre) {
+      const p = PRODS.find(x => x.id === pre.product_id);
+      if (p) {
+        line.set(p);
+        line.desc = pre.description || '';
+        f.price.value = pre.unit_price;
+        line.tax = pre.tax_rate;
+      } else line.err('Quotation line “' + (pre.description || 'without a product') + '” — pick the product for it, or remove the line.');
+      f.qty.value = pre.qty;
+      f.eye.value = pre.rx_eye || '';
+      ['sph', 'cyl', 'axis', 'add'].forEach(k => { const v = pre['rx_' + k]; f[k].value = v === null || v === undefined ? '' : v; });
+      line.needsProduct = !p;
+    }
+    totals();
+    return line;
+  }
+  const isBlank = l => !l.p && !l.needsProduct && !l.f.barcode.value.trim() && !l.f.product.value.trim()
+    && !['eye', 'sph', 'cyl', 'axis', 'add'].some(k => l.f[k].value);
+  /* keep scanning: move to an empty line's barcode, adding one if needed */
+  function nextScan() { (lines.find(isBlank) || addLine()).f.barcode.focus(); }
+
+  function totals() {
+    let sub = 0, tax = 0;
+    lines.forEach((l, i) => {
+      l.node.querySelector('.so-no').textContent = 'Line ' + (i + 1);
+      const price = l.p ? (+l.f.price.value || l.p.price) : 0;
+      const net = l.p ? (+l.f.qty.value || 0) * price - (+l.f.disc.value || 0) : 0;
+      const rate = l.p ? (l.tax === null || l.tax === undefined ? l.p.tax : l.tax) : 0;
+      l.node.querySelector('.so-total').textContent = l.p ? '₹' + money(net) : '';
+      sub += net; tax += net * rate;
+    });
+    const disc = +$('ordDisc').value || 0;
+    $('tSub').textContent = money(sub);
+    $('tDisc').textContent = money(disc);
+    $('tTax').textContent = money(tax);
+    $('tTotal').textContent = money(sub - disc + tax);
+  }
+  $('ordDisc').addEventListener('input', totals);
+  $('shopSel').addEventListener('change', () => { rememberShop(); lines.forEach(l => l.showStock()); });
+  $('addLine').addEventListener('click', () => addLine().f.barcode.focus());
+
+  $('orderForm').addEventListener('submit', e => {
+    const used = lines.filter(l => !isBlank(l));
+    const bad = used.find(l => !l.p);
+    const stop = (msg, focus) => { e.preventDefault(); showErr($('formErr'), msg); focus.focus(); };
+    if (!used.length) return stop('Add at least one product before creating the order.', lines[0].f.barcode);
+    if (bad) return stop('Line ' + (lines.indexOf(bad) + 1) + ' has no product. Pick one, or remove the line.', bad.f.product);
+    showErr($('formErr'), '');
+    const num = i => i.value === '' ? null : +i.value;
+    $('linesField').value = JSON.stringify(used.map(l => {
+      const f = l.f;
+      const row = {product_id: l.p.id, description: l.desc, qty: +f.qty.value,
+        unit_price: +f.price.value, discount: +f.disc.value,
+        model: f.model.value, colour: f.colour.value, size: f.size.value, barcode: f.barcode.value.trim(),
+        rx_eye: f.eye.value, rx_sph: num(f.sph), rx_cyl: num(f.cyl), rx_axis: num(f.axis), rx_add: num(f.add)};
+      if (l.tax !== null && l.tax !== undefined) row.tax_rate = l.tax;
+      return row;
+    }));
+    $('createBtn').disabled = true;   // one click, one order
+  });
+  window.addEventListener('pageshow', () => { $('createBtn').disabled = false; });
+
+  /* -------------------------------------------------------- camera scan */
+  function loadZXing() {
+    if (window.ZXing) return Promise.resolve();
+    return new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = BASE + '/static/vendor/zxing.min.js';
+      s.onload = ok; s.onerror = () => fail(new Error('scanner script did not load'));
+      document.head.appendChild(s);
+    });
+  }
+  async function scanWithCamera(done) {
+    const wrap = el('div', 'of-modal-wrap');
+    wrap.innerHTML = '<div class="of-modal" role="dialog" aria-modal="true" aria-label="Scan barcode"><div class="card of-modal-card">' +
+      '<h3>Scan barcode</h3><video class="so-video" playsinline muted></video><p class="of-modal-msg">Starting camera…</p>' +
+      '<div class="actions mt"><button type="button" class="btn secondary">Cancel</button></div></div></div>';
+    document.body.appendChild(wrap);
+    const video = wrap.querySelector('video'), msg = wrap.querySelector('.of-modal-msg'), cancel = wrap.querySelector('button');
+    let reader = null, closed = false;
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    function close() {
+      if (closed) return;
+      closed = true;
+      if (reader) reader.reset();
+      document.removeEventListener('keydown', onKey);
+      wrap.remove();
+    }
+    document.addEventListener('keydown', onKey);
+    cancel.addEventListener('click', close);
+    cancel.focus();
+    const fail = text => { video.hidden = true; msg.textContent = text + ' A USB or Bluetooth scanner works without the camera: click the Barcode box and scan.'; };
+    if (!navigator.mediaDevices) return fail('The browser allows the camera only on https or on this computer (localhost).');
+    try {
+      await loadZXing();
+      if (closed) return;
+      const Z = window.ZXing, F = Z.BarcodeFormat;
+      const hints = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,
+        [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE]], [Z.DecodeHintType.TRY_HARDER, true]]);
+      reader = new Z.BrowserMultiFormatReader(hints, 150);
+      await reader.decodeFromConstraints({video: {facingMode: 'environment', width: {ideal: 1280}}}, video, result => {
+        if (!result || closed) return;
+        close();
+        done(result.getText());
+      });
+      if (closed) reader.reset(); else msg.textContent = 'Hold the barcode steady in front of the camera.';
+    } catch (e) {
+      if (!closed) fail(e && e.name === 'NotAllowedError' ? 'Camera permission was refused.'
+        : e && e.name === 'NotFoundError' ? 'No camera was found.' : 'The camera could not be started.');
+    }
+  }
+
+  if (PREFILL.length) PREFILL.forEach(addLine); else addLine();
+  custState();
+  (+custId.value ? lines[0].f.barcode : phone).focus();
+})();
 </script>
 {% endblock %}

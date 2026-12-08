@@ -15,7 +15,7 @@ background needed — every term is explained the first time it appears.</p>
   <a href="#pos-sample">6. POS sample entry</a>
   <a href="#sample-journal">7. Sample journal entries</a>
   <a href="#sample-reports">8. Sample reports</a>
-  <a href="#demo">9. Training Data (load &amp; reset)</a>
+  <a href="#demo">9. Data Reset</a>
   <a href="/help/training">★ Guided Training (full course)</a>
   <a href="#clinic">9b. Clinic &amp; CRM</a>
   <a href="#costing">9c. Cost Control</a>
@@ -141,7 +141,7 @@ books COGS — the full price lands as <b>service revenue (account 4100)</b>. Th
 </table>
 <p>The <b>doctor's fee you pay</b> (your cost for the visiting doctor) is an expense,
 not a service sale: post it month-end to <code>6600 Professional &amp; Doctor Fees</code>
-— the Training Data page (Reset) and the Manual Journal page both do this.</p>
+— the Data Reset page and the Manual Journal page both do this.</p>
 
 <!-- ==================================================== 5. MODULE TOUR -->
 <h2 id="modules">5. Two-minute tour of each module</h2>
@@ -149,7 +149,7 @@ not a service sale: post it month-end to <code>6600 Professional &amp; Doctor Fe
   <thead><tr><th>Page</th><th>What you do there</th></tr></thead>
   <tbody>
     <tr><td><b>Dashboard</b></td><td>Today's sales, month margin, low-stock alerts, open AR/AP, recent sales. Your morning coffee screen.</td></tr>
-    <tr><td><b>POS</b></td><td>Search products → click to add to cart → choose payment method → Checkout. Change and credit are automatic.</td></tr>
+    <tr><td><b>POS</b></td><td>Check the <b>Shop</b> at the top right: stock, till shift and the sale all belong to it. Search products → click to add to cart → choose payment method → Checkout. Change and credit are automatic.</td></tr>
     <tr><td><b>Sales History</b></td><td>Every sale with its receipt; open a sale to reprint or refund it.</td></tr>
     <tr><td><b>Stock Levels</b></td><td>Quantity per shop, stock value, minimum-level alerts in red.</td></tr>
     <tr><td><b>Stock Movements</b></td><td>The audit trail: every +in (GRN, transfer-in) and −out (sale, transfer-out, adjustment) ever made.</td></tr>
@@ -293,9 +293,10 @@ which is what makes the audit trail trustworthy.</div>
 </div>
 
 <!-- ==================================================== 9. TRAINING DATA -->
-<h2 id="demo">9. Training Data — load a sample history, or reset</h2>
+<h2 id="demo">9. Data Reset — clear transactions, or load a sample history</h2>
+<p>The sample loader appears only on a training node started with <code>OPTIFLOW_SEED=demo</code>; a normal install has no sample products.</p>
 <p>Want to see all of the above with real numbers? Go to
-<b>Insights → Training Data</b> (admin/manager only). Press
+<b>System → Administration → Data Reset</b> (admin/manager only). Press
 <b>Load trading history</b> (tick <b>Reset ledger first</b> to wipe existing
 sales/journals and start fresh — your customers, products and settings are kept).
 Use the <b>Reset data</b> card on the same page any time you want to clear all
@@ -589,9 +590,9 @@ asked to set a new password at first login (the sample password only unlocks the
   <thead><tr><th>Username</th><th>Sample password</th><th>Role</th><th>Sees</th></tr></thead>
   <tbody>
     <tr><td class="kbd">admin</td><td class="kbd">OptiFlow#Admin1</td><td>Admin / owner</td>
-        <td>Everything: users, sync console, audit trail, all modules, training data</td></tr>
+        <td>Everything: users, sync console, audit trail, all modules, data reset</td></tr>
     <tr><td class="kbd">manager</td><td class="kbd">OptiBoss#22x</td><td>Branch manager</td>
-        <td>POS, purchasing, stock, transfers, staff, reports, appointments, tasks, training data</td></tr>
+        <td>POS, purchasing, stock, transfers, staff, reports, appointments, tasks, data reset</td></tr>
     <tr><td class="kbd">accountant</td><td class="kbd">Ledger#Pro55</td><td>Accountant</td>
         <td>General ledger, journals, AR/AP, statements, budgets, cost control, taxes, payroll, assets</td></tr>
     <tr><td class="kbd">cashier</td><td class="kbd">Counter#Sale7</td><td>Cashier</td>

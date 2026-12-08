@@ -1,17 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Stock Adjustment</h1>
+<h1 class="page-title">Stock Adjustment
+  {% include "_shop_pick.html" %}
+</h1>
 {% if error %}<div class="alert error">Not saved — please fix: {{ error }}</div>{% endif %}
 <div class="card" style="max-width:560px">
   <p class="muted small">Post a manual correction to the stock ledger. Positive quantity adds
   units (e.g. found stock, opening balance); negative removes them (shrinkage, correction).
   A genuine narration is mandatory - it is printed on audit reports.</p>
-  <form method="post" action="/inventory/adjust">
+  <form method="post" action="/inventory/adjust" id="adjForm">
     <div class="field"><label>Product</label>
       <select name="product_id" id="adjProd" required>
-        {% for r in rows %}<option value="{{ r.p.id }}" data-qty="{{ r.qty }}">{{ r.p.sku }} - {{ r.p.name }} (on hand: {{ r.qty }} {{ r.p.unit }})</option>{% endfor %}
+        {% for p in products %}<option value="{{ p.id }}" data-label="{{ p.sku }} - {{ p.name }}" data-unit="{{ p.unit }}">{{ p.sku }} - {{ p.name }}</option>{% endfor %}
       </select>
-      <div class="muted small mt" id="adjStockLine">Current stock: <b id="adjCur">-</b> &rarr; after adjustment: <b id="adjNew">-</b></div>
+      <div class="muted small mt" id="adjStockLine">Current stock in this shop: <b id="adjCur">-</b> &rarr; after adjustment: <b id="adjNew">-</b></div>
     </div>
     <div class="form-row">
       <div class="field"><label>Qty (+in / -out)</label><input name="qty" id="adjQty" type="number" step="1" required></div>
@@ -29,13 +31,22 @@
 </div>
 <script>
 const cur = document.getElementById('adjCur'), nw = document.getElementById('adjNew'),
-      sel = document.getElementById('adjProd'), qty = document.getElementById('adjQty');
+      sel = document.getElementById('adjProd'), qty = document.getElementById('adjQty'),
+      shop = document.getElementById('shopSel');
+const STOCK = {{ stock | tojson }};   // shop id -> product id -> quantity
+const onHand = id => (STOCK[shop.value] || {})[id] || 0;
+function showShop() {
+  for (const o of sel.options) o.textContent = `${o.dataset.label} (on hand: ${onHand(o.value)} ${o.dataset.unit})`;
+  upd();
+}
 function upd() {
-  const q = parseFloat(sel.selectedOptions[0]?.dataset.qty || 0);
+  const q = onHand(sel.value);
   const d = parseFloat(qty.value || 0);
   cur.textContent = q.toFixed(2);
   nw.textContent = (q + d).toFixed(2);
 }
-sel.addEventListener('change', upd); qty.addEventListener('input', upd); upd();
+sel.addEventListener('change', upd); qty.addEventListener('input', upd);
+shop.addEventListener('change', () => { rememberShop(); showShop(); });
+showShop();
 </script>
 {% endblock %}

@@ -183,6 +183,8 @@ def create_app() -> FastAPI:
                 from .services.sync_capture import reset_actor
                 reset_actor(actor_tok)
         for k, v in SECURITY_HEADERS:
+            if k == b"permissions-policy" and request.url.path.endswith("/orders/new"):
+                v = v.replace(b"camera=()", b"camera=(self)")  # barcode scanning
             resp.headers.append(k.decode(), v.decode())
         return resp
 

@@ -2,20 +2,26 @@
 {% block content %}
 <div class="page-head">
   <h1>{{ page_title }} <span class="tag-chip">admin only</span></h1>
-  <p class="sub">Add accounts, reset passwords, deactivate users. Passwords are never stored or transmitted in plaintext — the browser pre-hashes and the server keeps an Argon2id digest.</p>
+  <p class="sub">Add accounts, set each user's shop, reset passwords, deactivate users. Passwords are never stored or transmitted in plaintext — the browser pre-hashes and the server keeps an Argon2id digest.</p>
 </div>
 {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
 <div class="card">
   <h2>Accounts ({{ rows|length }})</h2>
   <table class="tbl">
-    <thead><tr><th>Username</th><th>Full name</th><th>Role</th><th>Shop scope</th><th>Status</th><th>Actions</th></tr></thead>
+    <thead><tr><th>Username</th><th>Full name</th><th>Role</th><th>Shop</th><th>Status</th><th>Actions</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
         <td><b>{{ r.username }}</b></td>
         <td>{{ r.full_name or "—" }}</td>
         <td>{{ r.role }}</td>
-        <td>{{ shops.get(r.shop_id).code if r.shop_id and shops.get(r.shop_id) else ("all shops" if not r.shop_id else "shop #" ~ r.shop_id) }}</td>
+        <td>{% if r.active %}
+          <form method="post" action="/users/{{ r.id }}/shop" class="inline-form user-shop">
+            <select name="shop_id" aria-label="Shop for {{ r.username }}" autocomplete="off"><option value="">all shops</option>
+            {% for s in shops.values() if s.active or s.id == r.shop_id %}<option value="{{ s.id }}"{% if s.id == r.shop_id %} selected{% endif %}>{{ s.code }} — {{ s.name }}{% if not s.active %} (closed){% endif %}</option>{% endfor %}</select>
+            <button class="btn small" type="submit">Save</button>
+          </form>
+          {% else %}<span class="muted">{{ shops[r.shop_id].code if r.shop_id in shops else "all shops" }}</span>{% endif %}</td>
         <td>{% if r.active %}<span class="ok">active</span>{% else %}<span class="muted">deactivated</span>{% endif %}</td>
         <td class="row-actions">
           {% if r.active %}
@@ -46,9 +52,9 @@
     <div class="field"><label>Role</label>
       <select name="role">{% for rv, rl in roles %}<option value="{{ rv }}">{{ rl }}</option>{% endfor %}</select>
     </div>
-    <div class="field"><label>Shop scope (optional)</label>
+    <div class="field"><label>Shop</label>
       <select name="shop_id"><option value="">all shops</option>
-      {% for s in shops.values() %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select>
+      {% for s in shops.values() if s.active %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select>
     </div>
     <div class="field"><label>Initial password <small>(≥10 chars, upper+lower+digit, no spaces)</small></label>
       <input type="password" name="password" required minlength="10">
@@ -56,7 +62,13 @@
     </div>
     <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Add user</button></div>
   </form>
-  <p class="hint">New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
+  <p class="hint">A user tied to one shop can only sell, take orders and correct stock there. New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
 </div>
 <script src="/static/secutil.js" defer></script>
+<script>
+document.querySelectorAll('.user-shop select').forEach(s => {
+  const saved = s.value;
+  s.addEventListener('change', () => s.form.classList.toggle('changed', s.value !== saved));
+});
+</script>
 {% endblock %}

@@ -7,7 +7,7 @@
       <div class="field"><label><span class="lbl-row"><span>Supplier</span><a class="lbl-link" href="/suppliers" target="_blank" rel="noopener">+ New supplier ↗</a></span></label>
         <select name="supplier_id" required>{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>Deliver to shop</label>
-        <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+        <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
       <div class="field grow"><label>Note</label><input name="note" placeholder="optional — e.g. frame restock for October"></div>
     </div>
     <div class="lbl-row" style="margin:14px 0 6px"><h3 style="margin:0">Lines</h3><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></div>

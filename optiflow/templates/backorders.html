@@ -6,7 +6,7 @@
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
     <p class="muted" style="margin:0">Customer-committed quantities that POS could not serve from stock.
-    Create POs groups them per supplier (based on the product's last purchase) and marks them <b>ordered</b>.</p>
+    Create POs groups them per shop and supplier (based on the product's last purchase) and marks them <b>ordered</b>.</p>
     <form method="post" action="/backorders/create-pos">
       <button class="btn">Create POs for open backorders</button>
     </form>
@@ -15,12 +15,13 @@
 
 <div class="card">
 <table class="tbl">
-<thead><tr><th>BO #</th><th>Date</th><th>Product</th><th>Qty short</th><th>Customer</th><th>Sale</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th>BO #</th><th>Date</th><th>Shop</th><th>Product</th><th>Qty short</th><th>Customer</th><th>Sale</th><th>Status</th><th></th></tr></thead>
 <tbody>
 {% for b in rows %}
 <tr>
   <td class="mono">{{ b.number }}</td>
   <td>{{ b.created_at.strftime('%d/%m/%Y') }}</td>
+  <td>{{ shops[b.shop_id].name if b.shop_id in shops else b.shop_id }}</td>
   <td>{{ products[b.product_id].name if products.get(b.product_id) else b.product_id }}</td>
   <td class="mono">{{ '%g' | format(b.qty - b.qty_received) }}</td>
   <td>{{ customers[b.customer_id].name if b.customer_id and customers.get(b.customer_id) else '—' }}</td>
@@ -35,7 +36,7 @@
   </td>
 </tr>
 {% else %}
-<tr><td colspan="8" class="muted">No open backorders — POS demand is fully served.</td></tr>
+<tr><td colspan="9" class="muted">No open backorders — POS demand is fully served.</td></tr>
 {% endfor %}
 </tbody>
 </table>

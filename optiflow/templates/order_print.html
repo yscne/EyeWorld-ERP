@@ -10,6 +10,7 @@
     </div>
     <table class="tbl mono" style="max-width:340px">
       <tr><td>Customer</td><td>{% if cust %}#{{ cust.id }} — {{ cust.name }}{% if cust.phone %} ({{ cust.phone }}){% endif %}{% else %}Walk-in{% endif %}</td></tr>
+      {% if shop %}<tr><td>Shop</td><td>{{ shop.name }}</td></tr>{% endif %}
       <tr><td>Date</td><td>{{ order.order_date.strftime('%d/%m/%Y') if order.order_date else order.created_at.strftime('%d/%m/%Y') }}</td></tr>
     </table>
   </div>

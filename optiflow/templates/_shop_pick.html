@@ -1,0 +1,15 @@
+{# Which shop this screen works on. Needs: shops, shop_id. Optional: shop_form (id of the form it belongs to). #}
+{% if shops|length > 1 %}
+<label class="shop-pick">Shop
+  <select id="shopSel" name="shop_id" autocomplete="off"{% if shop_form %} form="{{ shop_form }}"{% endif %}>
+    {% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.code }} · {{ s.name }}</option>{% endfor %}
+  </select></label>
+{% else %}
+<span class="shop-pick">{{ shops[0].name }}<input type="hidden" id="shopSel" name="shop_id" value="{{ shop_id }}"{% if shop_form %} form="{{ shop_form }}"{% endif %}></span>
+{% endif %}
+<script>
+// The choice belongs to this computer: every screen with a shop picker opens on it.
+function rememberShop() {
+  document.cookie = 'of_shop=' + document.getElementById('shopSel').value + '; path=/; max-age=31536000; samesite=lax';
+}
+</script>

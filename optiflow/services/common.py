@@ -37,6 +37,18 @@ def stock_map(session: Session, shop_id: int | None = None) -> dict[int, float]:
     return {pid: qty or 0.0 for pid, qty in session.execute(q).all()}
 
 
+def stock_by_shop(session: Session, shop_ids: list[int]) -> dict[int, dict[int, float]]:
+    """{shop id: {product id: quantity}}, leaving out products with none."""
+    out: dict[int, dict[int, float]] = {sid: {} for sid in shop_ids}
+    for sid, pid, qty in session.execute(
+            select(StockMove.shop_id, StockMove.product_id, func.sum(StockMove.qty))
+            .where(StockMove.shop_id.in_(shop_ids))
+            .group_by(StockMove.shop_id, StockMove.product_id)):
+        if round(qty or 0.0, 2):
+            out[sid][pid] = round(qty, 2)
+    return out
+
+
 # ------------------------------------------------------------- narrations
 _JUNK_WORDS = frozenset({
     "test", "tests", "testing", "tested", "asdf", "asdfg", "qwer", "qwert",

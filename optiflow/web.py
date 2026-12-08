@@ -108,6 +108,41 @@ templates.env.filters["inr_plain"] = lambda v: __import__(
     "optiflow.services.india", fromlist=["india"]).money(v or 0, with_symbol=False)
 
 
+SHOP_COOKIE = "of_shop"
+
+
+def selling_shops(db, user) -> list:
+    """Active shops this user may work in; a shop-scoped user has only theirs."""
+    from sqlalchemy import select
+    from .models import Shop
+    stmt = select(Shop).where(Shop.active == True).order_by(Shop.id)  # noqa: E712
+    if user.shop_id:
+        stmt = stmt.where(Shop.id == user.shop_id)
+    shops = list(db.execute(stmt).scalars())
+    if not shops:
+        raise HTTPException(409, "Your account has no active shop. Ask an administrator to check it.")
+    return shops
+
+
+def current_shop_id(request: Request, shops: list) -> int:
+    """The shop last picked on this computer, else the first one offered."""
+    raw = request.cookies.get(SHOP_COOKIE, "")
+    wanted = int(raw) if raw.isascii() and raw.isdigit() else 0
+    ids = [s.id for s in shops]
+    return wanted if wanted in ids else min(ids, default=1)
+
+
+def posted_shop_id(request: Request, db, user, raw) -> int:
+    """Shop a sale, order, shift or stock correction is being saved for. Never swaps a refused
+    shop for another one: that would move the wrong shop's stock and cash."""
+    shops = selling_shops(db, user)
+    if raw in (None, "", 0, "0"):
+        return current_shop_id(request, shops)
+    if str(raw) not in {str(s.id) for s in shops}:
+        raise HTTPException(403, "Your account cannot use that shop. Reload the page and pick the shop again.")
+    return int(raw)
+
+
 async def bind(request: Request, model_cls, fields: list[str]) -> dict:
     """Bind submitted form data onto model fields with light coercion."""
     form = await request.form()

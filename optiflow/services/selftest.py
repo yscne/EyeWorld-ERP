@@ -120,6 +120,15 @@ def _gl_totals(db: Session):
     return float(dr or 0.0), float(cr or 0.0)
 
 
+def _ensure_test_product(db: Session) -> None:
+    """A node whose catalogue is still empty needs one item to trade."""
+    if not db.execute(select(Product.id).where(Product.active == True,  # noqa: E712
+                                               Product.kind != "service").limit(1)).first():
+        db.add(Product(sku="SELFTEST-ITEM", name="Self-test item", kind="frame",
+                       cost=100.0, price=250.0, track_serial=True))
+        db.flush()
+
+
 def run_all(db: Session, user_id: int = 1) -> SelfTestReport:
     """Run the full posting workflow battery against `db` (any Session).
 
@@ -127,6 +136,7 @@ def run_all(db: Session, user_id: int = 1) -> SelfTestReport:
     commits through the caller's session here for simplicity).
     """
     rep = SelfTestReport()
+    _ensure_test_product(db)
     steps = [
         ("purchase_chain", lambda: step_purchase_chain(db, user_id)),
         ("pos_cash_sale", lambda: step_pos_cash_sale(db, user_id)),

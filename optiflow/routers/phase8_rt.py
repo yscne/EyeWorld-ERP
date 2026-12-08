@@ -100,7 +100,8 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
     from ..models import Quotation, QuotationLine, Shop
     form = await request.form()
     qid = int(form.get("id", 0) or 0)
-    shop_id = int(form.get("shop_id", 1) or 1)
+    from ..web import posted_shop_id
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     q = db.get(Quotation, qid) if qid else Quotation()
     if not qid:
         q.shop_id = shop_id

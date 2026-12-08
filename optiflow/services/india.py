@@ -21,6 +21,13 @@ STATES = [
 ]
 
 
+def state_for_place(place: str, current: str) -> str:
+    """GST state for a customer's free-text place: a state name typed as the
+    place (e.g. "Tamil Nadu") is honoured, a town keeps the current state."""
+    wanted = (place or "").strip().lower()
+    return next((s for s in STATES if s.lower() == wanted), current)
+
+
 def group(v: float, places: int = 2) -> str:
     """Indian digit grouping: 12,34,567.89"""
     neg = v < 0

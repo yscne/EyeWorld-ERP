@@ -4,7 +4,7 @@
   <span class="badge {{ 'ok' if sale.status == 'completed' else 'bad' }}">{{ sale.status }}</span>
 </h1>
 <div class="card" style="max-width:560px">
-  <div class="muted">{{ sale.created_at.strftime('%d/%m/%Y %H:%M') }} — Shop #{{ sale.shop_id }}</div>
+  <div class="muted">{{ sale.created_at.strftime('%d/%m/%Y %H:%M') }} — {{ shop.name if shop else 'Shop #%s' % sale.shop_id }}</div>
   <div class="mt small"><b>Customer:</b> {% if customer %}<span class="mono">#{{ customer.id }}</span> {{ customer.name }}{% if customer.phone %} ({{ customer.phone }}){% endif %}{% else %}Walk-in{% endif %}
     {% if orig_sale %} · <b>Refund of</b> <a href="/pos/receipt/{{ orig_sale.id }}">{{ orig_sale.number or ('#' ~ orig_sale.id) }}</a>{% endif %}</div>
   <table class="tbl mt">

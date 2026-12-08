@@ -195,7 +195,8 @@ class Customer(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     loyalty_points: Mapped[int] = mapped_column(Integer, default=0)
     loyalty_tier: Mapped[str] = mapped_column(String(20), default="silver")  # silver|gold|platinum
-    state: Mapped[str] = mapped_column(String(40), default="Kerala")  # place of supply
+    place: Mapped[str] = mapped_column(String(80), default="")   # town / locality shown to staff
+    state: Mapped[str] = mapped_column(String(40), default="Kerala")  # GST place of supply (CGST/SGST vs IGST)
     corporate_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # CorporateAccount
     source: Mapped[str] = mapped_column(String(20), default="walk_in")  # walk_in|referral|camp|online
     referred_by: Mapped[int | None] = mapped_column(Integer, nullable=True)  # referrer customer id

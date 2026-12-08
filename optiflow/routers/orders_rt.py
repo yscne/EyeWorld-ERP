@@ -9,9 +9,11 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import (Customer, Product, Quotation, QuotationLine, SalesOrder,
-                      SalesOrderLine, Sale, CustomerAdvance, POLine, Supplier)
+                      SalesOrderLine, Sale, CustomerAdvance, POLine, Shop, Supplier)
+from ..services import customers as cust_svc
 from ..services import orders as order_svc
-from ..web import render, redirect, parse_date
+from ..web import (render, redirect, parse_date, selling_shops,
+                   current_shop_id, posted_shop_id)
 
 router = APIRouter()
 
@@ -75,6 +77,7 @@ def order_print(order_id: int, request: Request, user=Depends(auth.require_user)
     cust = db.get(Customer, order.customer_id) if order.customer_id else None
     return render(request, "order_print.html", {
         "user": user, "order": order, "lines": lines, "cust": cust,
+        "shop": db.get(Shop, order.shop_id),
         "page_title": f"Print {order.number}"})
 
 
@@ -135,6 +138,7 @@ def orders_list(request: Request, user=Depends(auth.require_user),
     }
     return render(request, "orders.html",
                   {"user": user, "rows": rows, "custs": custs, "totals": totals,
+                   "shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
                    "adv_by_order": adv_by_order,
                    "f_status": status, "f_customer": customer_id,
                    "f_q": q, "f_paid": paid,
@@ -146,9 +150,16 @@ def order_new(request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session),
               quotation_id: int = 0, customer_id: int = 0):
     from ..models import QuotationLine
+    from ..services.common import stock_by_shop
     products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
                           .order_by(Product.name)).scalars().all()
-    customers = db.execute(select(Customer).order_by(Customer.name)).scalars().all()
+    shops = selling_shops(db, user)
+    prods = [{"id": p.id, "name": p.name, "sku": p.sku, "kind": p.kind,
+              "price": round(p.price or 0.0, 2), "tax": p.tax_rate or 0.0,
+              "brand": p.brand.name if p.brand else "", "model": p.model or "",
+              "colour": p.colour or "", "size": p.size or "",
+              "barcode": p.barcode or ""}
+             for p in products]
     prefill, quote = [], None
     if quotation_id:
         quote = db.get(Quotation, quotation_id)
@@ -156,11 +167,19 @@ def order_new(request: Request, user=Depends(auth.require_user),
         qlines = db.execute(select(QuotationLine).where(
             QuotationLine.quotation_id == quote.id)).scalars().all()
         prefill = [{"product_id": ql.product_id or 0, "description": ql.description,
-                    "qty": ql.qty, "unit_price": ql.price, "tax_rate": ql.tax_rate}
+                    "qty": ql.qty, "unit_price": ql.price, "tax_rate": ql.tax_rate,
+                    "rx_eye": ql.rx_eye, "rx_sph": ql.rx_sph, "rx_cyl": ql.rx_cyl,
+                    "rx_axis": ql.rx_axis, "rx_add": ql.rx_add}
                    for ql in qlines]
+    cid = customer_id or (quote.customer_id if quote else 0)
+    shop_id = quote.shop_id if quote and quote.shop_id in [s.id for s in shops] \
+        else current_shop_id(request, shops)
     return render(request, "order_new.html",
-                  {"user": user, "products": products, "customers": customers,
-                   "quote": quote, "prefill": prefill, "f_customer": customer_id,
+                  {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
+                   "shops": shops, "shop_id": shop_id, "shop_form": "orderForm",
+                   "stock": stock_by_shop(db, [s.id for s in shops]),
+                   "cust": db.get(Customer, cid) if cid else None,
+                   "today": datetime.now().strftime("%Y-%m-%d"),
                    "page_title": "New Sales Order"})
 
 
@@ -181,15 +200,23 @@ async def order_create(request: Request, user=Depends(auth.require_user),
     from ..web import parse_date
     exp_raw = str(form.get("expected_date") or "").strip()
     exp_dt = parse_date(exp_raw) if exp_raw else None
+    customer_id = int(form.get("customer_id", 0) or 0) or None
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
+        if not customer_id:
+            # typed in on the order itself: reuse by phone or register them now
+            cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
+                                           phone=form.get("customer_phone", ""))
+            customer_id = cust.id if cust else None
         order = order_svc.create_sales_order(
-            db, shop_id=1, customer_id=int(form.get("customer_id", 0) or 0) or None,
+            db, shop_id=shop_id, customer_id=customer_id,
             lines=lines, user_id=user.id, quotation_id=qid,
             expected_date=exp_dt,
             discount=float(form.get("discount", 0) or 0),
             note=form.get("note", ""),
         )
     except ValueError as e:
+        db.rollback()  # a rejected order must not leave a new customer behind
         raise HTTPException(409, str(e))
     db.commit()
     return redirect(f"/orders/{order.id}")
@@ -230,6 +257,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     shorts = procurement.short_lines(db, order)
     return render(request, "order_view.html",
                   {"user": user, "order": order, "lines": lines, "cust": cust,
+                   "shop": db.get(Shop, order.shop_id),
                    "deliveries": deliveries, "adv_balance": balance, "quote": quote,
                    "advances": advances, "collected": collected,
                    "remaining": order_svc.order_balance(db, order),
@@ -402,9 +430,10 @@ async def advance_add_v2(request: Request, user=Depends(auth.require_user),
                          db: Session = Depends(get_main_session)):
     """Accounted advance collection (JE: cash/bank vs customer deposits)."""
     form = await request.form()
+    order = db.get(SalesOrder, int(form["order_id"])) if form.get("order_id") else None
     try:
         adv = order_svc.add_advance(
-            db, shop_id=int(form.get("shop_id", 1) or 1),
+            db, shop_id=order.shop_id if order else int(form.get("shop_id", 1) or 1),
             customer_id=int(form.get("customer_id", 0) or 0),
             amount=float(form.get("amount", 0) or 0),
             method=form.get("method", "cash"),

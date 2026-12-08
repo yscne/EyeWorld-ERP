@@ -105,6 +105,8 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # phase 11 — audit actor attribution
     ("change_log", "user_id", "INTEGER", "NULL"),
     ("change_log", "username", "VARCHAR(60)", "''"),
+    # phase 12 — customer place (town); `state` stays for the GST split
+    ("customers", "place", "VARCHAR(80)", "''"),
 ]
 
 
