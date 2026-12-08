@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ page_title }}</h1>
+  <h1 class="page-title">{{ page_title }}
+  {% include "_shop_pick.html" %}
+  </h1>
   <p class="sub">Built for optical technicians — capture a refraction in under a minute. Tab moves across, arrow keys step powers, everything else is optional.</p>
 </div>
 <form method="post" action="/clinic/quick" id="quick-form" autocomplete="off">
-<div class="grid cols-2">
+<div class="grid cols-2 quick-cols">
   <div class="card">
     <h3>1 · Customer</h3>
     <div class="field">
@@ -22,7 +24,7 @@
     </div>
     <p class="hint" id="cust-status">Selected: none — a walk-in name creates a new customer.</p>
   </div>
-  <div class="card">
+  <div class="card quick-card">
     <h3>2 · Refraction <span class="muted small">(OD = right · OS = left)</span></h3>
     <table class="tbl quick-grid">
       <thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add Power</th></tr></thead>
@@ -43,7 +45,7 @@
       </tbody>
     </table>
     <div class="actions">
-      <button class="btn sm ghost" type="button" id="copy-prev">{% if prev %}↺ Copy last saved reading{% endif %}</button>
+      <button class="btn sm ghost" type="button" id="copy-prev"{% if not prev %} style="display:none"{% endif %}>↺ Copy last saved reading</button>
       <button class="btn sm ghost" type="button" id="clear-grid">✕ Clear</button>
     </div>
   </div>

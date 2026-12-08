@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">{{ page_title }}</h1>
+<h1 class="page-title">{{ page_title }}
+  {% if source_shop %}<span class="shop-pick">{{ source_shop.name }}</span>{% else %}{% include "_shop_pick.html" %}{% endif %}
+</h1>
 {% if grn %}
 <div class="callout info">Prefilled from <b>{{ grn.number }}</b> — check quantities and prices against the supplier's paper bill, then set the invoice number.</div>
 {% elif po %}
@@ -187,6 +189,9 @@ if (PREFILL.length) PREFILL.forEach(p => addLine(p)); else addLine();
 const poSel = document.getElementById('poSel');
 if (poSel) poSel.addEventListener('change', function () {
   const po = PO_DATA[this.value];
+  const shop = document.getElementById('shopSel');   // a bill for an order belongs to the order's shop
+  if (po) shop.value = po.shop_id;
+  shop.disabled = !!po;
   if (!po) return;
   document.getElementById('lines').innerHTML = '';
   n = 0;

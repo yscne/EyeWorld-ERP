@@ -2,16 +2,17 @@
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
 <div class="card">
-<table class="tbl"><thead><tr><th>Invoice</th><th>Customer</th><th class="num">Amount</th><th class="num">Paid</th><th>Status</th><th>Receive</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>Invoice</th><th>Shop</th><th>Customer</th><th class="num">Amount</th><th class="num">Paid</th><th>Status</th><th>Receive</th></tr></thead><tbody>
 {% for r in rows %}
 <tr>
   <td class="mono">{{ r.number }}</td>
+  <td>{{ all_shops[shop_of[r.id]].code if shop_of[r.id] in all_shops else '—' }}</td>
   <td>{{ custs[r.customer_id].name if r.customer_id in custs else r.customer_id }}</td>
   <td class="num">{{ r.amount|money }}</td>
   <td class="num">{{ r.paid|money }}</td>
   <td><span class="badge {{ 'ok' if r.status == 'paid' else ('warn' if r.status == 'partial' else 'bad') }}">{{ r.status }}</span></td>
   <td>
-    {% if r.status != 'paid' %}
+    {% if r.status != 'paid' and may_use_shop(user, shop_of[r.id]) %}
     <form method="post" action="/accounting/receivables/{{ r.id }}/pay" class="actions">
       <input name="amount" type="number" step="0.01" placeholder="amount" style="width:100px" required>
       <button class="btn sm">Receive</button>
@@ -19,7 +20,7 @@
     {% endif %}
   </td>
 </tr>
-{% else %}<tr><td colspan="6" class="empty">No receivables — credit sales create AR items.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7" class="empty">No receivables — credit sales create AR items.</td></tr>{% endfor %}
 </tbody></table>
 </div>
 {% endblock %}

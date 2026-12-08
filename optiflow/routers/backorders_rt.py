@@ -9,7 +9,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import Backorder, Customer, Product, Shop
 from ..services import backorders as bo_svc
-from ..web import redirect, render
+from ..web import redirect, render, require_shop
 
 router = APIRouter()
 
@@ -36,7 +36,7 @@ async def create_pos(request: Request, user=Depends(auth.require_user),
         raise HTTPException(403, "Only admin/manager can create POs")
     # goods must arrive where they were sold, so every shop gets its own POs
     created = []
-    for shop_id in sorted({b.shop_id for b in bo_svc.open_rows(db) if b.status == "open"}):
+    for shop_id in sorted({b.shop_id for b in bo_svc.open_rows(db, user.shop_id) if b.status == "open"}):
         created += bo_svc.create_purchase_orders(db, shop_id=shop_id, user_id=user.id)
     db.commit()
     pos = [c for c in created if c.get("po_id")]
@@ -55,6 +55,7 @@ def cancel(bo_id: int, user=Depends(auth.require_user),
     bo = db.get(Backorder, bo_id)
     if not bo or bo.status in ("received", "cancelled"):
         raise HTTPException(404, "backorder not open")
+    require_shop(user, bo.shop_id)
     bo.status = "cancelled"
     from ..services.sync_capture import capture
     capture(db, bo, "update")

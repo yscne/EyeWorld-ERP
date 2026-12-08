@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Insurance Claims</h1>
+<h1 class="page-title">Insurance Claims
+  {% include "_shop_pick.html" %}
+</h1>
 <div class="grid cols-2">
   <div class="card">
     <h3>Providers</h3>
@@ -12,7 +14,7 @@
   </div>
   <div class="card">
     <h3>New claim</h3>
-    <form method="post" action="/insurance/claims">
+    <form method="post" action="/insurance/claims" id="claimForm">
       <div class="form-row">
         <div class="field"><label>Provider</label>
           <select name="provider_id">{% for p in providers %}<option value="{{ p.id }}">{{ p.name }} ({{ (p.coverage_pct*100)|round(0) }}%)</option>{% endfor %}</select></div>
@@ -31,10 +33,11 @@
 <div class="card">
   <h3>Claims</h3>
 {% if claims %}
-<table class="tbl"><thead><tr><th>Claim</th><th>Provider</th><th>Customer</th><th class="num">Billed</th><th class="num">Approved</th><th class="num">Patient</th><th>Status</th><th>Update</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>Claim</th><th>Shop</th><th>Provider</th><th>Customer</th><th class="num">Billed</th><th class="num">Approved</th><th class="num">Patient</th><th>Status</th><th>Update</th></tr></thead><tbody>
 {% for cl in claims %}
 <tr>
   <td class="mono">{{ cl.number }}</td>
+  <td>{{ all_shops[cl.shop_id].code if cl.shop_id in all_shops else '—' }}</td>
   <td>{{ providers|selectattr('id','equalto',cl.provider_id)|map(attribute='name')|first }}</td>
   <td>{{ custs[cl.customer_id].name if cl.customer_id in custs else '—' }}</td>
   <td class="num">{{ cl.billed|money }}</td>

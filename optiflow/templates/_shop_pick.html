@@ -1,4 +1,5 @@
-{# Which shop this screen works on. Needs: shops, shop_id. Optional: shop_form (id of the form it belongs to). #}
+{# Which shop this screen works on. Needs web.shop_context(); shop_form is the id of the form it belongs to.
+   Any other form on the page follows it through a hidden input with class shop-field. #}
 {% if shops|length > 1 %}
 <label class="shop-pick">Shop
   <select id="shopSel" name="shop_id" autocomplete="off"{% if shop_form %} form="{{ shop_form }}"{% endif %}>
@@ -10,6 +11,9 @@
 <script>
 // The choice belongs to this computer: every screen with a shop picker opens on it.
 function rememberShop() {
-  document.cookie = 'of_shop=' + document.getElementById('shopSel').value + '; path=/; max-age=31536000; samesite=lax';
+  const shop = document.getElementById('shopSel').value;
+  document.cookie = 'of_shop=' + shop + '; path=/; max-age=31536000; samesite=lax';
+  document.querySelectorAll('.shop-field').forEach(i => { i.value = shop; });
 }
+document.getElementById('shopSel').addEventListener('change', rememberShop);
 </script>

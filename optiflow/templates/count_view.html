@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Count {{ sc.number }} <span class="badge {{ 'ok' if sc.status == 'posted' else 'warn' }}">{{ sc.status }}</span></h1>
+<h1 class="page-title">Count {{ sc.number }} <span class="badge {{ 'ok' if sc.status == 'posted' else 'warn' }}">{{ sc.status }}</span>{% if shop %} <span class="sub">{{ shop.name }}</span>{% endif %}</h1>
+{% set editable = sc.status == 'open' and may_use_shop(user, sc.shop_id) %}
+{% if sc.status == 'open' and not editable %}<div class="alert info">This count belongs to another shop, so your account can only view it.</div>{% endif %}
 {% if sc.status == 'posted' %}
 <div class="kpis"><div class="kpi"><div class="kpi-label">Posted variance value</div>
   <div class="kpi-value {{ 'danger' if sc.variance_value < 0 }}">{{ sc.variance_value|money }}</div></div></div>
@@ -12,17 +14,17 @@
 <tr>
   <td>{{ ln.name }} <span class="mono muted small">{{ ln.sku }}</span></td>
   <td class="num">{{ ln.system_qty }}</td>
-  <td class="num">{% if sc.status == 'open' %}<input name="qty_{{ ln.product_id }}" type="number" step="0.01" value="{{ ln.counted_qty }}" style="width:100px">{% else %}{{ ln.counted_qty }}{% endif %}</td>
-  <td class="num">{% if sc.status == 'open' %}<input name="cost_{{ ln.product_id }}" type="number" step="0.01" value="{{ ln.unit_cost }}" style="width:110px">{% else %}{{ ln.unit_cost|money }}{% endif %}</td>
+  <td class="num">{% if editable %}<input name="qty_{{ ln.product_id }}" type="number" step="0.01" value="{{ ln.counted_qty }}" style="width:100px">{% else %}{{ ln.counted_qty }}{% endif %}</td>
+  <td class="num">{% if editable %}<input name="cost_{{ ln.product_id }}" type="number" step="0.01" value="{{ ln.unit_cost }}" style="width:110px">{% else %}{{ ln.unit_cost|money }}{% endif %}</td>
   <td class="num {{ 'danger' if ln.variance < 0 else ('ok' if ln.variance > 0 else '') }}">{{ ln.variance }}</td>
 </tr>
 {% endfor %}
 </tbody></table>
-{% if sc.status == 'open' %}
+{% if editable %}
 <button class="btn ghost">Save counted quantities</button>
 {% endif %}
 </form>
-{% if sc.status == 'open' %}
+{% if editable %}
 <form method="post" action="/counts/{{ sc.id }}/post" class="mt">
   <button class="btn warn">Post count &mdash; adjust stock &amp; ledger</button>
 </form>

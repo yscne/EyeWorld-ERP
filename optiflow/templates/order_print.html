@@ -22,7 +22,7 @@
       <tr><td>{{ loop.index }}</td><td>{{ l.description }}</td>
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
-        <td class="num">{{ l.tax_rate }}</td>
+        <td class="num">{{ '%g'|format((l.tax_rate or 0) * 100) }}</td>
         <td class="num">{{ "%.2f"|format(l.line_total) }}</td></tr>
       {% endfor %}
     </tbody>

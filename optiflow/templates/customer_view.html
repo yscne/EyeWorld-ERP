@@ -53,6 +53,7 @@
         <div class="form-row">
           <div class="field"><label>Optometrist</label><input name="optometrist"></div>
           <div class="field"><label>Notes</label><input name="notes"></div>
+          {% if shops|length > 1 %}<div class="field"><label>Shop</label><select name="shop_id" autocomplete="off">{% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>{% endif %}
         </div>
         <button class="btn">Save prescription</button>
       </form>
@@ -121,6 +122,7 @@
           <div class="field"><label>Fitter</label><input name="fitter"></div>
           <div class="field"><label>Wear schedule</label>
             <select name="wear_schedule"><option value="daily">daily</option><option value="biweekly">biweekly</option><option value="monthly">monthly</option></select></div>
+          {% if shops|length > 1 %}<div class="field"><label>Shop</label><select name="shop_id" autocomplete="off">{% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>{% endif %}
         </div>
         <button class="btn">Save fit</button>
       </form>

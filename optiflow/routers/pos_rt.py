@@ -13,7 +13,7 @@ from ..db import get_main_session
 from ..models import Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Shop, Staff, StockMove
 from ..services import sales as sales_svc
 from ..web import (render, redirect, parse_lines_json, selling_shops,
-                   current_shop_id, posted_shop_id)
+                   current_shop_id, posted_shop_id, require_shop)
 
 router = APIRouter()
 
@@ -174,6 +174,10 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
 def refund(sale_id: int, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403)
+    sale = db.get(Sale, sale_id)
+    if not sale:
+        raise HTTPException(404)
+    require_shop(user, sale.shop_id)
     refund_sale = sales_svc.refund_sale(db, sale_id, user.id)
     db.commit()
     return redirect(f"/pos/receipt/{refund_sale.id}")

@@ -342,7 +342,7 @@
     $('tTotal').textContent = money(sub - disc + tax);
   }
   $('ordDisc').addEventListener('input', totals);
-  $('shopSel').addEventListener('change', () => { rememberShop(); lines.forEach(l => l.showStock()); });
+  $('shopSel').addEventListener('change', () => lines.forEach(l => l.showStock()));
   $('addLine').addEventListener('click', () => addLine().f.barcode.focus());
 
   $('orderForm').addEventListener('submit', e => {

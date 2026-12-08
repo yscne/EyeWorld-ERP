@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import (Account, JournalEntry, JournalLine, Payable, Receivable,
-                      Shop, Supplier, Customer, GRN, Sale)
+                      PurchaseInvoice, Shop, Supplier, Customer, GRN, Sale)
 from ..services import accounting
 from ..services import report_io
-from ..web import render, redirect, bind, parse_date
+from ..web import render, redirect, bind, parse_date, require_shop
 
 router = APIRouter()
 
@@ -245,11 +245,25 @@ def bs_view(request: Request, shop: int = 0, user=Depends(auth.require_user), db
                                                   "page_title": "Balance Sheet"})
 
 
+def _payable_shop(db: Session, pay: Payable) -> int | None:
+    """Shop of the bill or goods receipt behind a payable."""
+    doc = (db.get(PurchaseInvoice, pay.invoice_id) if pay.invoice_id else None) \
+        or (db.get(GRN, pay.grn_id) if pay.grn_id else None)
+    return doc.shop_id if doc else None
+
+
+def _receivable_shop(db: Session, rec: Receivable) -> int | None:
+    sale = db.get(Sale, rec.sale_id) if rec.sale_id else None
+    return sale.shop_id if sale else None
+
+
 @router.get("/accounting/payables")
 def payables(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     rows = db.execute(select(Payable).order_by(Payable.id.desc())).scalars().all()
     sups = {s.id: s for s in db.execute(select(Supplier)).scalars()}
     return render(request, "payables.html", {"user": user, "rows": rows, "sups": sups,
+                                             "all_shops": {s.id: s for s in _shop_list(db)},
+                                             "shop_of": {p.id: _payable_shop(db, p) for p in rows},
                                              "page_title": "Payables (AP)"})
 
 
@@ -259,13 +273,16 @@ async def pay_payable(pid: int, request: Request, user=Depends(auth.require_user
     pay = db.get(Payable, pid)
     if not pay:
         raise HTTPException(404)
+    shop_id = _payable_shop(db, pay)
+    require_shop(user, shop_id)
     amount = float(form.get("amount", 0) or 0)
     if amount > 0:
         pay.paid = round(pay.paid + amount, 2)
         pay.status = "paid" if pay.paid >= pay.amount - 1e-6 else "partial"
         accounting.post(db, f"Supplier payment {pay.number}",
                         [("2100", amount, 0), ("1110", 0, amount)],
-                        source="payment", ref_type="payable", ref_id=pay.id)
+                        source="payment", ref_type="payable", ref_id=pay.id,
+                        shop_id=shop_id, user_id=user.id)
         db.commit()
     return redirect("/accounting/payables")
 
@@ -275,6 +292,8 @@ def receivables(request: Request, user=Depends(auth.require_user), db: Session =
     rows = db.execute(select(Receivable).order_by(Receivable.id.desc())).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
     return render(request, "receivables.html", {"user": user, "rows": rows, "custs": custs,
+                                                "all_shops": {s.id: s for s in _shop_list(db)},
+                                                "shop_of": {r.id: _receivable_shop(db, r) for r in rows},
                                                 "page_title": "Receivables (AR)"})
 
 
@@ -284,13 +303,16 @@ async def pay_receivable(rid: int, request: Request, user=Depends(auth.require_u
     rec = db.get(Receivable, rid)
     if not rec:
         raise HTTPException(404)
+    shop_id = _receivable_shop(db, rec)
+    require_shop(user, shop_id)
     amount = float(form.get("amount", 0) or 0)
     if amount > 0:
         rec.paid = round(rec.paid + amount, 2)
         rec.status = "paid" if rec.paid >= rec.amount - 1e-6 else "partial"
         accounting.post(db, f"Customer receipt {rec.number}",
                         [("1100", amount, 0), ("1200", 0, amount)],
-                        source="payment", ref_type="receivable", ref_id=rec.id)
+                        source="payment", ref_type="receivable", ref_id=rec.id,
+                        shop_id=shop_id, user_id=user.id)
         db.commit()
     return redirect("/accounting/receivables")
 

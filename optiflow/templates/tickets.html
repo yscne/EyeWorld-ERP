@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Service Tickets (Repairs &amp; Adjustments)</h1>
+<h1 class="page-title">Service Tickets (Repairs &amp; Adjustments)
+  {% include "_shop_pick.html" %}
+</h1>
 <div class="card">
   <details{% if f_customer %} open{% endif %}><summary class="muted">+ New ticket</summary>
-    <form method="post" action="/service/tickets" class="form-row mt">
+    <form method="post" action="/service/tickets" class="form-row mt" id="ticketForm">
       <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/service/tickets">+ New customer</a></span></label>
         <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>Type</label>
@@ -18,10 +20,11 @@
 </div>
 <div class="card">
 {% if rows %}
-<table class="tbl"><thead><tr><th>Ticket</th><th>Customer</th><th>Type</th><th>Description</th><th class="num">Charge</th><th>Warranty</th><th>Status</th><th>Set</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>Ticket</th><th>Shop</th><th>Customer</th><th>Type</th><th>Description</th><th class="num">Charge</th><th>Warranty</th><th>Status</th><th>Set</th></tr></thead><tbody>
 {% for t in rows %}
 <tr>
   <td class="mono">{{ t.number }}</td>
+  <td>{{ all_shops[t.shop_id].code if t.shop_id in all_shops else '—' }}</td>
   <td><a href="/customers/{{ t.customer_id }}">{{ custs[t.customer_id].name if t.customer_id in custs else t.customer_id }}</a></td>
   <td>{{ t.ticket_type }}</td>
   <td>{{ t.description or '—' }}</td>

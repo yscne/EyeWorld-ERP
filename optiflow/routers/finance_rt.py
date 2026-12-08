@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import (Expense, PayrollRun, PettyCashTxn, Shop, Staff, TaxRate)
-from ..web import render, redirect, parse_date
+from ..web import render, redirect, parse_date, posted_shop_id, shop_context
 from ..services import finance
 from ..services.sync_capture import txn
 
@@ -54,12 +54,12 @@ def expenses_page(request: Request, shop: int = 0, cat: str = "",
         q = q.where(Expense.category == cat)
     rows = db.execute(q).scalars().all()
     total = sum(e.amount for e in rows)
-    petty_bal = finance.petty_balance(db, shop or None)
+    ctx = shop_context(request, db, user, "expenseForm")
     return render(request, "expenses.html", {
         "user": user, "rows": rows, "total": total,
-        "shops": _shops(db), "shop_sel": shop,
+        **ctx, "shop_sel": shop,
         "categories": EXPENSE_CATEGORIES, "cat_sel": cat,
-        "petty_bal": petty_bal,
+        "petty_bal": {s.id: finance.petty_balance(db, s.id) for s in ctx["shops"]},
         "petty_cats": PETTY_CATEGORIES,
         "centers": db.execute(select(Shop).order_by(Shop.id)).scalars().all(),
         "vat_help": 0.15,
@@ -81,9 +81,10 @@ async def expense_new(request: Request, user=Depends(auth.require_user),
         vat = 0.0
     cc = form.get("cost_center_id") or None
     spent_on = form.get("spent_on") or None
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     with txn():
         finance.create_expense(
-            db, shop_id=int(form.get("shop_id", 1) or 1),
+            db, shop_id=shop_id,
             category=cat, amount=amount,
             pay_method=form.get("pay_method", "cash"),
             vendor=form.get("vendor", ""), description=form.get("description", ""),
@@ -105,7 +106,7 @@ async def petty_spend_route(request: Request, user=Depends(auth.require_user),
         amount = 0.0
     spent_on = form.get("spent_on") or None
     finance.petty_spend(
-        db, shop_id=int(form.get("shop_id", 1) or 1),
+        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
         category=form.get("category", "misc"), amount=amount,
         note=form.get("note", ""), handled_by=form.get("handled_by", ""),
         spent_on=parse_date(spent_on) if spent_on else None,
@@ -123,7 +124,7 @@ async def petty_topup_route(request: Request, user=Depends(auth.require_user),
     except ValueError:
         amount = 0.0
     finance.petty_topup(
-        db, shop_id=int(form.get("shop_id", 1) or 1), amount=amount,
+        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")), amount=amount,
         note=form.get("note", ""), handled_by=form.get("handled_by", ""),
         user_id=user.id if user else 0,
     )
@@ -139,6 +140,7 @@ def petty_page(request: Request, shop: int = 0,
     rows = db.execute(q).scalars().all()
     return render(request, "petty.html", {
         "user": user, "rows": rows, "shops": _shops(db), "shop_sel": shop,
+        "all_shops": {s.id: s for s in _shops(db)},
         "balance": finance.petty_balance(db, shop or None),
         "categories": PETTY_CATEGORIES,
     })

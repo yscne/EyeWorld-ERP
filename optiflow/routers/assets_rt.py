@@ -13,7 +13,8 @@ from ..db import get_main_session
 from ..models import Asset, AssetMaintenance, AssetType, Shop
 from ..services import accounting
 from ..services.sync_capture import capture, txn
-from ..web import bind, redirect, render, parse_date
+from ..web import (bind, redirect, render, parse_date, posted_shop_id,
+                   require_shop, shop_context)
 
 router = APIRouter()
 
@@ -53,7 +54,6 @@ def assets(request: Request, user=Depends(auth.require_user),
            db: Session = Depends(get_main_session)):
     rows = db.execute(select(Asset).order_by(Asset.id.desc())).scalars().all()
     types = {t.id: t for t in db.execute(select(AssetType)).scalars().all()}
-    shops = {s.id: s for s in db.execute(select(Shop)).scalars().all()}
     maint_counts: dict[int, int] = {}
     for aid, c in db.execute(select(AssetMaintenance.asset_id, func.count())
                              .group_by(AssetMaintenance.asset_id)).all():
@@ -62,7 +62,7 @@ def assets(request: Request, user=Depends(auth.require_user),
                   if a.status == "active")
     nbv_total = sum(a.cost - a.accumulated for a in rows if a.status == "active")
     return render(request, "assets.html", {
-        "user": user, "rows": rows, "types": types, "shops": shops,
+        "user": user, "rows": rows, "types": types, **shop_context(request, db, user),
         "maint_counts": maint_counts, "monthly_dep": round(monthly, 2),
         "nbv_total": round(nbv_total, 2),
         "page_title": "Asset Register"})
@@ -102,7 +102,7 @@ async def asset_create(request: Request, user=Depends(auth.require_user),
     cost = float(form.get("cost", 0) or 0)
     if cost <= 0:
         raise HTTPException(400, "cost required")
-    shop_id = int(form.get("shop_id") or 0) or 1
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     tag = str(form.get("tag", "") or "").strip() or _next_tag(db, shop_id)
     asset = Asset(
         tag=tag,
@@ -122,7 +122,7 @@ async def asset_create(request: Request, user=Depends(auth.require_user),
     accounting.post(db, f"Asset purchase {asset.tag}",
                     [("1500", asset.cost, 0), ("1110", 0, asset.cost)],
                     source="asset", ref_type="asset", ref_id=asset.id,
-                    ref_uuid=asset.uuid, user_id=user.id)
+                    ref_uuid=asset.uuid, shop_id=shop_id, user_id=user.id)
     db.commit()
     return redirect("/assets")
 
@@ -134,6 +134,7 @@ async def asset_maintain(aid: int, request: Request, user=Depends(auth.require_u
     a = db.get(Asset, aid)
     if not a:
         raise HTTPException(404)
+    require_shop(user, a.shop_id)
     cost = float(form.get("cost", 0) or 0)
     m = AssetMaintenance(asset_id=a.id,
                          performed_on=parse_date(form.get("performed_on"), datetime.utcnow()),
@@ -146,7 +147,7 @@ async def asset_maintain(aid: int, request: Request, user=Depends(auth.require_u
         accounting.post(db, f"Asset maintenance {a.tag}: {m.description[:60]}",
                         [("6650", cost, 0), ("1100", 0, cost)],
                         source="asset_maintenance", ref_type="asset_maintenance",
-                        ref_id=m.id, ref_uuid=m.uuid, user_id=user.id)
+                        ref_id=m.id, ref_uuid=m.uuid, shop_id=a.shop_id or None, user_id=user.id)
     db.commit()
     return redirect("/assets")
 
@@ -154,11 +155,15 @@ async def asset_maintain(aid: int, request: Request, user=Depends(auth.require_u
 @router.post("/assets/depreciate")
 async def depreciate(request: Request, user=Depends(auth.require_user),
                      db: Session = Depends(get_main_session)):
+    """All shops in one entry; a user tied to one shop depreciates that shop's assets only."""
     form = await request.form()
     months = int(form.get("months", 1) or 1)
     total = 0.0
+    stmt = select(Asset).where(Asset.status == "active")
+    if user.shop_id:
+        stmt = stmt.where(Asset.shop_id == user.shop_id)
     with txn() as t:
-        for a in db.execute(select(Asset).where(Asset.status == "active")).scalars():
+        for a in db.execute(stmt).scalars():
             atype = db.get(AssetType, a.asset_type_id) if a.asset_type_id else None
             remaining = a.cost - a.salvage - a.accumulated
             dep = 0.0
@@ -176,7 +181,7 @@ async def depreciate(request: Request, user=Depends(auth.require_user),
         if total > 0:
             accounting.post(db, f"Depreciation run ({months}m)",
                             [("6300", round(total, 2), 0), ("1511", 0, round(total, 2))],
-                            source="depreciation", user_id=user.id)
+                            source="depreciation", shop_id=user.shop_id, user_id=user.id)
     db.commit()
     return redirect("/assets")
 
@@ -188,6 +193,7 @@ async def dispose(aid: int, request: Request, user=Depends(auth.require_user),
     a = db.get(Asset, aid)
     if not a:
         raise HTTPException(404)
+    require_shop(user, a.shop_id)
     if a.status == "disposed":
         raise HTTPException(400, "asset already disposed")
     value = float(form.get("value", 0) or 0)

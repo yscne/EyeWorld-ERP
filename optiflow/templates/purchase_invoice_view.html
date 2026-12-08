@@ -67,7 +67,9 @@
 </div>
 {% endif %}
 
-{% if inv.status not in ('cancelled', 'paid') %}
+{% if inv.status not in ('cancelled', 'paid') and not may_use_shop(user, inv.shop_id) %}
+<div class="alert info">This invoice belongs to {{ shop.name if shop else 'another shop' }}, so your account can only view it.</div>
+{% elif inv.status not in ('cancelled', 'paid') %}
 <div class="card">
   <h3>Payment</h3>
   {% if payable %}<p class="muted">Linked payable <b>{{ payable.number }}</b> · amount {{ "%.2f"|format(payable.amount) }} · paid {{ "%.2f"|format(payable.paid) }}</p>{% endif %}

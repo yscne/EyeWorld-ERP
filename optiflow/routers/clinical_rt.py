@@ -18,7 +18,7 @@ from ..models import (Appointment, ContactLensRx, Customer, Doctor,
 from ..services import clinical
 from ..services.common import next_number
 from ..services.sync_capture import capture, txn
-from ..web import bind, redirect, render
+from ..web import bind, posted_shop_id, redirect, render, shop_context
 
 router = APIRouter()
 
@@ -47,6 +47,7 @@ def quick_page(request: Request, user=Depends(auth.require_user),
             "pd_distance", "pd_near")}
     return render(request, "quick_exam.html", {
         "user": user, "recent": recent, "prev": prev,
+        **shop_context(request, db, user, "quick-form"),
         "page_title": "Quick Reading Entry",
     })
 
@@ -58,6 +59,7 @@ async def quick_create(request: Request, user=Depends(auth.require_user),
     exam and returns straight to the console for the next walk-in."""
     _perm(user, "clinic")
     form = await request.form()
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
 
     def num(key: str) -> float | None:
         raw = str(form.get(key, "") or "").strip()
@@ -88,7 +90,7 @@ async def quick_create(request: Request, user=Depends(auth.require_user),
         "power_type": str(form.get("power_type", "emmetropia") or "emmetropia"),
         "notes": str(form.get("notes", "") or ""),
     }
-    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=1, fields=fields)
+    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=shop_id, fields=fields)
     db.commit()
     return redirect(f"/exams/{exam.id}")
 
@@ -102,6 +104,7 @@ def exams_list(request: Request, user=Depends(auth.require_user),
     doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
     return render(request, "exams.html", {
         "user": user, "rows": rows, "custs": custs, "doctors": doctors,
+        "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
         "page_title": "Eye Exams",
     })
 
@@ -118,6 +121,7 @@ def exam_new(request: Request, user=Depends(auth.require_user),
     optoms = [d for d in docs if d.speciality != "ophthalmologist"]
     return render(request, "exam_new.html", {
         "user": user, "custs": custs, "doctors": doctors, "optoms": optoms,
+        **shop_context(request, db, user, "examForm"),
         "f_customer": customer_id,
         "today": datetime.utcnow().strftime("%Y-%m-%d"),
         "page_title": "New Eye Exam",
@@ -152,7 +156,8 @@ async def exam_create(request: Request, user=Depends(auth.require_user),
         "occupation", "screen_hours", "outdoor_hours", "drives_night", "sports",
         "notes",
     ])
-    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=1,
+    exam = clinical.create_exam(db, customer_id=cust_id,
+                                shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
                                 doctor_id=doctor_id,
                                 optometrist_id=optometrist_id,
                                 exam_date=exam_date, fields=fields)
@@ -216,9 +221,11 @@ async def clrx_add(cid: int, request: Request, user=Depends(auth.require_user),
         "os_brand", "os_bc", "os_dia", "os_power", "os_axis",
         "od_add", "os_add", "wear_schedule", "fitter", "trial_given",
     ])
-    months = int((await request.form()).get("valid_months", 12) or 12)
+    form = await request.form()
+    months = int(form.get("valid_months", 12) or 12)
     now = datetime.utcnow()
-    rx = ContactLensRx(customer_id=cid, shop_id=1, issued_on=now,
+    rx = ContactLensRx(customer_id=cid, issued_on=now,
+                       shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
                        expires_on=now + timedelta(days=months * 30), **data)
     with txn() as t:
         db.add(rx)
@@ -242,6 +249,7 @@ def tickets(request: Request, user=Depends(auth.require_user),
     return render(request, "tickets.html", {
         "user": user, "rows": rows, "custs": custs, "customers": customers,
         "f_customer": customer_id, "page_title": "Service Tickets (Repairs)",
+        **shop_context(request, db, user, "ticketForm"),
     })
 
 
@@ -255,8 +263,9 @@ async def ticket_create(request: Request, user=Depends(auth.require_user),
     ])
     if not data.get("customer_id"):
         raise HTTPException(400, "customer required")
+    shop_id = posted_shop_id(request, db, user, (await request.form()).get("shop_id"))
     tk = ServiceTicket(number=next_number(db, ServiceTicket, "TCK"),
-                       shop_id=1, status="open", **data)
+                       shop_id=shop_id, status="open", **data)
     with txn() as t:
         db.add(tk)
         db.flush()
@@ -288,6 +297,7 @@ def lab_jobs(request: Request, user=Depends(auth.require_user),
     return render(request, "lab_jobs.html", {
         "user": user, "rows": rows, "custs": custs,
         "f_customer": customer_id, "page_title": "Lab Job Queue",
+        **shop_context(request, db, user, "labForm"),
         "customers": list(custs.values())})
 
 
@@ -304,7 +314,8 @@ async def lab_job_create(request: Request, user=Depends(auth.require_user),
     if isinstance(promised, str):
         from ..web import parse_date
         data["promised_on"] = parse_date(promised)
-    job = LabJob(number=next_number(db, LabJob, "JOB"), shop_id=1, **data)
+    shop_id = posted_shop_id(request, db, user, (await request.form()).get("shop_id"))
+    job = LabJob(number=next_number(db, LabJob, "JOB"), shop_id=shop_id, **data)
     with txn() as t:
         db.add(job)
         db.flush()
@@ -392,6 +403,7 @@ def insurance_home(request: Request, user=Depends(auth.require_user),
     return render(request, "insurance.html", {
         "user": user, "providers": providers, "claims": claims, "custs": custs,
         "f_customer": customer_id, "page_title": "Insurance Claims",
+        **shop_context(request, db, user, "claimForm"),
         "customers": list(custs.values())})
 
 
@@ -410,7 +422,8 @@ async def claim_create(request: Request, user=Depends(auth.require_user),
     claim = InsuranceClaim(
         number=next_number(db, InsuranceClaim, "CLM"),
         provider_id=provider_id, customer_id=int(form.get("customer_id", 0) or 0),
-        sale_id=sale_id, shop_id=1, billed=billed, patient_share=patient,
+        sale_id=sale_id, shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
+        billed=billed, patient_share=patient,
         status="submitted",
     )
     with txn() as t:
@@ -449,7 +462,9 @@ PURPOSE_COLORS = {                  # diary chip palette (dark chrome background
 }
 
 
-def _diary_ctx(db: Session, day: datetime, user) -> dict:
+def _diary_ctx(db: Session, day: datetime, user, shop_id: int) -> dict:
+    """One shop's day. Doctors can work in several shops, so their columns also
+    show bookings made elsewhere; the Unassigned column is this shop's only."""
     day_end = day + timedelta(days=1)
     appts = db.execute(
         select(Appointment).where(Appointment.slot >= day, Appointment.slot < day_end)
@@ -466,8 +481,10 @@ def _diary_ctx(db: Session, day: datetime, user) -> dict:
     bucket: dict[str, dict[int, Appointment]] = {f"d{d.id}": {} for d in doctors}
     bucket["x"] = {}
     day_offset_min = DAY_START * 60
+    doctor_ids = {d.id for d in doctors}
+    appts = [a for a in appts if a.shop_id == shop_id or a.doctor_id in doctor_ids]
     for a in appts:
-        key = f"d{a.doctor_id}" if a.doctor_id in {d.id for d in doctors} else "x"
+        key = f"d{a.doctor_id}" if a.doctor_id in doctor_ids else "x"
         idx = int(((a.slot - day).total_seconds() // 60 - day_offset_min) // SLOT_MIN)
         if 0 <= idx < n_slots:
             bucket[key][idx] = a
@@ -493,7 +510,8 @@ def appointments_day(request: Request, date: str = "",
     from ..web import parse_date
     day = (parse_date(date) if date
            else datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0))
-    ctx = _diary_ctx(db, day, user)
+    shop_ctx = shop_context(request, db, user, "quickBook")
+    ctx = _diary_ctx(db, day, user, shop_ctx["shop_id"]) | shop_ctx
     ctx["f_customer"] = customer_id
     return render(request, "appointments_day.html", ctx)
 
@@ -513,6 +531,7 @@ def appointments(request: Request, user=Depends(auth.require_user),
         "user": user, "rows": upcoming, "custs": custs, "doctors": doctors,
         "f_customer": customer_id,
         "today": today.strftime("%Y-%m-%d"), "page_title": "Appointments",
+        **shop_context(request, db, user, "apptForm"),
         "customers": list(custs.values()), "doctors_list": list(doctors.values())})
 
 
@@ -525,7 +544,8 @@ async def appointment_create(request: Request, user=Depends(auth.require_user),
     if not cust_id:
         raise HTTPException(400, "customer required")
     slot = datetime.strptime(form.get("slot", ""), "%Y-%m-%dT%H:%M")
-    appt = Appointment(customer_id=cust_id, shop_id=1,
+    appt = Appointment(customer_id=cust_id,
+                       shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
                        doctor_id=int(form["doctor_id"]) if form.get("doctor_id") else None,
                        slot=slot, purpose=form.get("purpose", "exam"),
                        status=form.get("status") or "booked",
@@ -626,6 +646,7 @@ def rx_list(request: Request, user=Depends(auth.require_user),
     return render(request, "prescriptions.html", {
         "user": user, "rows": rows, "custs": custs, "doctors": doctors,
         "counts": counts, "page_title": "Medical Prescriptions",
+        "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
     })
 
 
@@ -642,6 +663,7 @@ def rx_new(request: Request, user=Depends(auth.require_user),
     customer_id = request.query_params.get("customer_id")
     return render(request, "prescription_new.html", {
         "user": user, "custs": custs, "doctors": doctors, "meds": meds,
+        **shop_context(request, db, user, "rx-form"),
         "pre_exam": int(exam_id) if exam_id else "",
         "pre_customer": int(customer_id) if customer_id else "",
         "page_title": "New Medical Prescription",
@@ -683,7 +705,8 @@ async def rx_create(request: Request, user=Depends(auth.require_user),
         raise HTTPException(400, "at least one medicine or test is required")
     rx = MedicalPrescription(
         number=next_number(db, MedicalPrescription, "RX"),
-        customer_id=cust_id, doctor_id=doctor_id, shop_id=1, exam_id=exam_id,
+        customer_id=cust_id, doctor_id=doctor_id, exam_id=exam_id,
+        shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
         diagnosis=str(form.get("diagnosis", "") or ""),
         notes=str(form.get("notes", "") or ""),
     )

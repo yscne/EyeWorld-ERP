@@ -15,7 +15,7 @@
       <td class="num">{{ (l.qty * l.unit_cost)|money }}</td></tr>
   {% endfor %}
   </tbody><tfoot><tr><td colspan="4">Total</td><td class="num">{{ po.total|money }}</td></tr></tfoot></table>
-  {% if po.status in ('submitted', 'partial') %}
+  {% if po.status in ('submitted', 'partial') and may_use_shop(user, po.shop_id) %}
   <a class="btn mt" href="/purchasing/grn/{{ po.id }}">Receive goods</a>
   {% endif %}
 </div>
@@ -29,7 +29,7 @@
       <td>{{ g.created_at.strftime('%d/%m/%Y') if g.created_at else '' }}</td>
       <td>{{ shops[g.shop_id].name if g.shop_id in shops else g.shop_id }}</td>
       <td class="num">{{ g.total|money }}</td>
-      <td><a class="btn sm secondary" href="/purchasing/invoices/new?grn_id={{ g.id }}">Raise invoice</a></td></tr>
+      <td>{% if may_use_shop(user, g.shop_id) %}<a class="btn sm secondary" href="/purchasing/invoices/new?grn_id={{ g.id }}">Raise invoice</a>{% endif %}</td></tr>
   {% endfor %}
   </tbody></table>
   {% else %}<p class="muted">Nothing received yet — goods receipts will appear here.</p>{% endif %}
@@ -48,6 +48,6 @@
       <td><a class="btn sm secondary" href="/purchasing/invoices/{{ v.id }}">Open</a> <a class="btn sm" href="/purchasing/invoices/{{ v.id }}/print">Print</a></td></tr>
   {% endfor %}
   </tbody></table>
-  {% else %}<p class="muted">No supplier invoice yet — raise one from a GRN above or from <a href="/purchasing/invoices/new?po_id={{ po.id }}">PO lines</a>.</p>{% endif %}
+  {% else %}<p class="muted">No supplier invoice yet{% if may_use_shop(user, po.shop_id) %} — raise one from a GRN above or from <a href="/purchasing/invoices/new?po_id={{ po.id }}">PO lines</a>{% endif %}.</p>{% endif %}
 </div>
 {% endblock %}

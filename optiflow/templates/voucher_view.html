@@ -8,6 +8,7 @@
     <p class="muted">
       {{ v.mode }}{% if v.kind == 'contra' %} → {{ v.to_mode }}{% endif %}
       · {{ v.voucher_date.strftime('%d/%m/%Y') if v.voucher_date }}
+      {% if shop %} · shop <b>{{ shop.name }}</b>{% endif %}
       {% if v.party_id %} · {{ v.party_type }}: <b>{{ party }}</b>{% endif %}
       {% if ref %} · linked: {{ ref }}{% endif %}
     </p>

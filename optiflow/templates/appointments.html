@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Appointments <span class="sub">next 7 days</span></h1>
+<h1 class="page-title">Appointments <span class="sub">next 7 days</span>
+  {% include "_shop_pick.html" %}
+</h1>
 <div class="card diag-band" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
   <div><b>Appointment Diary</b>
     <span class="muted small" style="display:block">Gantt-style day view — one column per doctor, 30-minute slots</span></div>
@@ -8,7 +10,7 @@
 </div>
 <div class="card">
   <details{% if f_customer %} open{% endif %}><summary class="muted">+ Book appointment</summary>
-    <form method="post" action="/appointments" class="form-row mt">
+    <form method="post" action="/appointments" class="form-row mt" id="apptForm">
       <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/appointments">+ New customer</a></span></label>
         <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
       <div class="field"><label><span class="lbl-row"><span>Doctor</span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
@@ -22,10 +24,11 @@
 </div>
 <div class="card">
 {% if rows %}
-<table class="tbl"><thead><tr><th>Slot</th><th>Customer</th><th>Doctor</th><th>Purpose</th><th>Reminder</th><th>Status</th><th>Set</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>Slot</th><th>Shop</th><th>Customer</th><th>Doctor</th><th>Purpose</th><th>Reminder</th><th>Status</th><th>Set</th></tr></thead><tbody>
 {% for a in rows %}
 <tr>
   <td class="mono">{{ a.slot.strftime('%a %d %b %H:%M') }}</td>
+  <td>{{ all_shops[a.shop_id].code if a.shop_id in all_shops else '—' }}</td>
   <td><a href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else a.customer_id }}</a></td>
   <td>{{ doctors[a.doctor_id].name if a.doctor_id in doctors else '—' }}</td>
   <td>{{ a.purpose }}</td>

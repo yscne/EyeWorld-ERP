@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Customer, Supplier, Voucher
-from ..web import render, redirect
+from ..models import Customer, Shop, Supplier, Voucher
+from ..web import render, redirect, posted_shop_id, shop_context
 from ..services import vouchers as vsvc
 
 router = APIRouter()
@@ -24,6 +24,7 @@ def vouchers_page(request: Request, user=Depends(auth.require_user),
     rows = db.execute(q).scalars().all()
     return render(request, "vouchers.html", {
         "user": user, "rows": rows, "f_kind": kind,
+        "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
         "page_title": "Vouchers"})
 
 
@@ -39,7 +40,8 @@ def voucher_new(request: Request, user=Depends(auth.require_user),
                            .limit(200)).scalars().all()
     return render(request, "voucher_new.html", {
         "user": user, "accounts": accs, "customers": customers,
-        "suppliers": suppliers, "page_title": "New Voucher"})
+        "suppliers": suppliers, "page_title": "New Voucher",
+        **shop_context(request, db, user, "voucherForm")})
 
 
 @router.post("/vouchers/new")
@@ -54,9 +56,10 @@ async def voucher_create(request: Request, user=Depends(auth.require_user),
     except ValueError:
         raise HTTPException(400, "invalid counter lines")
     party_id = form.get("party_id")
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         v = vsvc.create_voucher(
-            db, shop_id=int(form.get("shop_id", 1) or 1),
+            db, shop_id=shop_id,
             kind=form.get("kind", "receipt"), mode=form.get("mode", "cash"),
             amount=float(form.get("amount", 0)), counter_lines=counter,
             user_id=user.id, party_type=form.get("party_type", ""),
@@ -80,7 +83,7 @@ def voucher_view(voucher_id: int, request: Request,
         raise HTTPException(404)
     lines = vsvc.voucher_lines(db, v)
     return render(request, "voucher_view.html", {
-        "user": user, "v": v, "lines": lines,
+        "user": user, "v": v, "lines": lines, "shop": db.get(Shop, v.shop_id),
         "party": vsvc.party_name(db, v), "ref": vsvc.linked_ref(db, v),
         "page_title": v.number})
 

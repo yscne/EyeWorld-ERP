@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">{{ 'Edit Quotation ' + q.number if q else 'New Quotation' }}</h1>
-<form method="post" action="/quotations" class="card form">
+<h1 class="page-title">{{ 'Edit Quotation ' + q.number if q else 'New Quotation' }}
+  {% if not q %}{% include "_shop_pick.html" %}{% elif shop %}<span class="shop-pick">{{ shop.name }}</span>{% endif %}
+</h1>
+{% set can_change = not q or may_use_shop(user, q.shop_id) %}
+{% if not can_change %}<div class="alert info">This quotation belongs to another shop, so your account can only view it.</div>{% endif %}
+<form method="post" action="/quotations" class="card form" id="quoteForm">
   <input type="hidden" name="id" value="{{ q.id if q else 0 }}">
   <div class="grid2">
     <label><span class="lbl-row"><span>Customer</span>{% if not q %}<a class="lbl-link" href="/customers/new?next=/quotations/new">+ New customer</a>{% endif %}</span>
@@ -58,7 +62,7 @@
     </tbody>
   </table>
   <div class="actions">
-    <button class="btn primary">Save Quotation</button>
+    {% if can_change %}<button class="btn primary">Save Quotation</button>{% endif %}
     {% if q %}<a class="btn ghost" href="/quotations/{{ q.id }}">Cancel</a>{% endif %}
   </div>
 </form>
@@ -70,7 +74,7 @@
     <a class="btn secondary" href="/quotations/{{ q.id }}/print" target="_blank">🖨 Print</a>
     <a class="btn secondary" href="/quotations/{{ q.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
   </div>
-  {% if q.status == 'open' %}
+  {% if q.status == 'open' and can_change %}
   <div class="actions">
     <form method="post" action="/quotations/{{ q.id }}/status"><input type="hidden" name="status" value="won"><button class="btn success">Mark Won</button></form>
     <form method="post" action="/quotations/{{ q.id }}/status" data-confirm="Mark this quotation as lost? It can no longer be converted." data-confirm-title="Mark lost"><input type="hidden" name="status" value="lost"><button class="btn secondary">Mark Lost</button></form>

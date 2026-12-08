@@ -12,6 +12,7 @@
   <p>Collected so far: <b>{{ paid|inr }}</b>{% if applied %} · advance applied: <b>{{ applied|inr }}</b>{% endif %}
      · Balance: <b>{{ (sale.total - paid - applied)|inr }}</b></p>
 </div>
+{% if may_use_shop(user, sale.shop_id) %}
 <div class="card form">
   <h3>Add payment</h3>
   <form method="post" action="/payments/{{ sale.id }}" class="grid2">
@@ -22,4 +23,5 @@
     <label>&nbsp;<button class="btn primary">Record Payment</button></label>
   </form>
 </div>
+{% else %}<div class="alert info">This sale belongs to another shop, so your account can only view it.</div>{% endif %}
 {% endblock %}

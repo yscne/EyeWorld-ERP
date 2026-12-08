@@ -25,7 +25,8 @@ from ..models import (Account, BankTx, Budget, ChangeLog, CommunicationLog,
 from ..services import accounting, phase7
 from ..services.common import next_number
 from ..services.sync_capture import capture, txn
-from ..web import redirect, render, parse_date
+from ..web import (redirect, render, parse_date, posted_shop_id, require_shop,
+                   shop_context)
 
 router = APIRouter()
 
@@ -388,7 +389,8 @@ def messages_page(request: Request, user=Depends(auth.require_user),
                            .order_by(Customer.name)).scalars().all()
     return render(request, "messages.html", {
         "user": user, "templates": templates_, "logs": logs,
-        "customers": customers, "page_title": "Customer Messages"})
+        "customers": customers, "page_title": "Customer Messages",
+        **shop_context(request, db, user, "msgForm")})
 
 
 @router.post("/messages/templates")
@@ -422,13 +424,14 @@ async def message_send(request: Request, user=Depends(auth.require_user),
     for _k, _v in (("{name}", cust.name or ""), ("{shop}", config.app_identity()["name"]),
                    ("{number}", getattr(cust, "phone", "") or ""), ("{total}", "")):
         body = body.replace(_k, str(_v))
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     ml = MessageLog(customer_id=cust.id, template_code=tmpl.code,
                     channel=cust.preferred_channel or "sms", body=body,
-                    status="sent", shop_id=1)
+                    status="sent", shop_id=shop_id)
     db.add(ml)
     db.flush()
     capture(db, ml)
-    cl = CommunicationLog(customer_id=cust.id, shop_id=1, channel="message",
+    cl = CommunicationLog(customer_id=cust.id, shop_id=shop_id, channel="message",
                           direction="out", note=body, staff_id=user.id)
     db.add(cl)
     db.flush()
@@ -515,6 +518,7 @@ def feedback_page(request: Request, user=Depends(auth.require_user),
                            .order_by(Customer.name)).scalars().all()
     return render(request, "feedback.html", {
         "user": user, "rows": rows, "avg": avg, "customers": customers,
+        **shop_context(request, db, user, "fbForm"),
         "page_title": "Customer Feedback"})
 
 
@@ -527,7 +531,7 @@ async def feedback_create(request: Request, user=Depends(auth.require_user),
     if cid and 1 <= rating <= 5:
         fb = CustomerFeedback(customer_id=cid, rating=rating,
                               comment=str(form.get("comment", "") or ""),
-                              shop_id=1)
+                              shop_id=posted_shop_id(request, db, user, form.get("shop_id")))
         db.add(fb)
         db.flush()
         capture(db, fb)
@@ -540,9 +544,8 @@ async def feedback_create(request: Request, user=Depends(auth.require_user),
 def counts_page(request: Request, user=Depends(auth.require_user),
                 db: Session = Depends(get_main_session)):
     rows = db.execute(select(StockCount).order_by(StockCount.id.desc()).limit(50)).scalars().all()
-    shops = db.execute(select(Shop)).scalars().all()
     return render(request, "counts.html", {
-        "user": user, "rows": rows, "shops": shops,
+        "user": user, "rows": rows, **shop_context(request, db, user),
         "page_title": "Stock Counts"})
 
 
@@ -550,7 +553,7 @@ def counts_page(request: Request, user=Depends(auth.require_user),
 async def count_new(request: Request, user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
     form = await request.form()
-    shop_id = int(form.get("shop_id", 1) or 1)
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     sc = StockCount(number=next_number(db, StockCount, "CNT"), shop_id=shop_id,
                     created_by=user.id)
     db.add(sc)
@@ -581,7 +584,7 @@ def count_view(cid: int, request: Request, user=Depends(auth.require_user),
                           "system_qty": sys_qty, "counted_qty": sys_qty,
                           "unit_cost": p.cost, "variance": 0.0})
     return render(request, "count_view.html", {
-        "user": user, "sc": sc, "lines": lines,
+        "user": user, "sc": sc, "lines": lines, "shop": db.get(Shop, sc.shop_id),
         "page_title": f"Count {sc.number}"})
 
 
@@ -592,6 +595,7 @@ async def count_save(cid: int, request: Request, user=Depends(auth.require_user)
     sc = db.get(StockCount, cid)
     if not sc or sc.status != "open":
         raise HTTPException(400, "count not open")
+    require_shop(user, sc.shop_id)
     old = json.loads(sc.lines_json or "[]")
     if old:
         lines = []
@@ -642,14 +646,16 @@ def count_post(cid: int, user=Depends(auth.require_user),
         raise HTTPException(404)
     if sc.status != "open":
         raise HTTPException(400, "already posted")
+    require_shop(user, sc.shop_id)
     result = phase7.post_stock_count(db, sc, user_id=user.id)
     db.commit()
     return redirect(f"/counts/{sc.id}?posted=1")
 
 
 @router.get("/reorder")
-def reorder_page(request: Request, shop: int = 1, user=Depends(auth.require_user),
+def reorder_page(request: Request, shop: int = 0, user=Depends(auth.require_user),
                  db: Session = Depends(get_main_session)):
+    shop = shop or shop_context(request, db, user)["shop_id"]
     rows = phase7.reorder_suggestions(db, shop)
     shops = db.execute(select(Shop)).scalars().all()
     return render(request, "reorder.html", {

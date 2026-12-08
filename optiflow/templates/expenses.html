@@ -1,18 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Expenses <span class="sub">rent, bills, pantry, petty cash — every spend is a numbered voucher with a journal entry</span></h1>
+<h1 class="page-title">Expenses <span class="sub">rent, bills, pantry, petty cash — every spend is a numbered voucher with a journal entry</span>
+  {% if user.role in ("admin", "manager") %}{% include "_shop_pick.html" %}{% endif %}
+</h1>
 
 {% if user.role in ("admin", "manager") %}
 <div class="form-row" style="align-items:stretch">
   <div class="card" style="flex:2">
     <h3>Record an expense</h3>
-    <form method="post" action="/expenses/new">
+    <form method="post" action="/expenses/new" id="expenseForm">
       <div class="form-row">
-        <div class="field"><label>Shop</label>
-          <select name="shop_id">
-            {% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}
-          </select>
-        </div>
         <div class="field"><label>Category</label>
           <select name="category">
             {% for val, label in categories %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
@@ -48,9 +45,10 @@
   </div>
 
   <div class="card" style="flex:1">
-    <h3>Petty cash <span class="badge info">{{ petty_bal|money }} on hand</span></h3>
+    <h3>Petty cash <span class="badge info"><span id="pettyBal">{{ petty_bal[shop_id]|money }}</span> on hand</span></h3>
+    <p class="muted small">Each shop has its own fund. This is the one for the shop picked at the top.</p>
     <form method="post" action="/petty/topup">
-      <input type="hidden" name="shop_id" value="1">
+      <input type="hidden" name="shop_id" class="shop-field" value="{{ shop_id }}">
       <div class="form-row">
         <div class="field"><label>Top-up from bank</label>
           <input name="amount" type="number" step="0.01" min="0.01" placeholder="1000.00" required style="width:120px">
@@ -62,7 +60,7 @@
     </form>
     <hr>
     <form method="post" action="/petty/spend">
-      <input type="hidden" name="shop_id" value="1">
+      <input type="hidden" name="shop_id" class="shop-field" value="{{ shop_id }}">
       <div class="form-row">
         <div class="field"><label>Category</label>
           <select name="category">
@@ -81,6 +79,12 @@
     </form>
   </div>
 </div>
+<script>
+const PETTY = {{ petty_bal | tojson }};
+document.getElementById('shopSel').addEventListener('change', e => {
+  document.getElementById('pettyBal').textContent = PETTY[e.target.value].toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+});
+</script>
 {% endif %}
 
 <div class="card">
@@ -89,7 +93,7 @@
     <div class="field">
       <select name="shop">
         <option value="0">All shops</option>
-        {% for s in shops %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }}</option>{% endfor %}
+        {% for s in all_shops.values() %}<option value="{{ s.id }}" {% if shop_sel == s.id %}selected{% endif %}>{{ s.code }}</option>{% endfor %}
       </select>
     </div>
     <div class="field">
@@ -107,7 +111,7 @@
       <tr>
         <td class="mono">{{ e.number }}</td>
         <td>{{ e.spent_on.strftime("%d/%m/%Y") }}</td>
-        <td>SH{{ "%02d"|format(e.shop_id) }}</td>
+        <td>{{ all_shops[e.shop_id].code if e.shop_id in all_shops else '—' }}</td>
         <td>{{ e.category }}</td>
         <td>{{ e.vendor or "—" }}</td>
         <td class="muted">{{ e.description[:55] }}</td>

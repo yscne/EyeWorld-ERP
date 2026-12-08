@@ -14,7 +14,7 @@ from .. import auth
 from ..db import get_main_session
 from ..services import india, phase8
 from ..services.sync_capture import capture
-from ..web import render, parse_date
+from ..web import parse_date, posted_shop_id, render, require_shop, shop_context
 
 router = APIRouter()
 
@@ -43,13 +43,14 @@ def quotation_new(request: Request, user=Depends(auth.require_user),
     return render(request, "quotation_form.html", {
         "user": user, "customers": customers, "products": products,
         "q": None, "lines": [], "f_customer": customer_id,
+        **shop_context(request, db, user, "quoteForm"),
         "page_title": "New Quotation"})
 
 
 @router.get("/quotations/{qid}")
 def quotation_view(qid: int, request: Request, user=Depends(auth.require_user),
                    db: Session = Depends(get_main_session)):
-    from ..models import Customer, Product, Quotation, QuotationLine
+    from ..models import Customer, Product, Quotation, QuotationLine, Shop
     q = db.get(Quotation, qid)
     if not q:
         raise HTTPException(404)
@@ -60,6 +61,7 @@ def quotation_view(qid: int, request: Request, user=Depends(auth.require_user),
     cust = db.get(Customer, q.customer_id) if q.customer_id else None
     return render(request, "quotation_form.html", {
         "user": user, "q": q, "lines": lines, "products": products,
+        "shop": db.get(Shop, q.shop_id),
         "customers": [cust] if cust else [],
         "page_title": f"Quotation {q.number or q.id}"})
 
@@ -100,10 +102,13 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
     from ..models import Quotation, QuotationLine, Shop
     form = await request.form()
     qid = int(form.get("id", 0) or 0)
-    from ..web import posted_shop_id
-    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     q = db.get(Quotation, qid) if qid else Quotation()
-    if not qid:
+    if not q:
+        raise HTTPException(404, "quotation not found")
+    if qid:
+        require_shop(user, q.shop_id)
+    else:
+        shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
         q.shop_id = shop_id
         seq = (db.execute(select(func.count(Quotation.id)).where(
             Quotation.shop_id == shop_id)).scalar() or 0) + 1
@@ -182,6 +187,7 @@ async def quotation_status(qid: int, request: Request, user=Depends(auth.require
     q = db.get(Quotation, qid)
     if not q:
         raise HTTPException(404)
+    require_shop(user, q.shop_id)
     q.status = str(form.get("status", "open"))
     capture(db, q, "update")
     db.commit()
@@ -198,6 +204,7 @@ def quotation_convert(qid: int, user=Depends(auth.require_user),
     q = db.get(Quotation, qid)
     if not q or q.sale_id or q.order_id or q.status == "lost":
         raise HTTPException(404, "quotation not found, lost, or already converted")
+    require_shop(user, q.shop_id)
     lines = db.execute(select(QuotationLine).where(
         QuotationLine.quotation_id == q.id)).scalars().all()
     items = [
@@ -250,6 +257,10 @@ async def payment_add(sale_id: int, request: Request, user=Depends(auth.require_
     from ..models import Sale
     from ..services import orders as order_svc
     form = await request.form()
+    sale = db.get(Sale, sale_id)
+    if not sale:
+        raise HTTPException(404, "sale not found")
+    require_shop(user, sale.shop_id)
     try:
         order_svc.settle_receivable(
             db, sale_id=sale_id, amount=float(form.get("amount", 0) or 0),
@@ -272,6 +283,7 @@ def advances_page(request: Request, user=Depends(auth.require_user),
     custs = {c.id: c for c in db.execute(select(Customer)).scalars().all()}
     return render(request, "advances.html", {
         "user": user, "rows": rows, "customers": custs, "f_customer": customer_id,
+        **shop_context(request, db, user, "advForm"),
         "page_title": "Customer Advances"})
 
 
@@ -281,9 +293,10 @@ async def advance_add(request: Request, user=Depends(auth.require_user),
     """Accounted advance collection (cash/bank in vs customer deposits)."""
     from ..services import orders as order_svc
     form = await request.form()
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         order_svc.add_advance(
-            db, shop_id=int(form.get("shop_id", 1) or 1),
+            db, shop_id=shop_id,
             customer_id=int(form.get("customer_id", 0) or 0),
             amount=float(form.get("amount", 0) or 0),
             method=form.get("method", "cash"),
@@ -313,8 +326,10 @@ def credit_notes_page(request: Request, user=Depends(auth.require_user),
 def credit_note_new(request: Request, user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
     from ..models import Sale, Customer
-    sales = db.execute(select(Sale).where(Sale.status.in_(["completed", "partially_refunded"]))
-                       .order_by(Sale.created_at.desc()).limit(100)).scalars().all()
+    stmt = select(Sale).where(Sale.status.in_(["completed", "partially_refunded"]))
+    if user.shop_id:
+        stmt = stmt.where(Sale.shop_id == user.shop_id)
+    sales = db.execute(stmt.order_by(Sale.created_at.desc()).limit(100)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
     return render(request, "credit_note_form.html", {
         "user": user, "sales": sales, "custs": custs, "page_title": "New Credit Note"})
@@ -330,6 +345,7 @@ async def credit_note_create(request: Request, user=Depends(auth.require_user),
     sale = db.get(Sale, int(form.get("sale_id", 0) or 0))
     if not sale:
         raise HTTPException(400, "sale required")
+    require_shop(user, sale.shop_id)
     reason = str(form.get("reason", "") or "").strip()
     err = validate_narration(reason, "Return reason")
     if err:
@@ -579,11 +595,9 @@ def camps_page(request: Request, user=Depends(auth.require_user),
     for camp in rows:
         cl = [x for x in leads if x.camp_id == camp.id]
         stats[camp.id] = {"leads": len(cl), "converted": sum(1 for x in cl if x.converted)}
-    from ..models import Shop
-    shops = db.execute(select(Shop).order_by(Shop.code)).scalars().all()
     return render(request, "camps.html", {
         "user": user, "rows": rows, "leads": leads, "corps": corps, "stats": stats,
-        "shops": shops, "page_title": "Eye Camps"})
+        **shop_context(request, db, user), "page_title": "Eye Camps"})
 
 
 @router.post("/camps")
@@ -595,7 +609,7 @@ async def camp_save(request: Request, user=Depends(auth.require_user),
     ed = str(form.get("end_date", "") or "")
     camp = Camp(name=str(form.get("name", "") or "Camp"),
                 kind=str(form.get("kind", "community")),
-                shop_id=int(form.get("shop_id", 1) or 1),
+                shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
                 corporate_id=int(form.get("corporate_id", 0) or 0) or None,
                 location=str(form.get("location", "") or ""),
                 start_date=parse_date(sd) if sd else datetime.utcnow(),
@@ -702,6 +716,7 @@ def subscriptions_page(request: Request, user=Depends(auth.require_user),
     return render(request, "subscriptions.html", {
         "user": user, "rows": rows, "customers": custs, "prods": prods,
         "f_customer": customer_id, "due_soon": due_soon,
+        **shop_context(request, db, user, "subForm"),
         "page_title": "Contact Lens Subscriptions"})
 
 
@@ -714,7 +729,7 @@ async def subscription_save(request: Request, user=Depends(auth.require_user),
     sub = ContactLensSubscription(
         customer_id=int(form.get("customer_id", 0) or 0),
         product_id=int(form.get("product_id", 0) or 0),
-        shop_id=int(form.get("shop_id", 1) or 1),
+        shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
         cycle_months=int(form.get("cycle_months", 1) or 1),
         qty_per_cycle=float(form.get("qty_per_cycle", 1) or 1),
         next_due=parse_date(nd) if nd else datetime.utcnow())

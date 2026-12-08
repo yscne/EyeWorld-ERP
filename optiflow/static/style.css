@@ -769,7 +769,10 @@ input:focus, select:focus, textarea:focus {
 .chk input { accent-color: var(--brand); }
 
 /* ---- technician quick-entry steppers ---- */
+@media (min-width: 901px) { .grid.quick-cols { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+.quick-card { container-type: inline-size; }
 .quick-grid th { text-align: center; }
+.quick-grid th, .quick-grid td { padding-left: 4px; padding-right: 4px; }
 .quick-grid th:first-child, .quick-grid td:first-child { text-align: left; width: 42px; }
 .quick-grid .step-row { display: flex; align-items: center; justify-content: center; gap: 4px; }
 .step-btn {
@@ -778,6 +781,11 @@ input:focus, select:focus, textarea:focus {
 }
 .step-btn:hover { background: var(--brand-soft); }
 .step-input { width: 72px; text-align: center; }
+/* narrow card: + above the number, − below it */
+@container (max-width: 590px) {
+  .quick-grid .step-row { flex-direction: column-reverse; }
+  .quick-grid .step-input { width: 100%; max-width: 72px; min-width: 0; padding-left: 4px; padding-right: 4px; }
+}
 .quick-grid input[type=hidden] { display: none; }
 .form-row .grow { flex: 1; }
 .grid-form { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 10px; }
@@ -845,10 +853,10 @@ td.empty, .empty { color: var(--muted); font-style: italic; padding: 1.2rem; tex
 
 /* ---- Public shop (CX) ---- */
 .shop-wrap { max-width: 1180px; margin: 0 auto; padding: 18px 22px 40px; }
-.shop-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.shop-nav { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .shop-nav .brand { font-weight: 700; font-size: 18px; color: var(--ink); }
 .shop-nav .brand small { color: var(--muted); font-weight: 500; margin-left: 6px; }
-.shop-nav nav { display: flex; gap: 14px; align-items: center; }
+.shop-nav nav { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .shop-nav a { text-decoration: none; color: var(--ink); font-size: 14px; }
 .shop-nav a.cta { background: var(--brand); color: #fff; padding: 8px 16px; border-radius: 999px; font-weight: 600; }
 .shop-foot { margin-top: 34px; color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; }
@@ -962,8 +970,9 @@ td.empty, .empty { color: var(--muted); font-style: italic; padding: 1.2rem; tex
 .diag-sub { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 .diag-link { font-size: 12.5px; color: var(--ink); text-decoration: none; font-weight: 500; }
 .diag-link:hover { color: #b8621d; text-decoration: underline; }
-.diag-nav { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-.diag-nav input[type="date"] {
+.diag-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.diag-nav #diaryDate {
+  width: 130px;
   border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px 10px;
   font: inherit; color: var(--ink); background: var(--panel);
 }
@@ -1022,6 +1031,7 @@ tr.dg-lunch .dg-cell.dg-free { background: repeating-linear-gradient(45deg, #f6f
 .dg-appt[data-status="cancelled"] .dg-cust, .dg-appt[data-status="no_show"] .dg-cust { text-decoration: line-through; }
 .dg-cust { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); text-decoration: none; margin-top: 2px; }
 .dg-cust:hover { color: #b8621d; }
+.dg-shop { font-size: 11px; color: var(--muted); }
 .dg-acts form { display: flex; gap: 4px; margin-top: 4px; align-items: center; }
 .dg-acts select { font-size: 10.5px; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line-strong); max-width: 110px; }
 .btn.xs { padding: 2px 9px; font-size: 10.5px; border-radius: 999px; }

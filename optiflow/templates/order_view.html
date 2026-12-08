@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% set can_change = order.status in ('open', 'partial') and may_use_shop(user, order.shop_id) %}
 <script>
 function deliverGuard(form) {
   const inputs = form.querySelectorAll('input[name^="deliver_"]');
@@ -32,11 +33,12 @@ function deliverGuard(form) {
   <a class="btn secondary" href="/orders">← All orders</a>
   <a class="btn secondary" href="/orders/{{ order.id }}/print" target="_blank">🖨 Print</a>
   <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel</a>
-  {% if can_procure and shorts and order.status not in ('cancelled', 'completed') %}
+  {% if can_procure and shorts and can_change %}
   <a class="btn primary" href="/orders/{{ order.id }}/procure">🛒 Create Purchases</a>
   {% endif %}
 </div>
 
+{% if order.status in ('open', 'partial') and not can_change %}<div class="alert info">This order belongs to {{ shop.name if shop else 'another shop' }}, so your account can only view it.</div>{% endif %}
 <div class="stat-row">
   <div class="stat"><span class="stat-label">Order Value</span><span class="stat-value">{{ order.total|inr_plain }}</span></div>
   <div class="stat"><span class="stat-label">Invoiced</span><span class="stat-value">{{ order.amount_paid|inr_plain }}</span></div>
@@ -45,7 +47,7 @@ function deliverGuard(form) {
   <div class="stat"><span class="stat-label">Customer Advance Balance</span><span class="stat-value {{ 'ok' if adv_balance > 0 else '' }}">{{ adv_balance|inr_plain }}</span></div>
 </div>
 
-{% if order.status in ('open', 'partial') %}
+{% if can_change %}
 <div class="card no-print">
   <h3>Collect part payment (advance)</h3>
   <p class="muted small">Money taken now is booked as a customer advance (dr cash/bank, cr customer deposits) and consumed first when the order is delivered and invoiced.</p>
@@ -106,14 +108,14 @@ function deliverGuard(form) {
 
 <div class="card">
   <h3>Lines</h3>
-  {% if order.status in ('open', 'partial') %}
+  {% if can_change %}
   <form method="post" action="/orders/{{ order.id }}/deliver"
         onsubmit="return deliverGuard(this)">
   {% endif %}
   <table class="grid">
-    <thead><tr><th>Item</th><th>Optical details</th><th class="num">Ordered</th><th class="num">Delivered</th>
+    <thead><tr><th>Item</th><th class="num">Ordered</th><th class="num">Delivered</th>
       <th class="num">Price</th><th class="num">Tax %</th><th class="num">Line Total</th>
-      {% if order.status in ('open', 'partial') %}<th class="num">Deliver Now</th>{% endif %}</tr></thead>
+      {% if can_change %}<th class="num">Deliver Now</th>{% endif %}</tr></thead>
     <tbody>
       {% for l in lines %}
       <tr>
@@ -133,9 +135,9 @@ function deliverGuard(form) {
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.0f"|format(l.delivered_qty) }}</td>
         <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
-        <td class="num">{{ l.tax_rate }}</td>
+        <td class="num">{{ '%g'|format((l.tax_rate or 0) * 100) }}</td>
         <td class="num">{{ "%.2f"|format(l.line_total) }}</td>
-        {% if order.status in ('open', 'partial') %}
+        {% if can_change %}
         <td class="num">
           {% set pend = l.qty - l.delivered_qty %}
           {% if pend > 0 %}
@@ -147,7 +149,7 @@ function deliverGuard(form) {
       {% endfor %}
     </tbody>
   </table>
-  {% if order.status in ('open', 'partial') %}
+  {% if can_change %}
     <div class="actions mt">
       <button class="btn primary">Deliver &amp; Invoice</button>
       <span class="muted">Each delivery creates a tax invoice and applies any customer advance automatically.</span>
@@ -177,7 +179,7 @@ function deliverGuard(form) {
 </div>
 {% endif %}
 
-{% if order.status in ('open', 'partial') and cust %}
+{% if can_change and cust %}
 <div class="card">
   <h3>Take an advance on this order</h3>
   <form method="post" action="/advances/add" class="form-row">
@@ -193,7 +195,7 @@ function deliverGuard(form) {
 </div>
 {% endif %}
 
-{% if order.status in ('open', 'partial') %}
+{% if can_change %}
 <div class="card">
   <form method="post" action="/orders/{{ order.id }}/cancel"
         data-confirm="Cancel this order? Nothing has been booked to the ledger.">

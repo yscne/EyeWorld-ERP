@@ -20,19 +20,20 @@
 </form>
 
 <table class="grid">
-  <thead><tr><th>Number</th><th>Kind</th><th>Mode</th><th>Date</th><th>Note</th><th class="num">Amount</th></tr></thead>
+  <thead><tr><th>Number</th><th>Kind</th><th>Mode</th><th>Shop</th><th>Date</th><th>Note</th><th class="num">Amount</th></tr></thead>
   <tbody>
   {% for v in rows %}
     <tr>
       <td><a href="/vouchers/{{ v.id }}"><b>{{ v.number }}</b></a></td>
       <td><span class="badge {{ 'ok' if v.kind == 'receipt' else ('warn' if v.kind == 'payment' else 'info') }}">{{ v.kind }}</span></td>
       <td>{{ v.mode }}{% if v.kind == 'contra' %} → {{ v.to_mode }}{% endif %}</td>
+      <td>{{ all_shops[v.shop_id].code if v.shop_id in all_shops else '—' }}</td>
       <td>{{ v.voucher_date.strftime('%d/%m/%Y') if v.voucher_date }}</td>
       <td>{{ v.note or '—' }}</td>
       <td class="num">{{ v.amount|inr_plain }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="6" class="empty">No vouchers yet.</td></tr>
+    <tr><td colspan="7" class="empty">No vouchers yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

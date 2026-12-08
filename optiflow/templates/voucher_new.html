@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">New Voucher</h1>
+<h1 class="page-title">New Voucher
+  {% include "_shop_pick.html" %}
+</h1>
 <div class="card" style="max-width:760px">
   <form method="post" action="/vouchers/new" id="voucherForm">
     <div class="form-row">

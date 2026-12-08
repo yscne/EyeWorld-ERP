@@ -132,9 +132,32 @@ def current_shop_id(request: Request, shops: list) -> int:
     return wanted if wanted in ids else min(ids, default=1)
 
 
+def shop_context(request: Request, db, user, form_id: str = "") -> dict:
+    """What _shop_pick.html needs, plus every shop by id for naming the shop in lists."""
+    from sqlalchemy import select
+    from .models import Shop
+    shops = selling_shops(db, user)
+    return {"shops": shops, "shop_id": current_shop_id(request, shops), "shop_form": form_id,
+            "all_shops": {s.id: s for s in db.execute(select(Shop).order_by(Shop.id)).scalars()}}
+
+
+def may_use_shop(user, shop_id) -> bool:
+    """False when the user is tied to one shop and this is not it."""
+    return not user.shop_id or user.shop_id == shop_id
+
+
+templates.env.globals["may_use_shop"] = may_use_shop
+
+
+def require_shop(user, shop_id) -> None:
+    """Guard for acting on something that already belongs to a shop."""
+    if not may_use_shop(user, shop_id):
+        raise HTTPException(403, "This belongs to another shop. Your account can only make changes in its own shop.")
+
+
 def posted_shop_id(request: Request, db, user, raw) -> int:
-    """Shop a sale, order, shift or stock correction is being saved for. Never swaps a refused
-    shop for another one: that would move the wrong shop's stock and cash."""
+    """Shop a new document or record is being saved for. Never swaps a refused shop for
+    another one: that would move the wrong shop's stock and cash."""
     shops = selling_shops(db, user)
     if raw in (None, "", 0, "0"):
         return current_shop_id(request, shops)

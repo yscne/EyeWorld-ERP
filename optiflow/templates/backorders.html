@@ -28,7 +28,7 @@
   <td class="mono">{% if b.sale_id %}#{{ b.sale_id }}{% else %}—{% endif %}</td>
   <td><span class="badge {{ 'warn' if b.status == 'open' else 'info' }}">{{ b.status }}</span></td>
   <td>
-    {% if b.status == 'open' %}
+    {% if b.status == 'open' and may_use_shop(user, b.shop_id) %}
     <form method="post" action="/backorders/{{ b.id }}/cancel" style="display:inline">
       <button class="btn sm" title="Cancel backorder">✕</button>
     </form>

@@ -121,11 +121,10 @@ function applyShop() {
     ? `Shift #${shift.id} open (float ${shift.float.toFixed(2)})` : 'No open shift';
   document.getElementById('shiftOpenCard').hidden = !!shift;
   document.getElementById('shiftCloseBox').hidden = !shift;
-  document.querySelectorAll('.shop-field').forEach(i => { i.value = shopSel.value; });
   document.getElementById('searchResults').innerHTML = '';
   renderCart();
 }
-shopSel.addEventListener('change', () => { rememberShop(); applyShop(); });
+shopSel.addEventListener('change', applyShop);
 
 function stockPill(stock) {
   if (stock === null) return '';

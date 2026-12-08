@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..db import get_main_session
-from ..models import Appointment, Customer, Product
+from ..models import Appointment, Customer, Product, Shop
 from ..security import RateLimiter, client_ip
 from ..web import _product_img, templates
 
@@ -117,21 +117,30 @@ def shop_3d(request: Request, db: Session = Depends(get_main_session)):
         "rows": rows, "hero": "/static/img/cx/showroom.jpeg"})
 
 
+def _open_shops(db: Session) -> list[Shop]:
+    return list(db.execute(select(Shop).where(Shop.active == True).order_by(Shop.id)).scalars())  # noqa: E712
+
+
 @router.get("/shop/book", response_class=HTMLResponse)
-def shop_book_form(request: Request):
+def shop_book_form(request: Request, db: Session = Depends(get_main_session)):
     _ensure_storefront_enabled()
-    return templates.TemplateResponse(request, "shop_book.html", {"error": ""})
+    return templates.TemplateResponse(request, "shop_book.html", {"error": "", "shops": _open_shops(db)})
 
 
 @router.post("/shop/book")
 async def shop_book_submit(request: Request, db: Session = Depends(get_main_session)):
     _ensure_storefront_enabled()
     form = await request.form()
+    shops = _open_shops(db)
+    visit = next((s.id for s in shops if str(s.id) == form.get("shop_id")), None)
+    if visit is None and len(shops) == 1:
+        visit = shops[0].id
     # Honeypot trap for automated spam bots
     if str(form.get("website", "") or "").strip():
         return RedirectResponse("/shop/booked", status_code=303)
     if not _booking_limiter.allow(client_ip(request)):
         return templates.TemplateResponse(request, "shop_book.html", {
+            "shops": shops,
             "error": "Too many booking requests from your connection. Please try again later."},
             status_code=429)
     name = str(form.get("name", "")).strip()
@@ -141,7 +150,10 @@ async def shop_book_submit(request: Request, db: Session = Depends(get_main_sess
     service = str(form.get("service", "Eye Exam")).strip()
     if not name or len(digits) < 7 or len(digits) > 15:
         return templates.TemplateResponse(request, "shop_book.html", {
-            "error": "Please provide your name and a valid phone number."})
+            "shops": shops, "error": "Please provide your name and a valid phone number."})
+    if visit is None and shops:
+        return templates.TemplateResponse(request, "shop_book.html", {
+            "shops": shops, "error": "Please choose the shop you want to visit."})
     cust = db.execute(select(Customer).where(Customer.phone == phone)
                       ).scalars().first()
     if not cust:
@@ -149,7 +161,7 @@ async def shop_book_submit(request: Request, db: Session = Depends(get_main_sess
                         notes=f"Web inquiry {datetime.utcnow():%Y-%m-%d}")
         db.add(cust)
         db.flush()
-    ap = Appointment(customer_id=cust.id, slot=_parse_when(when),
+    ap = Appointment(customer_id=cust.id, shop_id=visit or 1, slot=_parse_when(when),
                      purpose="exam" if "exam" in service.lower() else "consult",
                      status="booked", notes=f"Booked from storefront by {name}")
     db.add(ap)

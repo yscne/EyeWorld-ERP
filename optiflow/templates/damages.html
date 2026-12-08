@@ -83,7 +83,7 @@ write-off confirms the loss, recovery reverses it when goods come back.</p>
     <td>{{ d.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
     <td class="muted">{{ d.note }}</td>
     <td>
-      {% if d.status == 'recorded' %}
+      {% if d.status == 'recorded' and may_use_shop(user, d.shop_id) %}
       <form method="post" action="/inventory/damages/{{ d.id }}/writeoff" class="inline"
             data-confirm="Write off {{ d.number }}? The loss of {{ (d.qty * d.unit_cost)|money }} is confirmed in the books and cannot be reversed (except by a recovery).">
         <button class="btn sm" title="Confirm the loss in the books">Write off</button></form>
@@ -99,7 +99,6 @@ write-off confirms the loss, recovery reverses it when goods come back.</p>
 
 <script src="/static/vendor/echarts.min.js"></script>
 <script>
-  document.getElementById('shopSel').addEventListener('change', rememberShop);
   const DMG = {{ totals | tojson }};
   const el = document.getElementById('ch-damage');
   if (el) {

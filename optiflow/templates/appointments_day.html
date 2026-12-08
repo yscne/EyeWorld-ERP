@@ -8,6 +8,7 @@
       <a class="diag-link" href="/appointments">≡ list view</a></div>
   </div>
   <div class="diag-nav">
+    {% include "_shop_pick.html" %}
     <a class="btn sm ghost" href="/appointments/day?date={{ prev_day }}">‹ Prev</a>
     <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" id="diaryDate" value="{{ day_iso|dmy if day_iso else '' }}">
     <a class="btn sm ghost" href="/appointments/day?date={{ next_day }}">Next ›</a>
@@ -56,6 +57,7 @@
           <span class="dg-st">{{ {'booked':'Booked','in_progress':'In Progress','completed':'Completed','no_show':'No-show','cancelled':'Cancelled'}[a.status] }}</span>
         </div>
         <a class="dg-cust" href="/customers/{{ a.customer_id }}">{{ custs[a.customer_id].name if a.customer_id in custs else 'Customer #' ~ a.customer_id }}</a>
+        {% if a.shop_id != shop_id and a.shop_id in all_shops %}<div class="dg-shop">at {{ all_shops[a.shop_id].name }}</div>{% endif %}
         <div class="dg-acts">
           <form method="post" action="/appointments/{{ a.id }}/status">
             <input type="hidden" name="back" value="/appointments/day?date={{ day_iso }}">
@@ -114,6 +116,11 @@
 </div>
 
 <script>
+const BASE = window.OF_BASE || '';
+
+/* each shop has its own diary */
+document.getElementById('shopSel').addEventListener('change', () => location.reload());
+
 /* date nav + today */
 const dateInput = document.getElementById('diaryDate');
 dateInput.addEventListener('change', () => {

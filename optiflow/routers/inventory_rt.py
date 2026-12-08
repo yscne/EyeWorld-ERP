@@ -14,7 +14,7 @@ from ..services import damages as dmg_svc
 from ..services.common import stock_by_shop, stock_map
 from ..services.sync_capture import capture, txn
 from ..web import (render, redirect, bind, selling_shops, current_shop_id,
-                   posted_shop_id)
+                   posted_shop_id, require_shop)
 
 router = APIRouter()
 
@@ -192,11 +192,19 @@ async def damages_record(request: Request, user=Depends(auth.require_user),
     return redirect("/inventory/damages")
 
 
+def _require_damage_shop(db: Session, user, damage_id: int) -> None:
+    dmg = db.get(Damage, damage_id)
+    if not dmg:
+        raise HTTPException(404)
+    require_shop(user, dmg.shop_id)
+
+
 @router.post("/inventory/damages/{damage_id}/writeoff")
 def damages_writeoff(damage_id: int, user=Depends(auth.require_user),
                      db: Session = Depends(get_main_session)):
     if not _can_manage_damages(user):
         raise HTTPException(403)
+    _require_damage_shop(db, user, damage_id)
     try:
         dmg_svc.write_off(db, damage_id, user_id=user.id)
         db.commit()
@@ -210,6 +218,7 @@ def damages_recover(damage_id: int, user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
     if not _can_manage_damages(user):
         raise HTTPException(403)
+    _require_damage_shop(db, user, damage_id)
     try:
         dmg_svc.recover(db, damage_id, user_id=user.id)
         db.commit()

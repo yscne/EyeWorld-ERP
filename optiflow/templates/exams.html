@@ -3,10 +3,11 @@
 <h1 class="page-title">Eye Exams <a class="btn sm" href="/exams/new" style="float:right">+ New Exam</a></h1>
 <div class="card">
 {% if rows %}
-<table class="tbl"><thead><tr><th>Date</th><th>Customer</th><th>Doctor</th><th>Optometrist</th><th>OD (SPH/CYL/AX)</th><th>OS (SPH/CYL/AX)</th><th class="num">IOP R/L</th><th>Recall</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>Date</th><th>Shop</th><th>Customer</th><th>Doctor</th><th>Optometrist</th><th>OD (SPH/CYL/AX)</th><th>OS (SPH/CYL/AX)</th><th class="num">IOP R/L</th><th>Recall</th></tr></thead><tbody>
 {% for e in rows %}
 <tr>
   <td class="muted">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
+  <td>{{ all_shops[e.shop_id].code if e.shop_id in all_shops else '—' }}</td>
   <td><a href="/customers/{{ e.customer_id }}">{{ custs[e.customer_id].name if e.customer_id in custs else e.customer_id }}</a></td>
   <td>{{ doctors[e.doctor_id].name if e.doctor_id in doctors else '—' }}</td>
   <td>{{ doctors[e.optometrist_id].name if e.optometrist_id in doctors else '—' }}</td>

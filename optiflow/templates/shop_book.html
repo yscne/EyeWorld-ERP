@@ -10,6 +10,8 @@
       </div>
       <div class="field"><label>Your name</label><input name="name" required></div>
       <div class="field"><label>Phone</label><input name="phone" required placeholder="05x xxx xxxx"></div>
+      {% if shops|length > 1 %}<div class="field"><label>Shop</label>
+        <select name="shop_id" required><option value="">Choose a shop</option>{% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>{% endif %}
       <div class="field"><label>Preferred date &amp; time</label><input name="when" type="datetime-local"></div>
       <div class="field"><label>Service</label>
         <select name="service">

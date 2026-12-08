@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">{{ page_title }}</h1>
+<h1 class="page-title">{{ page_title }}
+  {% include "_shop_pick.html" %}
+</h1>
 <form method="post" action="/prescriptions/new" id="rx-form">
 <div class="card">
   <h3>Patient &amp; doctor</h3>

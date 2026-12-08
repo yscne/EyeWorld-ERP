@@ -6,7 +6,7 @@
   <form method="post" action="/camps" class="grid2">
     <label>Camp name <input name="name" required></label>
     <label>Type <select name="kind"><option>community</option><option>school</option><option>corporate</option></select></label>
-    <label>Host branch <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></label>
+    <label>Host branch <select name="shop_id">{% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></label>
     <label>Corporate (if any) <select name="corporate_id"><option value="0">—</option>{% for ca in corps %}<option value="{{ ca.id }}">{{ ca.name }}</option>{% endfor %}</select></label>
     <label>Start <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="start_date" required></label>
     <label>End <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="end_date"></label>

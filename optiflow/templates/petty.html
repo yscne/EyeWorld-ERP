@@ -24,7 +24,7 @@
       {% for t in rows %}
       <tr>
         <td>{{ t.created_at.strftime("%d/%m/%Y %H:%M") }}</td>
-        <td>SH{{ "%02d"|format(t.shop_id) }}</td>
+        <td>{{ all_shops[t.shop_id].code if t.shop_id in all_shops else '—' }}</td>
         <td>{% if t.direction == "in" %}<span class="badge ok">top-up</span>{% else %}<span class="badge warn">spend</span>{% endif %}</td>
         <td>{{ t.category }}</td>
         <td class="muted">{{ t.note }}</td>

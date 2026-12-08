@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">New Eye Exam</h1>
-<form method="post" action="/exams/new">
+<h1 class="page-title">New Eye Exam
+  {% include "_shop_pick.html" %}
+</h1>
+<form method="post" action="/exams/new" id="examForm">
   <div class="card">
     <h3>Visit</h3>
     <div class="form-row">

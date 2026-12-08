@@ -13,9 +13,18 @@ from ..models import (Customer, Product, Quotation, QuotationLine, SalesOrder,
 from ..services import customers as cust_svc
 from ..services import orders as order_svc
 from ..web import (render, redirect, parse_date, selling_shops,
-                   current_shop_id, posted_shop_id)
+                   current_shop_id, posted_shop_id, require_shop)
 
 router = APIRouter()
+
+
+def _order_to_change(db: Session, user, order_id: int) -> SalesOrder:
+    """The order, provided this user may make changes in its shop."""
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    require_shop(user, order.shop_id)
+    return order
 
 
 # ------------------------------------------------------- print / export
@@ -275,9 +284,7 @@ def procure_form(order_id: int, request: Request,
     """Wizard: pick supplier + qty for each sales-order line that needs
     buying; one PO per supplier is created on submit."""
     from ..services import procurement
-    order = db.get(SalesOrder, order_id)
-    if not order:
-        raise HTTPException(404)
+    order = _order_to_change(db, user, order_id)
     shorts = procurement.short_lines(db, order)
     rows = []
     for s in shorts:
@@ -301,9 +308,7 @@ async def procure_submit(order_id: int, request: Request,
                          user=Depends(auth.require_perm("purchasing")),
                          db: Session = Depends(get_main_session)):
     from ..services import procurement
-    order = db.get(SalesOrder, order_id)
-    if not order:
-        raise HTTPException(404)
+    order = _order_to_change(db, user, order_id)
     form = await request.form()
     selections = []
     for so_line_id in form.getlist("so_line_id"):
@@ -342,6 +347,7 @@ def order_convert(qid: int, user=Depends(auth.require_user),
     q = db.get(Quotation, qid)
     if not q or q.sale_id or q.order_id:
         raise HTTPException(404, "quotation not found or already converted")
+    require_shop(user, q.shop_id)
     qlines = db.execute(select(QuotationLine).where(
         QuotationLine.quotation_id == q.id)).scalars().all()
     lines = [{"product_id": ql.product_id, "description": ql.description,
@@ -373,9 +379,7 @@ async def order_collect(order_id: int, request: Request,
     order is delivered/invoiced.
     """
     form = await request.form()
-    order = db.get(SalesOrder, order_id)
-    if not order:
-        raise HTTPException(404)
+    order = _order_to_change(db, user, order_id)
     if not order.customer_id:
         raise HTTPException(400, "order has no customer — cannot take an advance")
     try:
@@ -394,6 +398,7 @@ async def order_collect(order_id: int, request: Request,
 @router.post("/orders/{order_id}/deliver")
 async def order_deliver(order_id: int, request: Request, user=Depends(auth.require_user),
                         db: Session = Depends(get_main_session)):
+    _order_to_change(db, user, order_id)
     form = await request.form()
     qtys = {}
     for key, val in form.items():
@@ -415,6 +420,7 @@ async def order_deliver(order_id: int, request: Request, user=Depends(auth.requi
 @router.post("/orders/{order_id}/cancel")
 async def order_cancel(order_id: int, request: Request, user=Depends(auth.require_user),
                        db: Session = Depends(get_main_session)):
+    _order_to_change(db, user, order_id)
     try:
         order_svc.cancel_order(db, order_id, user_id=user.id)
     except ValueError as e:
@@ -430,15 +436,16 @@ async def advance_add_v2(request: Request, user=Depends(auth.require_user),
                          db: Session = Depends(get_main_session)):
     """Accounted advance collection (JE: cash/bank vs customer deposits)."""
     form = await request.form()
-    order = db.get(SalesOrder, int(form["order_id"])) if form.get("order_id") else None
+    order = _order_to_change(db, user, int(form["order_id"])) if form.get("order_id") else None
+    shop_id = order.shop_id if order else posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         adv = order_svc.add_advance(
-            db, shop_id=order.shop_id if order else int(form.get("shop_id", 1) or 1),
+            db, shop_id=shop_id,
             customer_id=int(form.get("customer_id", 0) or 0),
             amount=float(form.get("amount", 0) or 0),
             method=form.get("method", "cash"),
             note=form.get("note", ""), user_id=user.id,
-            order_id=int(form["order_id"]) if form.get("order_id") else None)
+            order_id=order.id if order else None)
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.commit()
@@ -449,6 +456,10 @@ async def advance_add_v2(request: Request, user=Depends(auth.require_user),
 @router.post("/advances/{adv_id}/refund")
 async def advance_refund(adv_id: int, request: Request, user=Depends(auth.require_user),
                          db: Session = Depends(get_main_session)):
+    adv = db.get(CustomerAdvance, adv_id)
+    if not adv:
+        raise HTTPException(404)
+    require_shop(user, adv.shop_id)
     try:
         order_svc.refund_advance(db, adv_id, user_id=user.id)
     except ValueError as e:

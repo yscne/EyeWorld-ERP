@@ -29,7 +29,7 @@
   <td>{{ shops[po.shop_id].name if po.shop_id in shops else '—' }}</td>
   <td class="num">{{ po.total|money }}</td>
   <td class="po-status"><span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span>
-    {% if po.status in ('submitted', 'partial') %}<a class="btn sm" href="/purchasing/grn/{{ po.id }}">Receive</a>{% endif %}</td>
+    {% if po.status in ('submitted', 'partial') and may_use_shop(user, po.shop_id) %}<a class="btn sm" href="/purchasing/grn/{{ po.id }}">Receive</a>{% endif %}</td>
 </tr>
 {% else %}
 <tr><td colspan="9" class="empty">No purchase orders yet.</td></tr>

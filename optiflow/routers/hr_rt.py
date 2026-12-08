@@ -12,9 +12,10 @@ from ..db import get_main_session
 from ..models import (Commission, Freelancer, PayrollRun, Payslip, Product,
                       Sale, Shop, Staff, StockMove, Transfer, TransferLine)
 from ..services import commissions as comm_svc
-from ..services.common import next_number, stock_map
+from ..services.common import next_number, stock_by_shop, stock_map
 from ..services.sync_capture import capture, txn
-from ..web import render, redirect, bind, parse_lines_json, parse_date
+from ..web import (render, redirect, bind, parse_lines_json, parse_date,
+                   posted_shop_id, require_shop, shop_context)
 
 router = APIRouter()
 
@@ -117,23 +118,26 @@ def transfers(request: Request, user=Depends(auth.require_user), db: Session = D
 
 @router.get("/transfers/new")
 def transfer_new(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    shops = db.execute(select(Shop)).scalars().all()
     products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
-    qty = stock_map(db)
-    return render(request, "transfer_new.html", {"user": user, "shops": shops,
-                                                 "products": products, "qty": qty,
+    ctx = shop_context(request, db, user)
+    return render(request, "transfer_new.html", {"user": user, **ctx, "products": products,
+                                                 "stock": stock_by_shop(db, [s.id for s in ctx["shops"]]),
                                                  "page_title": "New Transfer"})
 
 
 @router.post("/transfers/new")
 async def transfer_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    import json
+    """A user tied to one shop sends only from it, to any other shop."""
     form = await request.form()
     lines = parse_lines_json(form.get("lines"))
-    src = int(form.get("from_shop", 1))
-    dst = int(form.get("to_shop", 2))
-    if src == dst or not lines:
-        raise HTTPException(400, "invalid transfer")
+    src = posted_shop_id(request, db, user, form.get("from_shop"))
+    to_raw = str(form.get("to_shop") or "")
+    dest = db.get(Shop, int(to_raw)) if to_raw.isascii() and to_raw.isdigit() else None
+    if not dest or not dest.active or dest.id == src:
+        raise HTTPException(400, "Pick a different shop to send the goods to.")
+    if not lines:
+        raise HTTPException(400, "Add at least one product to the transfer.")
+    dst = dest.id
     tr = Transfer(number=next_number(db, Transfer, "TRF"),
                   from_shop=src, to_shop=dst, created_by=user.id,
                   note=form.get("note", ""))
@@ -162,6 +166,7 @@ def transfer_receive(tid: int, user=Depends(auth.require_user), db: Session = De
     tr = db.get(Transfer, tid)
     if not tr or tr.status != "in_transit":
         raise HTTPException(400, "not in transit")
+    require_shop(user, tr.to_shop)     # the shop the goods arrive at confirms them
     lines = db.execute(select(TransferLine).where(TransferLine.transfer_id == tid)).scalars().all()
     src_qty = stock_map(db, shop_id=tr.from_shop)
     for ln in lines:

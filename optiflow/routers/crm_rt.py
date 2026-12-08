@@ -14,7 +14,7 @@ from ..models import (Customer, Payment, Prescription, Sale, SaleLine,
                       Product, Shop)
 from ..services import customers as cust_svc, india
 from ..services.sync_capture import capture, txn
-from ..web import render, redirect, bind
+from ..web import render, redirect, bind, posted_shop_id, shop_context
 
 router = APIRouter()
 
@@ -191,6 +191,7 @@ def customer_view(cid: int, request: Request, user=Depends(auth.require_user), d
         "exams": exams, "clrx": clrx, "tickets": tickets, "warranties": warranties,
         "claims": claims, "appointments": appointments, "loyalty": loyalty,
         "doc_names": doc_names, "ins_names": ins_names,
+        **shop_context(request, db, user),
         "page_title": cust.name,
     })
 
@@ -202,7 +203,8 @@ async def prescription_add(cid: int, request: Request, user=Depends(auth.require
         "left_sphere", "left_cylinder", "left_axis", "left_add", "pd",
         "optometrist", "notes",
     ])
-    rx = Prescription(customer_id=cid, shop_id=1, issued_on=datetime.utcnow(), **data)
+    shop_id = posted_shop_id(request, db, user, (await request.form()).get("shop_id"))
+    rx = Prescription(customer_id=cid, shop_id=shop_id, issued_on=datetime.utcnow(), **data)
     with txn() as t:
         db.add(rx)
         db.flush()

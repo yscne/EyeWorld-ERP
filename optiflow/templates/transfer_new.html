@@ -5,9 +5,9 @@
   <form method="post" action="/transfers/new" id="transferForm">
     <div class="form-row" style="max-width:520px">
       <div class="field"><label>From shop</label>
-        <select name="from_shop">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
+        <select name="from_shop" id="fromShop" autocomplete="off">{% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>To shop</label>
-        <select name="to_shop">{% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
+        <select name="to_shop" id="toShop" required autocomplete="off"><option value="">— choose —</option>{% for s in all_shops.values() if s.active %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
     </div>
     <input type="hidden" name="lines" id="linesField">
     <div id="lines"></div>
@@ -21,15 +21,28 @@
 <script>
 let n = 0;
 const PRODS = [
-  {% for p in products %}{"id": {{ p.id }}, "name": "{{ p.name|e }}", "sku": "{{ p.sku|e }}", "stock": {{ qty.get(p.id, 0) }}}{% if not loop.last %},{% endif %}{% endfor %}
+  {% for p in products %}{"id": {{ p.id }}, "name": "{{ p.name|e }}", "sku": "{{ p.sku|e }}"}{% if not loop.last %},{% endif %}{% endfor %}
 ];
+const STOCK = {{ stock | tojson }};      // shop id -> product id -> quantity
+const fromShop = document.getElementById('fromShop'), toShop = document.getElementById('toShop');
+const label = p => `${p.sku} — ${p.name} (stock: ${(STOCK[fromShop.value] || {})[p.id] || 0})`;
+function showFrom() {                    // stock shown is the sending shop's; it cannot send to itself
+  document.querySelectorAll('#lines select').forEach(sel => {
+    const at = sel.value;
+    sel.innerHTML = PRODS.map(p => `<option value="${p.id}">${label(p)}</option>`).join('');
+    sel.value = at;
+  });
+  [...toShop.options].forEach(o => { o.disabled = o.value === fromShop.value; });
+  if (toShop.value === fromShop.value) toShop.value = '';
+}
+fromShop.addEventListener('change', showFrom);
 function addLine() {
   n++;
   const div = document.createElement('div');
   div.className = 'form-row';
   div.innerHTML = `
     <div class="field"><label>Product</label>
-      <select id="tp${n}">${PRODS.map(p => `<option value="${p.id}">${p.sku} — ${p.name} (stock: ${p.stock})</option>`).join('')}</select></div>
+      <select id="tp${n}">${PRODS.map(p => `<option value="${p.id}">${label(p)}</option>`).join('')}</select></div>
     <div class="field"><label>Qty</label><input id="tq${n}" type="number" min="1" value="1"></div>`;
   document.getElementById('lines').appendChild(div);
 }
@@ -42,5 +55,6 @@ document.getElementById('transferForm').addEventListener('submit', () => {
   document.getElementById('linesField').value = JSON.stringify(out);
 });
 addLine();
+showFrom();
 </script>
 {% endblock %}

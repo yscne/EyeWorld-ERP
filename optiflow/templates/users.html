@@ -62,7 +62,7 @@
     </div>
     <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Add user</button></div>
   </form>
-  <p class="hint">A user tied to one shop can only sell, take orders and correct stock there. New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
+  <p class="hint">A user tied to one shop can only make changes there: sales, refunds, quotations, orders, stock, purchases, assets, expenses, petty cash, vouchers and new clinic records. They can send stock to another shop, but only the shop it goes to can receive it. They still see every shop's lists and reports. Payroll, commission payouts, manual journals and setup pages are not limited by shop. New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
 </div>
 <script src="/static/secutil.js" defer></script>
 <script>

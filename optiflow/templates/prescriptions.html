@@ -4,11 +4,12 @@
   <a class="btn sm" href="/prescriptions/new">+ New prescription</a>
 </h1>
 <div class="card">
-<table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Age</th><th>Doctor</th><th>Diagnosis</th><th class="num">Items</th><th></th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Shop</th><th>Customer</th><th>Age</th><th>Doctor</th><th>Diagnosis</th><th class="num">Items</th><th></th></tr></thead><tbody>
 {% for r in rows %}
 <tr>
   <td><b>{{ r.number or "#" ~ r.id }}</b></td>
   <td>{{ r.issued_on|dmy if r.issued_on else "—" }}</td>
+  <td>{{ all_shops[r.shop_id].code if r.shop_id in all_shops else '—' }}</td>
   <td>{{ custs[r.customer_id].name if r.customer_id in custs else r.customer_id }}</td>
   <td>{{ custs[r.customer_id].birth_date|age if r.customer_id in custs and custs[r.customer_id].birth_date else "—" }}</td>
   <td>{{ doctors[r.doctor_id].name if r.doctor_id in doctors else "—" }}</td>
@@ -17,7 +18,7 @@
   <td><a class="btn sm ghost" href="/prescriptions/{{ r.id }}">View</a>
       <a class="btn sm ghost" href="/prescriptions/{{ r.id }}/print">Print</a></td>
 </tr>
-{% else %}<tr><td colspan="8" class="empty">No prescriptions yet.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="9" class="empty">No prescriptions yet.</td></tr>{% endfor %}
 </tbody></table>
 </div>
 {% endblock %}

@@ -14,7 +14,8 @@ from ..models import (GRN, GRNLine, POLine, PurchaseOrder, Payable, Product,
                       Shop, Staff, Supplier, PurchaseInvoice, PurchaseInvoiceLine,
                       Category, User)
 from ..services import purchasing as purch_svc
-from ..web import render, redirect, bind, current_shop_id, parse_lines_json as web_parse_lines
+from ..web import (render, redirect, bind, posted_shop_id, require_shop,
+                   shop_context, parse_lines_json as web_parse_lines)
 
 router = APIRouter()
 
@@ -44,12 +45,11 @@ def po_new(request: Request, user=Depends(auth.require_user), db: Session = Depe
     import json as _json  # noqa: F811  (local alias kept for brevity)
     products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
     suppliers = db.execute(select(Supplier).where(Supplier.active == True)).scalars().all()  # noqa: E712
-    shops = db.execute(select(Shop).order_by(Shop.name)).scalars().all()
     prods_json = _json.dumps([{
         "id": p.id, "name": p.name, "sku": p.sku, "cost": round(p.cost or 0.0, 2),
     } for p in products])
     return render(request, "po_new.html", {"user": user, "prods_json": prods_json,
-                                           "shops": shops, "shop_id": current_shop_id(request, shops),
+                                           **shop_context(request, db, user),
                                            "suppliers": suppliers, "page_title": "New Purchase Order"})
 
 
@@ -70,7 +70,7 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
         except (TypeError, ValueError):
             raise HTTPException(400, "line quantity must be numeric — please re-enter it")
     po = purch_svc.create_po(
-        db, shop_id=int(form.get("shop_id", 1) or 1), supplier_id=int(form.get("supplier_id", 0)),
+        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")), supplier_id=int(form.get("supplier_id", 0)),
         user_id=user.id, lines=lines, note=form.get("note", ""),
     )
     db.commit()
@@ -93,6 +93,7 @@ def grn_form(po_id: int, request: Request,
     po = db.get(PurchaseOrder, po_id)
     if not po:
         raise HTTPException(404)
+    require_shop(user, po.shop_id or 1)
     # One row per product: a PO raised from a sales order can list the same
     # product on several lines (e.g. a left and a right lens).
     lines: dict[int, dict] = {}
@@ -137,10 +138,15 @@ async def grn_post(po_id: int, request: Request,
         except (TypeError, ValueError):
             raise HTTPException(400, "received quantity must be numeric — please re-enter it")
     po = db.get(PurchaseOrder, po_id)
+    if po:
+        shop_id = po.shop_id or 1
+        require_shop(user, shop_id)
+    else:
+        shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         grn = purch_svc.receive_grn(
             db, po_id=po_id or None, supplier_id=po.supplier_id if po else int(form.get("supplier_id", 1)),
-            shop_id=(po.shop_id if po else None) or 1, lines=lines, landed_cost=float(form.get("landed", 0) or 0),
+            shop_id=shop_id, lines=lines, landed_cost=float(form.get("landed", 0) or 0),
             note=form.get("note", ""), purchaser_id=form.get("purchaser_id") or None,
         )
     except ValueError as e:
@@ -186,11 +192,15 @@ def invoice_new(request: Request, user=Depends(auth.require_user),
                           .order_by(Product.name)).scalars().all()  # noqa: E712
     suppliers = db.execute(select(Supplier).where(Supplier.active == True)).scalars().all()  # noqa: E712
     # PO picker: orders still awaiting full billing (submitted / partial)
-    open_pos = db.execute(
-        select(PurchaseOrder).where(PurchaseOrder.status.in_(("submitted", "partial")))
-        .order_by(PurchaseOrder.id.desc()).limit(50)).scalars().all()
+    stmt = select(PurchaseOrder).where(PurchaseOrder.status.in_(("submitted", "partial")))
+    if user.shop_id:
+        stmt = stmt.where(PurchaseOrder.shop_id == user.shop_id)
+    open_pos = db.execute(stmt.order_by(PurchaseOrder.id.desc()).limit(50)).scalars().all()
     grn = db.get(GRN, grn_id) if grn_id else None
     po = db.get(PurchaseOrder, po_id) if po_id else None
+    source = grn or po
+    if source:
+        require_shop(user, source.shop_id or 1)
     prefill = []
     if grn:
         glines = db.execute(select(GRNLine).where(GRNLine.grn_id == grn.id)).scalars().all()
@@ -206,7 +216,7 @@ def invoice_new(request: Request, user=Depends(auth.require_user),
     for p in open_pos:
         pls = db.execute(select(POLine).where(POLine.po_id == p.id)).scalars().all()
         po_data[str(p.id)] = {
-            "supplier_id": p.supplier_id,
+            "supplier_id": p.supplier_id, "shop_id": p.shop_id or 1,
             "lines": [{"product_id": pl.product_id,
                        "qty": (pl.qty - pl.received_qty) or pl.qty,
                        "unit_cost": round(pl.unit_cost or 0, 2)} for pl in pls],
@@ -214,7 +224,8 @@ def invoice_new(request: Request, user=Depends(auth.require_user),
     return render(request, "purchase_invoice_new.html",
                   {"user": user, "products": products, "suppliers": suppliers,
                    "open_pos": open_pos, "grn": grn, "po": po, "prefill": prefill,
-                   "po_data": po_data,
+                   "po_data": po_data, **shop_context(request, db, user, "pinvForm"),
+                   "source_shop": db.get(Shop, source.shop_id or 1) if source else None,
                    "page_title": "New Purchase Invoice"})
 
 
@@ -254,9 +265,14 @@ async def invoice_create(request: Request, user=Depends(auth.require_user),
     po_id = int(form.get("po_id", 0) or 0) or None
     grn_id = int(form.get("grn_id", 0) or 0) or None
     source = (db.get(GRN, grn_id) if grn_id else None) or (db.get(PurchaseOrder, po_id) if po_id else None)
+    if source:
+        shop_id = source.shop_id or 1
+        require_shop(user, shop_id)
+    else:
+        shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         inv = purch_svc.create_purchase_invoice(
-            db, shop_id=(source.shop_id if source else None) or 1,
+            db, shop_id=shop_id,
             supplier_id=int(form.get("supplier_id", 0) or 0),
             user_id=user.id, lines=lines,
             supplier_inv_no=(form.get("supplier_inv_no") or "").strip(),
@@ -294,6 +310,7 @@ def invoice_view(inv_id: int, request: Request, user=Depends(auth.require_user),
     return render(request, "purchase_invoice_view.html",
                   {"user": user, "inv": inv, "lines": lines, "supplier": supplier,
                    "products": products, "journals": journals, "payable": payable,
+                   "shop": db.get(Shop, inv.shop_id),
                    "page_title": inv.number})
 
 
@@ -367,9 +384,17 @@ def invoice_export(inv_id: int, fmt: str, user=Depends(auth.require_user),
     return resp
 
 
+def _require_invoice_shop(db: Session, user, inv_id: int) -> None:
+    inv = db.get(PurchaseInvoice, inv_id)
+    if not inv:
+        raise HTTPException(404)
+    require_shop(user, inv.shop_id)
+
+
 @router.post("/purchasing/invoices/{inv_id}/pay")
 async def invoice_pay(inv_id: int, request: Request, user=Depends(auth.require_user),
                       db: Session = Depends(get_main_session)):
+    _require_invoice_shop(db, user, inv_id)
     form = await request.form()
     try:
         purch_svc.pay_purchase_invoice(
@@ -384,6 +409,7 @@ async def invoice_pay(inv_id: int, request: Request, user=Depends(auth.require_u
 @router.post("/purchasing/invoices/{inv_id}/cancel")
 async def invoice_cancel(inv_id: int, request: Request, user=Depends(auth.require_user),
                          db: Session = Depends(get_main_session)):
+    _require_invoice_shop(db, user, inv_id)
     try:
         purch_svc.cancel_purchase_invoice(db, inv_id, user_id=user.id)
     except ValueError as e:

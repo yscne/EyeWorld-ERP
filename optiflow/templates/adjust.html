@@ -46,7 +46,7 @@ function upd() {
   nw.textContent = (q + d).toFixed(2);
 }
 sel.addEventListener('change', upd); qty.addEventListener('input', upd);
-shop.addEventListener('change', () => { rememberShop(); showShop(); });
+shop.addEventListener('change', showShop);
 showShop();
 </script>
 {% endblock %}
