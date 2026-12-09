@@ -40,6 +40,10 @@ FORMAT_VERSION = 1
 
 SKIP_TABLES = {"change_log", "sync_state", "merge_log", "sync_id_map", "user_sessions"}
 
+# Master rows every install creates or types in for itself, so the same thing has
+# a different uuid on each machine. A merge links to the row already here.
+NATURAL_KEYS = {"categories": "name", "brands": "name", "products": "sku"}
+
 
 def app_version() -> str:
     try:
@@ -161,13 +165,26 @@ def _singular_map() -> dict[str, str]:
     return m
 
 
+def _link_columns(db: Session, table: str) -> dict[str, set[str]]:
+    """{column: tables it may point to}: declared FKs plus *_id columns matched
+    by name (sale_lines.product_id has no declared FK in this schema)."""
+    out: dict[str, set[str]] = {}
+    for col, ref in _fk_targets(db, table):
+        out.setdefault(col, set()).add(ref)
+    for col in _target_columns(db, table):
+        ref = _singular_map().get(col[:-3]) if col.endswith("_id") else None
+        if ref and ref != table:
+            out.setdefault(col, set()).add(ref)
+    return out
+
+
 def _import_order(db: Session, tables_in: dict) -> list[str]:
     deps: dict[str, set[str]] = {}
     present = _present_tables(db)
     for t in tables_in:
         fks = set()
         if t in present:
-            fks = {ref for _, ref in _fk_targets(db, t)} & set(tables_in)
+            fks = {ref for refs in _link_columns(db, t).values() for ref in refs} & set(tables_in)
         deps[t] = fks
     order: list[str] = []
     seen: set[str] = set()
@@ -241,22 +258,12 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
                 except (TypeError, ValueError):
                     pass
 
-    def remap_val(tgt_table: str, col: str, val):
-        """source FK int -> destination id via the uuid bridge. Uses declared
-        FKs when present, else the singular-name heuristic (sale_lines.
-        product_id has no declared FK in this schema)."""
-        refs = {ref for fk_col, ref in _fk_targets(db, tgt_table) if fk_col == col}
-        stem = col[:-3]
-        heuristic = _singular_map().get(stem)
-        if heuristic:
-            refs.add(heuristic)
+    def remap_val(refs: set[str], val):
+        """source FK int -> destination id via the uuid bridge."""
         for ref in refs:
-            s_map = src_id_to_uuid.get(ref)
-            d_map = dst_uuid_to_id.get(ref)
-            if s_map and d_map:
-                u = s_map.get(val)
-                if u is not None and u in d_map and d_map[u] != val:
-                    return d_map[u]
+            u = src_id_to_uuid.get(ref, {}).get(val)
+            if u is not None and u in dst_uuid_to_id.get(ref, {}):
+                return dst_uuid_to_id[ref][u]
         return val
 
     if mode == "restore":
@@ -300,12 +307,15 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
             _set_sequence(db, t)
         else:
             has_uuid = "uuid" in tgt_set
+            links = _link_columns(db, t)
+            key = NATURAL_KEYS.get(t)
+            here = dict(db.execute(text(f"SELECT {key}, id FROM {t}")).all()) if key else {}
             for row in rows:
                 common = [c for c in tgt_cols if c in row]
                 vals = {c: row.get(c) for c in common}
                 for col in list(vals):
-                    if col.endswith("_id") and col != "id":
-                        vals[col] = remap_val(t, col, vals[col])
+                    if col in links:
+                        vals[col] = remap_val(links[col], vals[col])
                 existing = None
                 if has_uuid and vals.get("uuid"):
                     existing = db.execute(
@@ -317,14 +327,20 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
                         params = dict(vals)
                         params["id"] = existing
                         db.execute(text(f"UPDATE {t} SET {sets} WHERE id = :id"), params)
+                elif key and has_uuid and vals.get("uuid") and row.get(key) in here:
+                    dst_uuid_to_id.setdefault(t, {})[vals["uuid"]] = here[row[key]]
+                    continue
                 else:
                     ins = [c for c in common if c != "id"]
                     if not ins:
                         continue
                     cols_sql = ", ".join(ins)
                     ph = ", ".join(":" + c for c in ins)
-                    db.execute(text(f"INSERT INTO {t} ({cols_sql}) VALUES ({ph})"),
-                               {c: vals.get(c) for c in ins})
+                    new_id = db.execute(text(f"INSERT INTO {t} ({cols_sql}) VALUES ({ph})"),
+                                        {c: vals.get(c) for c in ins}).lastrowid
+                    # rows imported after this one link to the id it has here
+                    if has_uuid and vals.get("uuid"):
+                        dst_uuid_to_id.setdefault(t, {})[vals["uuid"]] = new_id
                 n += 1
             _set_sequence(db, t)
         report[t] = {"imported": n, "source": len(rows), "missing_table": False}
