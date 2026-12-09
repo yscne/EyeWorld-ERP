@@ -23,7 +23,7 @@
 
     <div class="card pos-catalog-card">
       <div class="pos-search">
-        <input id="posq" placeholder="Scan barcode or search product… (F2)" autofocus>
+        <input id="posq" placeholder="Scan barcode or search product… (F2)" autocomplete="off" autofocus>
         <button class="btn" onclick="search()">Add</button>
         <div id="searchResults" class="pos-search-grid"></div>
       </div>
@@ -37,7 +37,14 @@
   </div>
 
   <div class="card cart">
-    <h3>Cart</h3>
+    <div class="cart-head">
+      <h3>Cart</h3>
+      <div class="cart-hold">
+        <button type="button" class="btn sm secondary" id="holdBtn" onclick="holdCart()" title="Put this cart aside (F8)">Hold</button>
+        <button type="button" class="btn sm secondary" id="heldBtn" onclick="toggleHeld()" aria-expanded="false"><span id="heldCount">Held (0)</span></button>
+        <div class="held-panel" id="heldPanel" hidden></div>
+      </div>
+    </div>
     <div class="cart-items-wrap">
       <table class="tbl"><thead><tr><th>Item</th><th>Qty</th><th class="num">Price</th><th></th><th></th></tr></thead>
         <tbody id="cartBody"><tr><td colspan="5" class="empty">Cart is empty</td></tr></tbody></table>
@@ -45,8 +52,13 @@
     <div class="cart-foot">
       <div class="cart-cust">
         <div class="field"><label><span class="lbl-row"><span>Customer (optional)</span><a class="lbl-link" href="/customers/new?next=/pos">+ New customer</a></span></label>
-          <select id="custSel" onchange="onCust()"><option value="">Walk-in</option>
-          {% for c in customers %}<option value="{{ c.id }}" data-pts="{{ c.loyalty_points or 0 }}" {{ 'selected' if f_customer == c.id }}>#{{ c.id }} · {{ c.name }}{% if c.phone %} ({{ c.phone }}){% endif %}</option>{% endfor %}</select>
+          <input type="hidden" id="custSel" value="">
+          <div class="cust-pick" id="custPick">
+            <input id="custQ" placeholder="Walk-in — type a name or phone to find a customer" autocomplete="off">
+            <div class="cust-chosen" id="custChosen" hidden><span id="custLabel"></span>
+              <button type="button" class="btn sm secondary" onclick="setCust(null)" title="Back to walk-in">Change</button></div>
+            <div class="ss-list" id="custList" role="listbox"></div>
+          </div>
         </div>
         <div id="walkinBox" class="field">
           <label>Walk-in customer <span class="muted">(optional)</span></label>
@@ -85,7 +97,7 @@
           <div class="pm" data-m="transfer" onclick="selPay(this)">Transfer</div>
           <div class="pm" data-m="credit" onclick="selPay(this)">Credit</div>
         </div>
-        <button class="btn block" style="margin-top:12px;font-size:16px;padding:12px 16px" onclick="checkout()">CHECKOUT</button>
+        <button class="btn block" id="checkoutBtn" style="margin-top:12px;font-size:16px;padding:12px 16px" onclick="checkout()">CHECKOUT</button>
         <details class="mt" id="shiftCloseBox"{% if shop_id not in shifts %} hidden{% endif %}><summary class="muted">Close shift (cashup)</summary>
           <form method="post" action="/pos/shift/close" class="pos-shift-form mt">
             <input type="hidden" name="shop_id" class="shop-field" value="{{ shop_id }}">
@@ -121,10 +133,33 @@ function applyShop() {
     ? `Shift #${shift.id} open (float ${shift.float.toFixed(2)})` : 'No open shift';
   document.getElementById('shiftOpenCard').hidden = !!shift;
   document.getElementById('shiftCloseBox').hidden = !shift;
+  const btn = document.getElementById('checkoutBtn');
+  btn.disabled = !shift;
+  btn.textContent = shift ? 'CHECKOUT' : 'OPEN A SHIFT TO CHECK OUT';
   document.getElementById('searchResults').innerHTML = '';
   renderCart();
+  renderHeld();
+  refreshStock();
 }
 shopSel.addEventListener('change', applyShop);
+
+/* stock of the cart's items in the chosen shop (only the quick tiles come
+   with the page; the rest is asked for when the shop or the cart changes) */
+async function refreshStock() {
+  const shop = shopSel.value;
+  const ids = [...new Set(cart.map(i => i.id))].filter(id => !SERVICES.has(id));
+  if (!ids.length) return;
+  try {
+    const res = await fetch((window.OF_BASE || '') + '/api/pos/stock?shop_id=' + shop + '&ids=' + ids.join(','));
+    if (!res.ok) return;
+    const got = await res.json();
+    if (shop !== shopSel.value) return;
+    Object.entries(got).forEach(([id, q]) => {
+      if (q === null) SERVICES.add(+id); else (STOCK[shop] = STOCK[shop] || {})[id] = q;
+    });
+    renderCart();
+  } catch (e) { /* offline: the pills just stay as they were */ }
+}
 
 function stockPill(stock) {
   if (stock === null) return '';
@@ -150,17 +185,22 @@ function pushLine(id, name, price, promoOff, taxRate) {
   else { cart.push({id, name, price, qty: 1, unitPromo: promoOff, disc: promoOff, promo: promoOff > 0, taxRate}); }
   renderCart();
 }
-async function search() {
+/* Typing shows matches as you go; Enter (or a barcode scanner, which ends
+   with Enter) adds the item straight away when there is only one match. */
+let searchSeq = 0, searchTimer = null;
+async function search(addSingle = true) {
   const q = document.getElementById('posq').value.trim();
-  if (!q) return;
+  if (!q) { document.getElementById('searchResults').innerHTML = ''; return; }
   const shop = shopSel.value;
+  const seq = ++searchSeq;
   const res = await fetch((window.OF_BASE || '') + '/api/products/search?q=' + encodeURIComponent(q) + '&shop_id=' + shop);
   const items = await res.json();
-  if (shop !== shopSel.value) return search();   // shop was switched meanwhile
+  if (seq !== searchSeq) return;                  // a newer search has started
+  if (shop !== shopSel.value) return search(addSingle);   // shop was switched meanwhile
   items.forEach(p => { if (p.kind === 'service') SERVICES.add(p.id); else (STOCK[shop] = STOCK[shop] || {})[p.id] = p.stock; });
   const box = document.getElementById('searchResults');
   if (!items.length) { box.innerHTML = '<div class="muted">No matches</div>'; return; }
-  if (items.length === 1) {
+  if (items.length === 1 && addSingle) {
     const p = items[0];
     addProduct(p.id, p.name.replace(/</g, '&lt;'), p.price, p.promo_off, stockOf(p.id), p.tax_rate);
     document.getElementById('posq').value = '';
@@ -178,8 +218,14 @@ async function search() {
   }).join('');
 }
 document.getElementById('posq').addEventListener('keydown', e => {
-  if (e.key === 'Enter') search();
-  if (e.key === 'Escape') document.getElementById('searchResults').innerHTML = '';
+  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchTimer); search(true); }
+  if (e.key === 'Escape') { clearTimeout(searchTimer); searchSeq++; document.getElementById('searchResults').innerHTML = ''; }
+});
+document.getElementById('posq').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = document.getElementById('posq').value.trim();
+  if (q.length < 2) { searchSeq++; document.getElementById('searchResults').innerHTML = ''; return; }
+  searchTimer = setTimeout(() => search(false), 250);
 });
 // results float over the cart: a pick or a click elsewhere puts them away
 document.addEventListener('click', e => {
@@ -187,22 +233,73 @@ document.addEventListener('click', e => {
     document.getElementById('searchResults').innerHTML = '';
   }
 });
-document.addEventListener('keydown', e => { if (e.key === 'F2') { e.preventDefault(); document.getElementById('posq').focus(); } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'F2') { e.preventDefault(); document.getElementById('posq').focus(); }
+  if (e.key === 'F8') { e.preventDefault(); holdCart(); }
+});
 
 function selPay(el) {
   document.querySelectorAll('.pm').forEach(x => x.classList.remove('sel'));
   el.classList.add('sel'); payMethod = el.dataset.m;
 }
+/* ---- customer: type a name or phone, pick from the matches */
+let customer = null;   // {id, name, phone, pts} or null for a walk-in
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+function setCust(c) {
+  customer = c && c.id ? {id: +c.id, name: c.name || '', phone: c.phone || '', pts: +c.pts || 0} : null;
+  document.getElementById('custSel').value = customer ? customer.id : '';
+  document.getElementById('custLabel').textContent = customer
+    ? `#${customer.id} · ${customer.name}${customer.phone ? ' (' + customer.phone + ')' : ''}` : '';
+  document.getElementById('custChosen').hidden = !customer;
+  const q = document.getElementById('custQ');
+  q.hidden = !!customer; q.value = '';
+  custList.style.display = 'none';
+  if (!customer) document.getElementById('redeemPts').value = 0;
+  onCust();
+}
 function onCust() {
-  const sel = document.getElementById('custSel');
-  const opt = sel.options[sel.selectedIndex];
-  const pts = parseInt(opt?.dataset.pts || 0);
-  const box = document.getElementById('loyaltyBox');
-  box.style.display = sel.value ? 'block' : 'none';
+  const pts = customer ? customer.pts : 0;
+  document.getElementById('loyaltyBox').style.display = customer ? 'block' : 'none';
   document.getElementById('ptsBal').textContent = pts;
   document.getElementById('redeemPts').max = pts;
-  document.getElementById('walkinBox').style.display = sel.value ? 'none' : 'block';
+  document.getElementById('walkinBox').style.display = customer ? 'none' : 'block';
+  renderCart();
 }
+const custQ = document.getElementById('custQ'), custList = document.getElementById('custList');
+let custSeq = 0, custTimer = null, custHits = [], custActive = -1;
+function drawCustHits() {
+  custList.innerHTML = custHits.length
+    ? custHits.map((c, ix) => `<div class="ss-item${ix === custActive ? ' active' : ''}" role="option" data-ix="${ix}">#${c.id} · ${esc(c.name)}${c.phone ? ' <span class="muted">(' + esc(c.phone) + ')</span>' : ''}</div>`).join('')
+    : '<div class="ss-none">No customer found — use the walk-in name and phone below, or + New customer.</div>';
+  custList.style.display = 'block';
+}
+custQ.addEventListener('input', () => {
+  clearTimeout(custTimer);
+  const q = custQ.value.trim();
+  if (q.length < 2) { custSeq++; custList.style.display = 'none'; return; }
+  custTimer = setTimeout(async () => {
+    const seq = ++custSeq;
+    const res = await fetch((window.OF_BASE || '') + '/api/customers/search?q=' + encodeURIComponent(q));
+    if (seq !== custSeq || !res.ok) return;
+    custHits = await res.json(); custActive = custHits.length ? 0 : -1;
+    drawCustHits();
+  }, 250);
+});
+custQ.addEventListener('keydown', e => {
+  if (custList.style.display !== 'block') return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (custHits.length) { custActive = (custActive + (e.key === 'ArrowDown' ? 1 : -1) + custHits.length) % custHits.length; drawCustHits(); }
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); e.stopPropagation();
+    if (custHits[custActive]) setCust(custHits[custActive]);
+  } else if (e.key === 'Escape') { custList.style.display = 'none'; }
+});
+custList.addEventListener('mousedown', e => {
+  const it = e.target.closest('[data-ix]');
+  if (it) { e.preventDefault(); setCust(custHits[+it.dataset.ix]); }
+});
+custQ.addEventListener('blur', () => setTimeout(() => { custList.style.display = 'none'; }, 150));
 function shortPill(i) {   // line asks for more than the chosen shop holds
   const have = stockOf(i.id);
   if (have === null || i.qty <= have) return '';
@@ -247,6 +344,7 @@ function checkout() {
   const sub = Math.max(grossSub - disc - redeem, 0);
   const tax = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0) * (i.taxRate ?? TAX), 0);
   const total = sub + tax;
+  if (!SHIFTS[shopSel.value]) { alert('Open a shift for this shop before checking out.'); return; }
   const custSel = document.getElementById('custSel').value;
   document.getElementById('cartField').value = JSON.stringify({
     items: cart.map(i => ({product_id: i.id, qty: i.qty, unit_price: i.price,
@@ -296,7 +394,88 @@ function openRx(ix) {
   wrap.querySelector('#rxClear').onclick = () => { cart[ix].rx = null; document.body.removeChild(wrap); renderCart(); };
   wrap.querySelector('#rxCancel').onclick = () => document.body.removeChild(wrap);
 }
+/* ---- hold / recall: park a cart and serve the next customer. Held carts
+   are kept in this browser (per shop) until recalled or deleted. */
+const HELD_KEY = 'of-pos-held';
+function heldAll() {
+  try { const v = JSON.parse(localStorage.getItem(HELD_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function heldSave(list) { localStorage.setItem(HELD_KEY, JSON.stringify(list)); renderHeld(); }
+function heldHere() { return heldAll().filter(h => String(h.shop) === String(shopSel.value)); }
+function cartTotal() { return document.getElementById('tTotal').textContent; }
+function clearCart() {
+  cart = [];
+  document.getElementById('tDisc').value = 0;
+  ['walkinName', 'walkinPhone'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('sellerSel').value = '';
+  document.getElementById('promoSel').value = '';
+  setCust(null);
+}
+function holdCart() {
+  if (!cart.length) { alert('The cart is empty — nothing to hold.'); return; }
+  const list = heldAll();
+  list.push({
+    id: Date.now(), shop: shopSel.value, at: new Date().toISOString(),
+    total: cartTotal(), cart, customer,
+    walkin_name: document.getElementById('walkinName').value,
+    walkin_phone: document.getElementById('walkinPhone').value,
+    seller: document.getElementById('sellerSel').value,
+    promo: document.getElementById('promoSel').value,
+    disc: document.getElementById('tDisc').value,
+  });
+  heldSave(list);
+  clearCart();
+  document.getElementById('posq').focus();
+}
+async function recallHeld(hid) {
+  const h = heldAll().find(x => x.id === hid);
+  if (!h) return;
+  if (cart.length && !(await OF.confirm('Replace the cart on screen with this held one? Hold the current cart first if you still need it.', {title: 'Recall held cart'}))) return;
+  heldSave(heldAll().filter(x => x.id !== hid));
+  cart = h.cart || [];
+  document.getElementById('tDisc').value = h.disc || 0;
+  document.getElementById('sellerSel').value = h.seller || '';
+  document.getElementById('promoSel').value = h.promo || '';
+  setCust(h.customer);
+  document.getElementById('walkinName').value = h.walkin_name || '';
+  document.getElementById('walkinPhone').value = h.walkin_phone || '';
+  toggleHeld(false);
+  renderCart();
+  refreshStock();
+}
+async function dropHeld(hid) {
+  if (!(await OF.confirm('Delete this held cart? Its items go back to nobody — nothing was sold.', {title: 'Delete held cart'}))) return;
+  heldSave(heldAll().filter(x => x.id !== hid));
+}
+function heldName(h) {
+  if (h.customer) return h.customer.name;
+  return h.walkin_name || h.walkin_phone || 'Walk-in';
+}
+function renderHeld() {
+  const list = heldHere();
+  document.getElementById('heldCount').textContent = `Held (${list.length})`;
+  document.getElementById('heldBtn').disabled = !list.length;
+  if (!list.length) toggleHeld(false);
+  document.getElementById('heldPanel').innerHTML = list.map(h => {
+    const n = (h.cart || []).reduce((a, i) => a + (+i.qty || 0), 0);
+    const t = new Date(h.at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    return `<div class="held-row"><div><b>${esc(heldName(h))}</b><br><small class="muted">${t} · ${n} item${n === 1 ? '' : 's'} · ${esc(h.total)}</small></div>` +
+      `<button type="button" class="btn sm" onclick="recallHeld(${h.id})">Recall</button>` +
+      `<button type="button" class="btn sm secondary" onclick="dropHeld(${h.id})" title="Delete held cart">×</button></div>`;
+  }).join('');
+}
+function toggleHeld(open) {
+  const p = document.getElementById('heldPanel');
+  open = open === undefined ? p.hidden : open;
+  if (open && !heldHere().length) open = false;
+  p.hidden = !open;
+  document.getElementById('heldBtn').setAttribute('aria-expanded', open);
+}
+document.addEventListener('click', e => { if (!e.target.closest('.cart-hold')) toggleHeld(false); });
+window.addEventListener('storage', e => { if (e.key === HELD_KEY) renderHeld(); });
+
+setCust({{ cust | tojson }});
 applyShop();
-if (document.getElementById('custSel').value) onCust();
 </script>
 {% endblock %}

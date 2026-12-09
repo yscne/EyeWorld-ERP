@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
 
 from fastapi.testclient import TestClient
@@ -50,9 +51,10 @@ def test_day_book_and_cash_book_open_without_dates():
 
 def test_cash_book_includes_the_to_day():
     client = _admin()
-    r = client.post("/pos/checkout", data={"cart": json.dumps({
-        "items": [{"product_id": 1, "qty": 1, "unit_price": 321.0}],
-        "payments": [{"method": "cash", "amount": 369.15}]})}, follow_redirects=False)
+    with _till_open(1):
+        r = client.post("/pos/checkout", data={"cart": json.dumps({
+            "items": [{"product_id": 1, "qty": 1, "unit_price": 321.0}],
+            "payments": [{"method": "cash", "amount": 369.15}]})}, follow_redirects=False)
     assert r.status_code == 303
     today = datetime.utcnow().strftime("%d/%m/%Y")
     page = client.get(f"/accounting/cash-book?from={today}&to={today}")
@@ -198,10 +200,32 @@ def _stocked_product(sku: str, shop_id: int, qty: float) -> int:
         return p.id
 
 
-def _sell(client, pid: int, qty: float = 1, **cart):
-    return client.post("/pos/checkout", follow_redirects=False, data={"cart": json.dumps({
-        "items": [{"product_id": pid, "qty": qty, "unit_price": 100}],
-        "payments": [{"method": "cash", "amount": 100 * qty}], **cart})})
+def _sell(client, pid: int, qty: float = 1, till_shop: int | None = None, **cart):
+    """Sell at the POS. The till must have an open shift, so one is opened for
+    the sale's shop when none is (and closed again after), leaving shifts the
+    test opened itself alone. till_shop names the shop when the cart doesn't."""
+    with _till_open(int(cart.get("shop_id") or till_shop or 1)):
+        return client.post("/pos/checkout", follow_redirects=False, data={"cart": json.dumps({
+            "items": [{"product_id": pid, "qty": qty, "unit_price": 100}],
+            "payments": [{"method": "cash", "amount": 100 * qty}], **cart})})
+
+
+@contextmanager
+def _till_open(shop_id: int):
+    with get_sessionmaker("main")() as db:
+        if db.execute(select(Shift).where(Shift.status == "open", Shift.shop_id == shop_id)).first():
+            yield
+            return
+        shift = Shift(shop_id=shop_id, opening_float=0)
+        db.add(shift)
+        db.commit()
+        shift_id = shift.id
+    try:
+        yield
+    finally:
+        with get_sessionmaker("main")() as db:
+            db.get(Shift, shift_id).status = "closed"
+            db.commit()
 
 
 def _sale(resp) -> Sale:
@@ -287,7 +311,7 @@ def test_user_tied_to_one_shop_cannot_sell_from_another():
         assert _sell(client, pid, shop_id=3).status_code == 403
         assert _post_order(client, shop_id="3").status_code == 403
         assert client.post("/pos/shift/open", data={"shop_id": "3"}).status_code == 403
-        assert _sale(_sell(client, pid)).shop_id == 2
+        assert _sale(_sell(client, pid, till_shop=2)).shop_id == 2
     finally:
         with get_sessionmaker("main")() as db:
             db.get(User, cashier.id).shop_id = None
@@ -427,3 +451,44 @@ def test_sample_catalogue_removal(tmp_path):
         assert db.get(SyncState, SAMPLES_REMOVED_KEY)
         assert (tmp_path / "node.before-sample-removal.db").exists()
     eng.dispose()
+
+
+def test_pos_checkout_needs_an_open_shift():
+    client = _admin()
+    pid = _stocked_product("PICK-SHIFT", 1, 3)
+    with get_sessionmaker("main")() as db:
+        assert not db.execute(select(Shift).where(Shift.status == "open", Shift.shop_id == 1)).first()
+        before = db.execute(select(Sale.id)).scalars().all()
+    r = client.post("/pos/checkout", follow_redirects=False, data={"cart": json.dumps({
+        "items": [{"product_id": pid, "qty": 1, "unit_price": 100}],
+        "payments": [{"method": "cash", "amount": 100}], "shop_id": 1,
+        "walkin_name": "No Shift", "walkin_phone": "9000000001"})})
+    assert r.status_code == 409 and "Open a shift" in r.text
+    with get_sessionmaker("main")() as db:
+        assert db.execute(select(Sale.id)).scalars().all() == before
+        assert stock_on_hand(db, pid, 1) == 3
+        assert not db.execute(select(Customer).where(Customer.phone == "9000000001")).first()
+    page = client.get("/pos").text
+    assert 'id="checkoutBtn"' in page and 'id="holdBtn"' in page and 'id="custQ"' in page
+    # with a shift the same cart goes through and is tied to that shift
+    sale = _sale(_sell(client, pid, shop_id=1))
+    assert sale.shift_id
+
+
+def test_pos_page_sends_only_the_quick_tiles_and_looks_up_the_rest():
+    client = _admin()
+    pid = _stocked_product("PICK-LOOKUP", 2, 4)
+    with get_sessionmaker("main")() as db:
+        svc = db.execute(select(Product.id).where(Product.kind == "service")).scalars().first()
+        cust = db.execute(select(Customer).where(Customer.active == True)).scalars().first()  # noqa: E712
+        cust_name = cust.name
+    page = client.get("/pos").text
+    assert page.count('class="btn secondary pos-tile"') <= 12
+    got = client.get("/api/pos/stock", params={"shop_id": 2, "ids": f"{pid},{svc},999999"}).json()
+    assert got[str(pid)] == 4 and got.get(str(svc), "x") is None and "999999" not in got
+    assert client.get("/api/pos/stock", params={"shop_id": 1, "ids": str(pid)}).json() == {str(pid): 0}
+    assert client.get("/api/pos/stock", params={"ids": "abc"}).status_code == 400
+    hits = client.get("/api/customers/search", params={"q": cust_name[:4]}).json()
+    assert hits and "pts" in hits[0]
+    # a customer picked on the new-customer screen comes back pre-filled
+    assert f'"id": {cust.id}' in client.get(f"/pos?customer_id={cust.id}").text

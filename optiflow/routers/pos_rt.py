@@ -18,6 +18,9 @@ from ..web import (render, redirect, parse_lines_json, selling_shops,
 router = APIRouter()
 
 
+QUICK_TILES = 12
+
+
 def _open_shift(db: Session, shop_id: int) -> Shift | None:
     """Each shop has its own drawer, so its own open shift."""
     return db.execute(select(Shift).where(Shift.status == "open", Shift.shop_id == shop_id)
@@ -31,8 +34,14 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         raise HTTPException(403, "no POS permission")
     shops = selling_shops(db, user)
     shifts = {s.id: _open_shift(db, s.id) for s in shops}
-    products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
-    customers = db.execute(select(Customer).where(Customer.active == True).order_by(Customer.name)).scalars().all()  # noqa: E712
+    # Only the quick-add tiles are sent with the page; everything else is
+    # found by typing (products) or by the customer box (customers), so the
+    # till opens fast however big the catalogue and customer list get.
+    products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
+                          .order_by(Product.name).limit(QUICK_TILES)).scalars().all()
+    cust = db.get(Customer, customer_id) if customer_id else None
+    if cust is not None and not cust.active:
+        cust = None
     sellers = db.execute(
         select(Staff).where(Staff.active == True,  # noqa: E712
                             Staff.role.in_(["sales", "manager", "optometrist"]))
@@ -41,11 +50,16 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         select(Freelancer).where(Freelancer.active == True)  # noqa: E712
         .order_by(Freelancer.name)).scalars().all()
     from ..services.common import stock_by_shop
+    tile_ids = {p.id for p in products}
+    stock = {sid: {pid: q for pid, q in by_pid.items() if pid in tile_ids}
+             for sid, by_pid in stock_by_shop(db, [s.id for s in shops]).items()}
     return render(request, "pos.html", {
-        "user": user, "products": products, "customers": customers,
-        "sellers": sellers, "promoters": promoters, "f_customer": customer_id,
+        "user": user, "products": products,
+        "cust": ({"id": cust.id, "name": cust.name, "phone": cust.phone or "",
+                  "pts": int(cust.loyalty_points or 0)} if cust else None),
+        "sellers": sellers, "promoters": promoters,
         "shops": shops, "shop_id": current_shop_id(request, shops),
-        "stock": stock_by_shop(db, [s.id for s in shops]),
+        "stock": stock,
         "services": [p.id for p in products if p.kind == "service"],
         "shifts": {sid: {"id": sh.id, "float": sh.opening_float} for sid, sh in shifts.items() if sh},
         "page_title": "Point of Sale",
@@ -70,6 +84,10 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     if not items:
         raise HTTPException(400, "empty cart")
     shop_id = posted_shop_id(request, db, user, payload.get("shop_id"))
+    # Every sale belongs to a till shift, so the cash count at close adds up.
+    if _open_shift(db, shop_id) is None:
+        raise HTTPException(409, "No shift is open for this shop. Open a shift on the "
+                                 "Point of Sale screen, then check out again.")
     customer_id = payload.get("customer_id") or None
     # Walk-in capture: when no customer is chosen, the cashier may record the
     # buyer's name/phone; the phone links the sale to a real customer record.
@@ -208,6 +226,25 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
 
 
 # ---------------------------------------------------------------- search api
+@router.get("/api/pos/stock")
+def pos_stock(shop_id: int = 0, ids: str = "", user=Depends(auth.require_user),
+              db: Session = Depends(get_main_session)):
+    """Stock in one shop for the products already in the cart: {id: qty},
+    with null for services (not stocked). Used when the shop is switched or a
+    held cart is recalled."""
+    try:
+        pids = {int(x) for x in ids.split(",") if x.strip()}
+    except ValueError:
+        raise HTTPException(400, "ids must be product numbers")
+    if not pids:
+        return {}
+    from ..services.common import stock_map
+    qty = stock_map(db, shop_id or None)
+    kinds = dict(db.execute(select(Product.id, Product.kind).where(Product.id.in_(pids))).all())
+    return {pid: (None if kinds.get(pid) == "service" else round(qty.get(pid, 0.0), 2))
+            for pid in pids if pid in kinds}
+
+
 @router.get("/api/products/search")
 def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     stmt = select(Product).where(Product.active == True)  # noqa: E712

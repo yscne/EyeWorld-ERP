@@ -682,7 +682,7 @@ input:focus, select:focus, textarea:focus {
   .pos-layout > .cart {
     display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(170px, 1fr) auto; column-gap: 26px;
   }
-  .pos-layout .cart > h3, .pos-layout .cart-items-wrap, .pos-layout .cart-cust { grid-column: 1; }
+  .pos-layout .cart > h3, .pos-layout .cart > .cart-head, .pos-layout .cart-items-wrap, .pos-layout .cart-cust { grid-column: 1; }
   .pos-layout .cart-foot { display: contents; }
   .pos-layout .cart-cust {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: end;
@@ -691,6 +691,24 @@ input:focus, select:focus, textarea:focus {
   .pos-layout .cart-cust > .cart-pair, .pos-layout #rxWarnings { grid-column: 1 / -1; }
   .pos-layout .cart-checkout { grid-column: 2; grid-row: 1 / -1; padding-left: 26px; border-left: 1px solid var(--line); }
 }
+.cart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.cart-head h3 { margin: 0; }
+.cart-hold { position: relative; display: flex; gap: 6px; }
+.held-panel {
+  position: absolute; z-index: 45; top: calc(100% + 6px); right: 0; width: 300px; max-height: 50vh; overflow-y: auto;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 28px rgba(24, 21, 18, .12); padding: 6px;
+}
+.held-panel[hidden] { display: none; }
+.held-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 8px; border-radius: 8px; }
+.held-row + .held-row { border-top: 1px solid var(--line); }
+.held-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cust-pick { position: relative; }
+.cust-pick input { width: 100%; }
+.cust-chosen { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-2); font-size: 13.5px; }
+.cust-chosen[hidden] { display: none; }
+.cust-chosen span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#checkoutBtn:disabled { opacity: .55; cursor: not-allowed; }
 .cart-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .cart-pair select, .cart-pair input { min-width: 0; }
 .cart .tbl th:first-child { width: 55%; }

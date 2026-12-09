@@ -35,7 +35,8 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
 def customer_search(q: str = "", user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
     """Typeahead by name or phone (phone matches whatever the punctuation)."""
-    return [{"id": c.id, "name": c.name, "phone": c.phone, "place": c.place}
+    return [{"id": c.id, "name": c.name, "phone": c.phone, "place": c.place,
+             "pts": int(c.loyalty_points or 0)}
             for c in cust_svc.search(db, q)]
 
 
