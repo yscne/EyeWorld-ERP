@@ -40,6 +40,7 @@
     {% if user.role == "admin" %}<a class="btn sm secondary" href="/selftest" title="Use-case self-test">✓ Self-test</a>{% endif %}
   </div>
 </div>
+<script>OFTree.restoreRail();</script>
 <div class="layout">
   <div id="nav-backdrop" class="nav-backdrop" hidden></div>
   <aside class="sidebar" id="sidebar-nav">
@@ -50,7 +51,13 @@
                   {activePath: {{ active_nav | tojson }},
                    storageKey: "nav-" + ({{ user.role | tojson }})});
     </script>
-    <div class="side-foot">{{ identity.name }} · {{ app_mode()|upper }} node<br>OptiFlow Retail Suite</div>
+    <div class="side-foot">
+      <div class="side-id">{{ identity.name }} · {{ app_mode()|upper }} node<br>OptiFlow Retail Suite</div>
+      <button type="button" id="rail-toggle" class="rail-toggle" aria-pressed="false">
+        <span class="rail-ico" aria-hidden="true">«</span><span class="rail-text">Collapse</span>
+      </button>
+      <script>OFTree.rail(document.getElementById("rail-toggle"));</script>
+    </div>
   </aside>
   <main class="content">
     {% block content %}{% endblock %}

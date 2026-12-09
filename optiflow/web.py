@@ -241,12 +241,18 @@ def redirect(path: str) -> RedirectResponse:
 def _visible_sidebar(tree: list, role: str, acc) -> list:
     out = []
     for group in tree:
-        subs = []
-        for sub in group.get("subs", []):
-            items = [it for it in sub.get("items", [])
+        if "subs" in group:
+            subs = []
+            for sub in group.get("subs", []):
+                items = [it for it in sub.get("items", [])
+                         if acc.visible(role, it.get("path"))]
+                if items:
+                    subs.append({**sub, "items": items})
+            if subs:
+                out.append({**group, "subs": subs})
+        else:
+            items = [it for it in group.get("items", [])
                      if acc.visible(role, it.get("path"))]
             if items:
-                subs.append({**sub, "items": items})
-        if subs:
-            out.append({**group, "subs": subs})
+                out.append({**group, "items": items})
     return out

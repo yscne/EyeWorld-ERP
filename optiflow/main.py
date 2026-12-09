@@ -30,18 +30,14 @@ _KNOWN_SCREENS: set[str] = set()
 
 
 def _load_known_screens() -> None:
-    from .templates_ctx import NAV_ITEMS, SIDEBAR
+    from .templates_ctx import NAV_ITEMS, SIDEBAR, SIDEBAR_SECTIONS, iter_items
     paths: set[str] = set()
 
-    def walk(subs):
-        for sub in subs:
-            for it in sub.get("items", []):
-                p = (it.get("path") or "").rstrip("/") or "/"
-                paths.add(p)
-
-    for tree in SIDEBAR.values():
-        for g in tree:
-            walk(g.get("subs", []))
+    for trees in (SIDEBAR, SIDEBAR_SECTIONS):
+        for tree in trees.values():
+            for g in tree:
+                for it in iter_items(g):
+                    paths.add((it.get("path") or "").rstrip("/") or "/")
     for it in NAV_ITEMS:
         paths.add((it.get("path") or "").rstrip("/") or "/")
     globals()["_KNOWN_SCREENS"]  # keep linters calm

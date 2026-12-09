@@ -17,7 +17,7 @@ from ..models import (Sale, SaleLine, Product, Category, Payable, Receivable,
 from ..web import render
 from ..services.common import stock_map
 from ..services.accounting import pnl
-from ..templates_ctx import SIDEBAR
+from ..templates_ctx import SIDEBAR_SECTIONS
 
 router = APIRouter()
 
@@ -236,7 +236,7 @@ def _slug(title: str) -> str:
 
 def _hub_group(user, key: str):
     """(title, subs) for the sidebar group whose slug matches `key`."""
-    for group in SIDEBAR.get(user.role, SIDEBAR["cashier"]):
+    for group in SIDEBAR_SECTIONS.get(user.role, SIDEBAR_SECTIONS["cashier"]):
         if _slug(group["title"]) == key:
             return group
     return None
