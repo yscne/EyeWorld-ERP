@@ -249,17 +249,17 @@ def _top_up_users(db) -> None:
         u = by_name.get(uname)
         if not u:
             db.add(User(username=uname, password_hash=_sec.hash_password(SAMPLE_PASSWORDS[uname]),
-                        full_name=full, role=role, must_change_password=True))
-    # legacy weak passwords -> strong sample + forced change
+                        full_name=full, role=role, must_change_password=False))
+    # legacy weak passwords -> strong sample (initial password-change prompt disabled for now)
     admin = by_name.get("admin")
     if admin and _weak_matches(admin.password_hash, "admin123"):
         admin.password_hash = _sec.hash_password(SAMPLE_PASSWORDS["admin"])
-        admin.must_change_password = True
+        admin.must_change_password = False
     for uname in ("manager", "cashier"):
         u = by_name.get(uname)
         if u and _weak_matches(u.password_hash, f"{uname}123"):
             u.password_hash = _sec.hash_password(SAMPLE_PASSWORDS[uname])
-            u.must_change_password = True
+            u.must_change_password = False
 
 
 def _weak_matches(stored: str, plain: str) -> bool:
@@ -405,7 +405,7 @@ def seed_if_empty() -> None:
         # logins work out of the box; legacy raw accounts upgrade on login.
         # Sample accounts are demo logins — they go straight to the home
         # page (must_change_password stays reserved for created/reset users).
-        must_rotate = os.environ.get("OPTIFLOW_TEST_MODE") != "1"
+        must_rotate = False  # initial forced password change disabled for now
         db.add(User(username=su["username"],
                     password_hash=_sec.hash_password(str(su.get("password") or SAMPLE_PASSWORDS[su.get("username", "admin")])),
                     full_name=su.get("full_name", "Administrator"), role="admin",
