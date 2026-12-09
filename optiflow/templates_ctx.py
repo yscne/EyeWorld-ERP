@@ -60,6 +60,8 @@ SIDEBAR_SECTIONS = {
                 {"path": "/suppliers", "label": "Suppliers"},
                 {"path": "/procurement", "label": "Procurement Intelligence"},
                 {"path": "/transfers", "label": "Transfers"},
+                {"path": "/head-office", "label": "Head Office"},
+                {"path": "/stock-requests", "label": "Stock Requests"},
             ]},
         ]},
         {"title": "CRM & Clinic", "subs": [
@@ -211,6 +213,8 @@ SIDEBAR_SECTIONS = {
                 {"path": "/inventory/labels/settings", "label": "Barcode & Label Settings"},
                 {"path": "/inventory/damages", "label": "Damage Register"},
                 {"path": "/transfers", "label": "Transfers"},
+                {"path": "/head-office", "label": "Head Office"},
+                {"path": "/stock-requests", "label": "Stock Requests"},
                 {"path": "/inventory/adjust", "label": "Stock Adjustment"},
             ]},
             {"title": "Supply Chain", "items": [
@@ -375,6 +379,7 @@ SIDEBAR_SECTIONS = {
             {"title": "Selling", "items": [
                 {"path": "/pos", "label": "Point of Sale"},
                 {"path": "/sales", "label": "My Sales"},
+                {"path": "/stock-requests", "label": "Stock Requests"},
                 {"path": "/dashboard", "label": "Dashboard"},
                 {"path": "/tryon", "label": "Photo Try-On"},
                 {"path": "/try3d", "label": "3D Glasses Studio"},
@@ -419,6 +424,7 @@ SIDEBAR_LAYOUT: list[dict] = [
     ]},
     {"title": "Stock", "items": [
         ("/inventory", "box", _P), ("/transfers", "swap", _P),
+        ("/head-office", "store", _P), ("/stock-requests", "inbox", _P),
         ("/inventory/movements", "activity", _P), ("/inventory/barcodes", "barcode", _P),
         ("/inventory/labels", "tag", _P), ("/inventory/labels/settings", "settings", _S),
         ("/inventory/serials", "hash", _S), ("/inventory/adjust", "sliders", _S),
@@ -576,6 +582,8 @@ PAGE_HELP: dict[str, str] = {
     "/purchasing/invoices": "Supplier bills with 3-way match and variances.",
     "/suppliers": "Supplier master data and balances.",
     "/transfers": "Move stock between shops; receive on the other side.",
+    "/head-office": "Shops' stock requests: send from head office or another shop, or order in.",
+    "/stock-requests": "Ask the head office for stock; follow each request until it arrives.",
     "/customers": "Customer master: contacts, loyalty, purchase history.",
     "/customers-duplicates": "Merge accidental duplicate customer records.",
     "/crm/recalls": "Customers due for a follow-up or re-check.",

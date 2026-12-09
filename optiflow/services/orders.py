@@ -133,12 +133,18 @@ def set_lab_status(session: Session, job: LabJob, status: str) -> LabJob:
     return job
 
 
+def next_order_number(session: Session) -> str:
+    """The number the next sales order will get (shown on the empty form)."""
+    return next_number(session, SalesOrder, "SO")
+
+
 def create_sales_order(
     session: Session, *, shop_id: int, customer_id: int | None,
     lines: list[dict], user_id: int | None = None,
     quotation_id: int | None = None, expected_date=None,
     discount: float = 0.0, note: str = "",
     prescription_id: int | None = None, lab_name: str | None = None,
+    order_date: datetime | None = None, patient_id: int | None = None,
 ) -> SalesOrder:
     """lab_name: when given, a lab job is made for the order (needs a customer)."""
     if not lines:
@@ -150,12 +156,14 @@ def create_sales_order(
     if lab_name is not None and not customer_id:
         raise ValueError("a lab job needs a customer — enter the customer's name or phone")
     when = datetime.utcnow()
+    if order_date and order_date.date() > datetime.now().date():
+        raise ValueError("the order date cannot be in the future")
     with txn() as t:
         order = SalesOrder(
-            number=next_number(session, SalesOrder, "SO"),
+            number=next_order_number(session), patient_id=patient_id,
             shop_id=shop_id, customer_id=customer_id, quotation_id=quotation_id,
             prescription_id=prescription_id or None, expected_date=expected_date, discount=round(discount, 2),
-            note=note, created_by=user_id, created_at=when, order_date=when,
+            note=note, created_by=user_id, created_at=when, order_date=order_date or when,
             status="open",
         )
         session.add(order)
@@ -481,4 +489,11 @@ def cancel_order(session: Session, order_id: int, user_id: int | None = None) ->
             if q and q.status == "won":
                 q.status = "open"
         capture(session, order, "update", t)
+        # stock the head office has not sent yet is no longer needed
+        from .stock_requests import OPEN, for_order
+        for req in for_order(session, order.id):
+            if req.status in OPEN:
+                req.status, req.reply = "cancelled", (req.reply or "Sales order cancelled")
+                req.handled_by, req.handled_at = user_id, datetime.utcnow()
+                capture(session, req, "update", t)
     return order

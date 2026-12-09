@@ -21,7 +21,8 @@ function deliverGuard(form) {
       {% elif order.delivery_status == 'partial' %}<span class="badge info">partially delivered</span>{% endif %}
     </h1>
     <p class="muted">
-      Customer: <b>{{ cust.name if cust else '—' }}</b>
+      Customer: <b>{{ cust.name if cust else '—' }}</b>{% if cust and cust.phone %} <span class="mono">{{ cust.phone }}</span>{% endif %}
+      {% if patient %} · patient <b>{{ patient.name }}</b>{% if patient_age is not none %} ({{ patient_age }} yrs){% endif %}{% endif %}
       {% if shop %} · shop <b>{{ shop.name }}</b>{% endif %}
       {% if quote %} · from quotation <a href="/quotations/{{ quote.id }}">{{ quote.number }}</a>{% endif %}
       · ordered {{ order.order_date.strftime('%d/%m/%Y') if order.order_date else '' }}
@@ -46,6 +47,24 @@ function deliverGuard(form) {
   <div class="stat"><span class="stat-label">Collected (advances)</span><span class="stat-value {{ 'ok' if collected > 0 else '' }}">{{ collected|inr_plain }}</span></div>
   <div class="stat"><span class="stat-label">Customer Advance Balance</span><span class="stat-value {{ 'ok' if adv_balance > 0 else '' }}">{{ adv_balance|inr_plain }}</span></div>
 </div>
+
+{% if requests or stock_needs %}
+<div class="card">
+  <div class="lbl-row"><h3 class="mb0">Stock from head office</h3><a class="lbl-link" href="/stock-requests">All stock requests →</a></div>
+  {% set badge = {'pending': 'warn', 'ordering': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
+  {% set rlabel = {'pending': 'Waiting for head office', 'ordering': 'Head office is ordering it', 'sent': 'Sent — on the way', 'received': 'Received', 'rejected': 'Rejected', 'cancelled': 'Cancelled'} %}
+  {% for r in requests %}
+  <p class="mt"><b class="mono">{{ r.number }}</b> <span class="badge {{ badge.get(r.status, 'muted') }}">{{ rlabel.get(r.status, r.status) }}</span>
+    <span class="muted small">{{ r.created_at.strftime('%d/%m/%Y') }}</span>
+    {% if r.reply %}<br><span class="muted small">Head office:</span> {{ r.reply }}{% endif %}
+    {% if r.status == 'sent' %}<br><a class="small" href="/transfers">Confirm it on the Transfers page when it arrives →</a>{% endif %}</p>
+  {% endfor %}
+  {% if stock_needs and can_change %}
+  <form method="post" action="/orders/{{ order.id }}/request-stock" class="mt">
+    <button class="btn sm secondary">Ask head office for what this shop is short of</button></form>
+  {% endif %}
+</div>
+{% endif %}
 
 <div class="card">
   <div class="lbl-row"><h3 class="mb0">Prescription &amp; lab</h3>

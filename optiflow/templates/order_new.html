@@ -3,6 +3,7 @@
 <h1 class="page-title">{{ page_title }}
   {% include "_shop_pick.html" %}
 </h1>
+<div class="so-number">Order ID <b class="mono" id="orderNo" title="The number this order gets when you create it">{{ next_no }}</b></div>
 {% if quote %}
 <div class="callout info">Creating from quotation <b>{{ quote.number }}</b> — lines prefilled; adjust quantities or prices if the order differs.</div>
 {% endif %}
@@ -14,16 +15,24 @@
   <div class="card so-head">
     <div class="lbl-row so-title"><h3>Customer</h3><a class="lbl-link" href="/customers/new?next=/orders/new">+ New customer with full details</a></div>
     <div class="so-cust">
-      <div class="field"><label for="custPhone">Phone number</label>
-        <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div></div>
-      <div class="field"><label for="custName">Name</label>
+      <div class="field so-phone"><label for="custPhone">Phone number</label>
+        <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div>
+        <div class="so-newpop" id="newPop" role="status" hidden>
+          <span><b>New number.</b> No customer has <span class="mono" id="newPopNo"></span>.</span>
+          <span class="so-newpop-btns"><button type="button" class="btn sm primary" id="newPopBtn">+ Add new customer</button>
+          <button type="button" class="btn sm secondary" id="newPopX" aria-label="Close">Not now</button></span>
+        </div></div>
+      <div class="field"><label for="custName">Account name</label>
         <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Search or enter name" value="{{ cust.name if cust else '' }}"></div></div>
-      <div class="so-cust-state" id="custState" aria-live="polite"></div>
+      <div class="field"><label for="patientSel"><span class="lbl-row"><span>Patient</span><a class="lbl-link" id="addPatient" href="#" hidden>+ Add patient</a></span></label>
+        <select id="patientSel" name="patient_id" data-pick="{{ rx_patient if rx_patient is not none else '' }}"><option value="0">Account holder</option></select></div>
+      <div class="field so-age"><label for="patientAge">Age</label>
+        <input id="patientAge" readonly tabindex="-1" placeholder="—"></div>
     </div>
+    <div class="so-cust-state" id="custState" aria-live="polite"></div>
     <div class="so-meta">
+      <div class="field"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ today }}" max="{{ today }}"></div>
       <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ today }}"></div>
-      <div class="field"><label for="ordDisc">Order discount</label><input id="ordDisc" type="number" step="0.01" min="0" name="discount" value="0"></div>
-      <div class="field"><label for="ordNote">Note</label><input id="ordNote" name="note" maxlength="300" placeholder="job card no, special instructions…"></div>
     </div>
     <div class="so-rx">
       <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New prescription ↗</a></span></label>
@@ -49,7 +58,6 @@
       <div class="so-err" id="formErr" role="alert" hidden></div>
       <div class="totals so-totals">
         <div class="row"><span>Subtotal</span><span class="mono" id="tSub">0.00</span></div>
-        <div class="row"><span>Discount</span><span class="mono" id="tDisc">0.00</span></div>
         <div class="row"><span>GST</span><span class="mono" id="tTax">0.00</span></div>
         <div class="row grand"><span>Total</span><span class="mono" id="tTotal">0.00</span></div>
         <button class="btn primary block" id="createBtn">Create Order</button>
@@ -151,13 +159,24 @@
   }
 
   /* ------------------------------------------------------------ customer */
+  const CUST = {{ cust_json | tojson }};
   const custId = $('custId'), phone = $('custPhone'), cname = $('custName');
+  const patientSel = $('patientSel');
   const digits = s => s.replace(/\D/g, '');
+  let patients = [];
   async function findCustomers(q) {
     if (q.length < 2) return [];
     await new Promise(r => setTimeout(r, 180));
     const r = await fetch(BASE + '/api/customers/search?q=' + encodeURIComponent(q));
     return r.ok ? r.json() : [];
+  }
+  async function post(url, data) {
+    const fd = new FormData();
+    Object.entries(data).forEach(([k, v]) => fd.append(k, v == null ? '' : v));
+    const r = await fetch(BASE + url, {method: 'POST', body: fd});
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.detail || 'It could not be saved. Check the details and try again.');
+    return body;
   }
   function custState() {
     loadRx();
@@ -175,11 +194,114 @@
       a.target = '_blank'; a.rel = 'noopener';
       box.appendChild(a);
     }
+    $('addPatient').hidden = !known;
+    if (!known) showPatients([]);
+    newNumberCheck();
+  }
+  /* patients: everyone on the account. Value 0 is the account holder until
+     they are saved as a patient (the order does that). */
+  function showPatients(list, pick) {
+    patients = list;
+    const want = pick !== undefined ? String(pick) : patientSel.value;
+    patientSel.textContent = '';
+    if (!list.length) patientSel.add(new Option(cname.value.trim() ? cname.value.trim() + ' (account holder)' : 'Account holder', '0'));
+    list.forEach(p => patientSel.add(new Option(p.name + ' (' + p.relation_label + ')', p.id)));
+    if ([...patientSel.options].some(o => o.value === want)) patientSel.value = want;
+    patientPicked();
+  }
+  function patientPicked() {
+    const p = patients.find(x => String(x.id) === patientSel.value);
+    $('patientAge').value = p && p.age !== null && p.age !== undefined ? p.age + ' yrs' : '';
+    $('patientAge').placeholder = p && !p.dob ? 'no DOB on file' : '—';
+    renderRx();
+  }
+  patientSel.addEventListener('change', patientPicked);
+  async function loadPatients(cid, pick) {
+    const r = await fetch(BASE + '/api/customers/' + cid + '/patients');
+    if (!r.ok || cid !== +custId.value) return;
+    showPatients((await r.json()).patients || [], pick);
   }
   function pickCustomer(c) {
     custId.value = c.id; phone.value = c.phone; cname.value = c.name;
     custState();
+    if (c.patients) showPatients(c.patients, 0); else loadPatients(c.id, 0);
   }
+
+  /* a phone number nobody has: offer to add the customer here */
+  let checkRun = 0;
+  async function newNumberCheck() {
+    const want = digits(phone.value), pop = $('newPop'), mine = ++checkRun;
+    if (+custId.value || want.length < 7 || want.length > 15) { pop.hidden = true; return; }
+    const hits = await findCustomers(want);
+    if (mine !== checkRun || +custId.value || digits(phone.value) !== want) return;
+    $('newPopNo').textContent = phone.value.trim();
+    pop.hidden = want === popDismissed || hits.some(c => digits(c.phone) === want);
+  }
+
+  function modal(title, bodyHtml, onSave) {
+    const wrap = el('div', 'of-modal-wrap');
+    wrap.innerHTML = '<div class="of-modal" role="dialog" aria-modal="true"><form class="card of-modal-card so-modal" autocomplete="off">' +
+      '<h3></h3>' + bodyHtml + '<div class="so-err" role="alert" hidden></div>' +
+      '<div class="actions mt"><button class="btn primary">Save</button><button type="button" class="btn secondary">Cancel</button></div></form></div>';
+    wrap.querySelector('h3').textContent = title;
+    wrap.querySelector('.of-modal').setAttribute('aria-label', title);
+    document.body.appendChild(wrap);
+    const form = wrap.querySelector('form'), err = wrap.querySelector('.so-err');
+    const save = form.querySelector('.btn.primary'), cancel = form.querySelector('.btn.secondary');
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    function close() { document.removeEventListener('keydown', onKey); wrap.remove(); }
+    document.addEventListener('keydown', onKey);
+    cancel.addEventListener('click', close);
+    wrap.querySelector('.of-modal').addEventListener('mousedown', e => { if (e.target === e.currentTarget) close(); });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      showErr(err, '');
+      save.disabled = true;
+      try { await onSave(Object.fromEntries(new FormData(form))); close(); }
+      catch (x) { showErr(err, x.message); }
+      finally { save.disabled = false; }
+    });
+    return form;
+  }
+  const TODAY = {{ today | tojson }};
+  const dobField = '<div class="field"><label for="mDob">Date of birth</label><input id="mDob" name="birth_date" type="date" max="' + TODAY + '"></div>';
+  const genderField = '<div class="field"><label for="mGen">Gender</label><select id="mGen" name="gender"><option value="">—</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>';
+  function newCustomer() {
+    const f = modal('New customer',
+      '<div class="field"><label for="mPhone">Phone number</label><input id="mPhone" name="phone" type="tel" maxlength="40" required></div>' +
+      '<div class="field"><label for="mName">Account name</label><input id="mName" name="name" maxlength="120" required></div>' +
+      '<div class="form-row">' + dobField + genderField + '</div>' +
+      '<div class="form-row"><div class="field"><label for="mPlace">Place</label><input id="mPlace" name="place" maxlength="80"></div>' +
+      '<div class="field"><label for="mEmail">Email</label><input id="mEmail" name="email" type="email" maxlength="120"></div></div>' +
+      '<p class="muted small">Children, parents and others on this number can be added as patients afterwards.</p>',
+      async data => {
+        const c = await post('/api/customers/quick', data);
+        $('newPop').hidden = true;
+        pickCustomer(c);
+        lines.length && lines[0].f.barcode.focus();
+      });
+    f.phone.value = phone.value.trim();
+    f.name.value = cname.value.trim();
+    (f.name.value ? f.birth_date : f.name).focus();
+  }
+  $('newPopBtn').addEventListener('click', newCustomer);
+  let popDismissed = '';
+  $('newPopX').addEventListener('click', () => { popDismissed = digits(phone.value); $('newPop').hidden = true; });
+  $('addPatient').addEventListener('click', e => {
+    e.preventDefault();
+    const cid = +custId.value;
+    if (!cid) return;
+    const f = modal('Add patient to ' + cname.value,
+      '<div class="field"><label for="mPName">Name</label><input id="mPName" name="name" maxlength="120" required></div>' +
+      '<div class="form-row"><div class="field"><label for="mRel">Relation</label><select id="mRel" name="relation">' +
+      '<option value="child">Child</option><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="other">Other</option></select></div>' +
+      dobField + '</div><div class="form-row">' + genderField + '</div>',
+      async data => {
+        const p = await post('/api/customers/' + cid + '/patients', data);
+        if (cid === +custId.value) showPatients(patients.concat([p]), p.id);
+      });
+    f.name.focus();
+  });
 
   /* -------------------------------------------------------- prescription */
   const rxSel = $('rxSel');
@@ -188,8 +310,6 @@
     const cid = +custId.value;
     if (cid === rxFor) return;
     rxFor = cid; rxList = [];
-    const keep = +rxSel.dataset.pick || +rxSel.value;
-    rxSel.length = 1;
     // spectacle Rx are added on the customer's page; reload the list after
     $('rxNew').href = BASE + '/customers/' + cid + '#add-rx';
     $('rxNew').hidden = !cid;
@@ -197,20 +317,29 @@
       const r = await fetch(BASE + '/api/customers/' + cid + '/prescriptions');
       if (cid !== +custId.value) return;
       rxList = r.ok ? await r.json() : [];
-      rxList.forEach(x => rxSel.add(new Option(`${x.date || '#' + x.id}${x.by ? ' · ' + x.by : ''} — ${x.summary || 'no values'}`, x.id)));
-      if (keep && rxList.some(x => x.id === keep)) rxSel.value = keep;
-      if (rxList.length) rxSel.options[1].text += '  (latest)';
     }
-    const picked = +rxSel.dataset.pick && +rxSel.value === +rxSel.dataset.pick;
-    rxSel.dataset.pick = 0;
-    rxSel.disabled = !cid;
-    rxPicked(picked);
+    renderRx();
   }
-  function rxPicked(byUser) {
+  /* the patient's own prescriptions, plus ones not tied to anyone on the account */
+  function renderRx() {
+    const cid = +custId.value, pid = +patientSel.value;
+    const keep = +rxSel.dataset.pick || +rxSel.value;
+    const mine = rxList.filter(x => !x.patient_id || x.patient_id === pid);
+    rxSel.length = 1;
+    mine.forEach(x => rxSel.add(new Option(`${x.date || '#' + x.id}${x.by ? ' · ' + x.by : ''} — ${x.summary || 'no values'}`, x.id)));
+    if (mine.length) rxSel.options[1].text += '  (latest)';
+    if (keep && mine.some(x => x.id === keep)) rxSel.value = keep;
+    const picked = +rxSel.dataset.pick && +rxSel.value === +rxSel.dataset.pick;
+    if (cid && rxList.length) rxSel.dataset.pick = 0;
+    rxSel.disabled = !cid;
+    rxPicked(picked, mine);
+  }
+  function rxPicked(byUser, mine) {
+    mine = mine || rxList;
     const rx = rxList.find(x => x.id === +rxSel.value);
     $('rxSum').textContent = !+custId.value ? 'Pick a saved customer to use their prescriptions.'
-      : rxList.length ? (rx ? rx.summary : 'No prescription on this order.')
-      : 'No prescriptions on file for this customer.';
+      : mine.length ? (rx ? rx.summary : 'No prescription on this order.')
+      : 'No prescriptions on file for this patient.';
     // choosing a prescription usually means lenses to make: tick "Send to lab"
     if (byUser && rx && !$('labJob').dataset.touched) $('labJob').checked = true;
     labState();
@@ -220,7 +349,9 @@
     $('labRow').hidden = !on;
     $('rxFill').hidden = !rxList.find(x => x.id === +rxSel.value);
   }
-  window.addEventListener('focus', () => { if (+custId.value) { rxFor = -1; loadRx(); } });
+  window.addEventListener('focus', () => {
+    if (+custId.value && !document.querySelector('.of-modal-wrap')) { rxFor = -1; loadRx(); loadPatients(+custId.value); }
+  });
   rxSel.addEventListener('change', () => { rxSel.dataset.touched = 1; rxPicked(true); });
   $('labJob').addEventListener('change', () => { $('labJob').dataset.touched = 1; labState(); });
   /* lens lines get the prescription's values: a line's own eye decides which,
@@ -408,13 +539,10 @@
       l.node.querySelector('.so-total').textContent = l.p ? '₹' + money(net) : '';
       sub += net; tax += net * rate;
     });
-    const disc = +$('ordDisc').value || 0;
     $('tSub').textContent = money(sub);
-    $('tDisc').textContent = money(disc);
     $('tTax').textContent = money(tax);
-    $('tTotal').textContent = money(sub - disc + tax);
+    $('tTotal').textContent = money(sub + tax);
   }
-  $('ordDisc').addEventListener('input', totals);
   $('shopSel').addEventListener('change', () => lines.forEach(l => l.showStock()));
   $('addLine').addEventListener('click', () => addLine().f.barcode.focus());
 
@@ -493,6 +621,7 @@
 
   if (PREFILL.length) PREFILL.forEach(addLine); else addLine();
   custState();
+  if (CUST) showPatients(CUST.patients, patientSel.dataset.pick || 0);
   (+custId.value ? lines[0].f.barcode : phone).focus();
 })();
 </script>

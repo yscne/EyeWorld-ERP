@@ -30,7 +30,7 @@ APPEND_ONLY = {
     "receivables", "payables",
 }
 # Shop-owned master data -> LWW by updated_at/created_at column.
-LWW = {"customers", "serials", "assets", "staff"}
+LWW = {"customers", "patients", "serials", "assets", "staff"}
 # Natural business key per master entity, used to match rows that were
 # seeded independently on each node (different uuids, same real-world row).
 NATURAL_KEY = {
@@ -50,7 +50,7 @@ LOGICAL_FK: dict[str, dict[str, str]] = {
     "sale_lines": {"sale_id": "sales", "product_id": "products"},
     "payments": {"sale_id": "sales"},
     "sales_order_lines": {"order_id": "sales_orders", "product_id": "products"},
-    "sales_orders": {"customer_id": "customers"},
+    "sales_orders": {"customer_id": "customers", "patient_id": "patients"},
     "customer_advances": {"order_id": "sales_orders", "customer_id": "customers"},
     "advance_allocations": {"sale_id": "sales", "customer_id": "customers"},
     "receivables": {"sale_id": "sales", "customer_id": "customers"},
@@ -61,7 +61,10 @@ LOGICAL_FK: dict[str, dict[str, str]] = {
     "purchase_orders": {"supplier_id": "suppliers"},
     "po_lines": {"po_id": "purchase_orders", "product_id": "products"},
     "stock_moves": {"product_id": "products"},
-    "prescriptions": {"customer_id": "customers"},
+    "prescriptions": {"customer_id": "customers", "patient_id": "patients"},
+    "patients": {"customer_id": "customers"},
+    "stock_requests": {"order_id": "sales_orders", "transfer_id": "transfers"},
+    "stock_request_lines": {"request_id": "stock_requests", "product_id": "products"},
     "journal_lines": {"entry_id": "journal_entries"},
     "transfers": {"product_id": "products"},
     "transfer_lines": {"transfer_id": "transfers", "product_id": "products"},

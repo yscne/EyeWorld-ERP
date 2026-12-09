@@ -1,0 +1,34 @@
+{# One stock request: who asked, what, and stock everywhere. Needs all_shops and labels. #}
+{% macro req_card(x, all_shops, labels, show_stock=False) %}
+{% set r = x.req %}
+{% set badge = {'pending': 'warn', 'ordering': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
+<article class="req-card" id="req-{{ r.id }}">
+  <header>
+    <b class="mono">{{ r.number }}</b>
+    <span class="badge {{ badge.get(r.status, 'muted') }}">{{ labels.get(r.status, r.status) }}</span>
+    <span class="muted small">{{ r.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
+    <span class="req-from">
+      <b>{{ all_shops[r.shop_id].name if r.shop_id in all_shops else r.shop_id }}</b>
+      {% if x.by %}<span class="muted small">· {{ x.by }}</span>{% endif %}
+    </span>
+    {% if x.order %}<a class="small" href="/orders/{{ x.order.id }}">Order {{ x.order.number }}</a>{% endif %}
+  </header>
+  {% if r.note %}<p class="req-note">“{{ r.note }}”</p>{% endif %}
+  <table class="tbl req-lines"><thead><tr><th>Product</th><th class="num">Asked</th>
+    {% if show_stock %}{% for sid, s in all_shops.items() if s.active %}<th class="num" title="{{ s.name }}">{{ 'HO' if s.is_head_office else s.code }}</th>{% endfor %}{% endif %}
+  </tr></thead><tbody>
+  {% for l in x.lines %}
+  <tr><td>{{ l.product.name if l.product else l.line.product_id }} <span class="muted small mono">{{ l.product.sku if l.product }}</span></td>
+      <td class="num"><b>{{ '%g' % l.line.qty }}</b></td>
+      {% if show_stock %}{% for sid, s in all_shops.items() if s.active %}
+      {% set q = l.stock.get(sid, 0) %}
+      <td class="num {{ 'muted' if sid == r.shop_id else ('ok-txt' if q >= l.line.qty else '') }}">{{ '%g' % q }}</td>
+      {% endfor %}{% endif %}</tr>
+  {% endfor %}
+  </tbody></table>
+  {% if r.from_shop and r.status in ('pending', 'ordering') %}<p class="muted small">The shop would like it from <b>{{ all_shops[r.from_shop].name if r.from_shop in all_shops else r.from_shop }}</b>.</p>{% endif %}
+  {% if r.status in ('sent', 'received') and r.from_shop %}<p class="muted small">Sent from <b>{{ all_shops[r.from_shop].name if r.from_shop in all_shops else r.from_shop }}</b>{% if x.handled %} by {{ x.handled }}{% endif %}{% if r.handled_at %} on {{ r.handled_at.strftime('%d/%m/%Y') }}{% endif %}.</p>{% endif %}
+  {% if r.reply %}<p class="req-reply"><span class="muted small">Head office:</span> {{ r.reply }}</p>{% endif %}
+  {% if caller is defined %}{{ caller(x) }}{% endif %}
+</article>
+{% endmacro %}

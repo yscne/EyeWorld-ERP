@@ -68,7 +68,7 @@ def _ensure_accounts(db) -> None:
 
 MASTER_TABLES = {
     "users", "sessions", "shops", "suppliers", "brands", "categories",
-    "tax_rates", "products", "accounts", "staff", "customers", "cost_centers",
+    "tax_rates", "products", "accounts", "staff", "customers", "patients", "cost_centers",
     "cost_elements", "doctors", "insurance_providers", "freelancers",
 }
 

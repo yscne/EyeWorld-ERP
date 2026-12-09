@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from . import auth, config
 from .db import get_main_session, get_engine
 from .models import Base
-from .routers import (accounting_rt, assets_rt, backorders_rt, clinical_rt,
+from .routers import (accounting_rt, assets_rt, backorders_rt, clinical_rt, head_office_rt,
                       crm_rt, dashboard, finance_rt, hr_rt,
                       inventory_rt, labels_rt, orders_rt, phase7_rt, phase8_rt, pos_rt,
                       purchasing_rt, reports_rt, settings_rt, shop_rt,
@@ -380,7 +380,7 @@ def create_app() -> FastAPI:
     for rt in (dashboard.router, pos_rt.router, inventory_rt.router, labels_rt.router,
                purchasing_rt.router, orders_rt.router, crm_rt.router,
                clinical_rt.router, accounting_rt.router, finance_rt.router,
-               vouchers_rt.router, backorders_rt.router,
+               vouchers_rt.router, backorders_rt.router, head_office_rt.router,
                assets_rt.router, hr_rt.router, reports_rt.router,
                phase7_rt.router, phase8_rt.router, sync_api.router,
                sync_rt.router, users_rt.router, shop_rt.router,

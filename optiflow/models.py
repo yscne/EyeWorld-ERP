@@ -59,6 +59,7 @@ class Shop(Base):
     state: Mapped[str] = mapped_column(String(40), default="Kerala")   # GST place of supply
     gstin: Mapped[str] = mapped_column(String(20), default="")
     is_franchise: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_head_office: Mapped[bool] = mapped_column(Boolean, default=False)  # supplies the shops
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -206,11 +207,28 @@ class Customer(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class Patient(Base):
+    """A person on a customer account. One phone number (the account) can book
+    for several people: the holder, children, parents. relation "self" is the
+    account holder."""
+    __tablename__ = "patients"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    customer_id: Mapped[int] = mapped_column(Integer, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    relation: Mapped[str] = mapped_column(String(20), default="self")  # self|spouse|child|parent|other
+    birth_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    gender: Mapped[str] = mapped_column(String(10), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class Prescription(Base):
     __tablename__ = "prescriptions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     customer_id: Mapped[int] = mapped_column(Integer, index=True)
+    patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # who on the account
     shop_id: Mapped[int] = mapped_column(Integer, default=0)
     optometrist: Mapped[str] = mapped_column(String(120), default="")
     right_sphere: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -910,6 +928,7 @@ class SalesOrder(Base):
     customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quotation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prescription_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Rx the lenses are made to
+    patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # who the order is for
     status: Mapped[str] = mapped_column(String(20), default="open")  # open|partial|completed|cancelled
     delivery_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|partial|delivered
     order_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -1131,6 +1150,36 @@ class TransferLine(Base):
     product_id: Mapped[int] = mapped_column(Integer)
     qty: Mapped[float] = mapped_column(Float, default=0.0)
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class StockRequest(Base):
+    """A shop asks the head office for stock. The head office sends it from its
+    own stock or from another shop (a Transfer), or orders it in first."""
+    __tablename__ = "stock_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    number: Mapped[str] = mapped_column(String(30), default="")       # REQ-000001
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)          # the shop asking
+    from_shop: Mapped[int | None] = mapped_column(Integer, nullable=True)  # where it is sent from
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # sales order behind it
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|ordering|sent|received|rejected|cancelled
+    note: Mapped[str] = mapped_column(String(300), default="")        # from the shop
+    reply: Mapped[str] = mapped_column(String(300), default="")       # from the head office
+    transfer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    handled_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class StockRequestLine(Base):
+    __tablename__ = "stock_request_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    request_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int] = mapped_column(Integer)
+    qty: Mapped[float] = mapped_column(Float, default=1.0)
+    so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 # ---------------------------------------------------------------- sync engine

@@ -216,8 +216,14 @@ def _top_shop_context(request: Request, user) -> dict:
     try:
         with session_scope("main") as db:
             shops = selling_shops(db, user)
-            return {"top_shops": [{"id": s.id, "code": s.code, "name": s.name} for s in shops],
-                    "top_shop_id": current_shop_id(request, shops)}
+            from .services.stock_requests import head_office, is_head_office_user
+            ho = head_office(db)
+            return {"top_shops": [{"id": s.id, "code": s.code, "name": s.name,
+                                   "ho": bool(ho and s.id == ho.id)} for s in shops],
+                    "top_shop_id": current_shop_id(request, shops),
+                    # admins see a way to set the head office up from the switcher
+                    "top_ho_setup": not ho and user.role == "admin",
+                    "top_ho_link": bool(ho) and is_head_office_user(user, ho)}
     except HTTPException:  # account with no active shop: no switcher
         return {"top_shops": [], "top_shop_id": 0}
 

@@ -20,14 +20,38 @@
   </div>
   {% if cust.notes %}<p class="muted small mt">{{ cust.notes }}</p>{% endif %}
 </div>
+{% set pnames = {} %}{% for pt in patients %}{% if pt.id %}{% set _ = pnames.update({pt.id: pt.name}) %}{% endif %}{% endfor %}
+<div class="card" id="patients">
+  <h3>Patients on this account</h3>
+  <p class="muted small">Everyone who books with this phone number — children, parents and others.</p>
+  <table class="tbl"><thead><tr><th>Name</th><th>Relation</th><th>Age</th><th>DOB</th></tr></thead><tbody>
+  {% for pt in patients %}
+  <tr><td><b>{{ pt.name }}</b></td><td>{{ pt.relation_label }}</td>
+      <td>{{ (pt.age ~ ' yrs') if pt.age is not none else '—' }}</td>
+      <td class="muted">{{ pt.dob[8:10] ~ '/' ~ pt.dob[5:7] ~ '/' ~ pt.dob[:4] if pt.dob else '—' }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  <details class="mt" id="add-patient"><summary class="muted">+ Add patient</summary>
+    <form method="post" action="/customers/{{ cust.id }}/patients" class="mt">
+      <div class="form-row">
+        <div class="field"><label for="ptName">Name</label><input id="ptName" name="name" maxlength="120" required></div>
+        <div class="field"><label for="ptRel">Relation</label><select id="ptRel" name="relation">{% for k, v in relations.items() if k != 'self' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="ptDob">Date of birth</label><input id="ptDob" name="birth_date" type="date"></div>
+        <div class="field"><label for="ptGen">Gender</label><select id="ptGen" name="gender"><option value="">—</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>
+      </div>
+      <button class="btn">Save patient</button>
+    </form>
+  </details>
+</div>
 <div class="grid cols-2">
   <div class="card">
     <h3>Prescriptions</h3>
     {% if rx %}
-    <table class="tbl"><thead><tr><th>Date</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
+    <table class="tbl"><thead><tr><th>Date</th><th>Patient</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
     {% for p in rx %}
     <tr><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}
       <br><a class="small" href="/orders/new?customer_id={{ cust.id }}&amp;prescription_id={{ p.id }}" title="New sales order made to this prescription">+ Order</a></td>
+      <td>{{ pnames.get(p.patient_id, cust.name if not p.patient_id else '—') }}</td>
       <td class="mono">{{ p.right_sphere }} / {{ p.right_cylinder }} / {{ p.right_axis }}</td>
       <td class="mono">{{ p.left_sphere }} / {{ p.left_cylinder }} / {{ p.left_axis }}</td>
       <td class="num">{{ p.pd }}</td></tr>
@@ -36,6 +60,9 @@
     {% else %}<div class="empty">No prescriptions on file.</div>{% endif %}
     <details class="mt" id="add-rx"><summary class="muted">Add prescription</summary>
       <form method="post" action="/customers/{{ cust.id }}/prescription" class="mt">
+        {% if patients|length > 1 %}<div class="form-row">
+          <div class="field"><label for="rxPatient">Patient</label><select id="rxPatient" name="patient_id">{% for pt in patients %}<option value="{{ pt.id }}">{{ pt.name }} ({{ pt.relation_label }})</option>{% endfor %}</select></div>
+        </div>{% endif %}
         <div class="form-row">
           <div class="field"><label>R Sphere</label><input name="right_sphere" type="number" step="0.25"></div>
           <div class="field"><label>R Cylinder</label><input name="right_cylinder" type="number" step="0.25"></div>

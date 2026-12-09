@@ -185,6 +185,8 @@ def transfer_receive(tid: int, user=Depends(auth.require_user), db: Session = De
         tr.status = "received"
         tr.received_at = datetime.utcnow()
         capture(db, tr, "update", t)
+        from ..services.stock_requests import transfer_received
+        transfer_received(db, tr, t)
     db.commit()
     return redirect("/transfers")
 

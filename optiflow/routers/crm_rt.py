@@ -40,6 +40,72 @@ def customer_search(q: str = "", user=Depends(auth.require_user),
             for c in cust_svc.search(db, q)]
 
 
+def _cust_json(db: Session, c: Customer) -> dict:
+    return {"id": c.id, "name": c.name, "phone": c.phone, "place": c.place,
+            "pts": int(c.loyalty_points or 0), "patients": cust_svc.patient_list(db, c)}
+
+
+def _form_date(raw):
+    from ..web import parse_date
+    try:
+        return parse_date(raw)
+    except ValueError:
+        raise ValueError("enter the date of birth as dd/mm/yyyy")
+
+
+@router.get("/api/customers/{cid}/patients")
+def customer_patients(cid: int, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    cust = db.get(Customer, cid)
+    if not cust:
+        raise HTTPException(404, "customer not found")
+    return _cust_json(db, cust)
+
+
+@router.post("/api/customers/quick")
+async def customer_quick(request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    """New account from the sales order screen, saved without leaving the page."""
+    form = await request.form()
+    try:
+        cust = cust_svc.quick_create(
+            db, phone=form.get("phone", ""), name=form.get("name", ""),
+            birth_date=_form_date(form.get("birth_date")),
+            gender=str(form.get("gender") or ""), place=form.get("place", ""),
+            email=form.get("email", ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return _cust_json(db, cust)
+
+
+@router.post("/api/customers/{cid}/patients")
+async def patient_add_api(cid: int, request: Request, user=Depends(auth.require_user),
+                          db: Session = Depends(get_main_session)):
+    cust = db.get(Customer, cid)
+    if not cust:
+        raise HTTPException(404, "customer not found")
+    form = await request.form()
+    try:
+        p = cust_svc.add_patient(db, cust, name=form.get("name", ""),
+                                 relation=str(form.get("relation") or "other"),
+                                 birth_date=_form_date(form.get("birth_date")),
+                                 gender=str(form.get("gender") or ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return cust_svc.patient_dict(p)
+
+
+@router.post("/customers/{cid}/patients")
+async def patient_add_form(cid: int, request: Request, user=Depends(auth.require_user),
+                           db: Session = Depends(get_main_session)):
+    await patient_add_api(cid, request, user, db)
+    return redirect(f"/customers/{cid}#patients")
+
+
 def _safe_next(raw: str) -> str:
     val = (raw or "").strip()
     if val.startswith("/") and not val.startswith("//") and not any(c in val for c in ("\\", "\r", "\n")):
@@ -155,6 +221,11 @@ async def customer_edit_save(cid: int, request: Request, user=Depends(auth.requi
     cust.active = form.get("active") in ("on", "true", "1")
     with txn() as t:
         capture(db, cust, "update", t)
+        # the account holder's patient row follows the account
+        for p in cust_svc.patients_of(db, cust.id):
+            if p.relation == "self":
+                p.name, p.birth_date = cust.name, cust.birth_date
+                capture(db, p, "update", t)
     db.commit()
     return redirect(f"/customers/{cid}")
 
@@ -192,6 +263,8 @@ def customer_view(cid: int, request: Request, user=Depends(auth.require_user), d
         "exams": exams, "clrx": clrx, "tickets": tickets, "warranties": warranties,
         "claims": claims, "appointments": appointments, "loyalty": loyalty,
         "doc_names": doc_names, "ins_names": ins_names,
+        "patients": cust_svc.patient_list(db, cust),
+        "relations": cust_svc.RELATIONS,
         **shop_context(request, db, user),
         "page_title": cust.name,
     })
@@ -204,8 +277,17 @@ async def prescription_add(cid: int, request: Request, user=Depends(auth.require
         "left_sphere", "left_cylinder", "left_axis", "left_add", "pd",
         "optometrist", "notes",
     ])
-    shop_id = posted_shop_id(request, db, user, (await request.form()).get("shop_id"))
-    rx = Prescription(customer_id=cid, shop_id=shop_id, issued_on=datetime.utcnow(), **data)
+    form = await request.form()
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
+    cust = db.get(Customer, cid)
+    if not cust:
+        raise HTTPException(404)
+    try:
+        patient = cust_svc.resolve_patient(db, cust, form.get("patient_id"))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    rx = Prescription(customer_id=cid, shop_id=shop_id, issued_on=datetime.utcnow(),
+                      patient_id=patient.id if patient else None, **data)
     with txn() as t:
         db.add(rx)
         db.flush()

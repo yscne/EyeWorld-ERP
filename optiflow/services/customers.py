@@ -1,11 +1,17 @@
 """Customer lookup and quick registration from transaction screens."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..models import Customer
+from ..models import Customer, Patient
 from .sync_capture import capture, txn
+
+RELATIONS = {"self": "Account holder", "spouse": "Spouse", "child": "Child",
+             "parent": "Parent", "other": "Other"}
+GENDERS = {"": "", "m": "Male", "f": "Female", "o": "Other"}
 
 
 def digits_of(raw: str) -> str:
@@ -54,4 +60,125 @@ def find_or_create(db: Session, *, name: str, phone: str) -> Customer | None:
         db.flush()
         cust.code = f"C{cust.id:05d}"
         capture(db, cust, "insert", t)
+    return cust
+
+
+def find_by_phone(db: Session, phone: str) -> Customer | None:
+    digits = digits_of(phone)
+    if not digits:
+        return None
+    return db.execute(select(Customer).where(_phone_digits() == digits)
+                      .order_by(Customer.active.desc(), Customer.id)).scalars().first()
+
+
+def age_years(birth: datetime | None, ref: datetime | None = None) -> int | None:
+    if not birth:
+        return None
+    today = ref or datetime.utcnow()
+    return max(0, today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day)))
+
+
+def patient_dict(p: Patient) -> dict:
+    return {"id": p.id, "name": p.name, "relation": p.relation,
+            "relation_label": RELATIONS.get(p.relation, p.relation),
+            "dob": p.birth_date.strftime("%Y-%m-%d") if p.birth_date else "",
+            "age": age_years(p.birth_date), "gender": p.gender}
+
+
+def patients_of(db: Session, customer_id: int) -> list[Patient]:
+    """Everyone on the account, the holder first."""
+    rows = db.execute(select(Patient).where(Patient.customer_id == customer_id,
+                                            Patient.active == True)  # noqa: E712
+                      .order_by(Patient.id)).scalars().all()
+    return sorted(rows, key=lambda p: p.relation != "self")
+
+
+def holder_entry(db: Session, cust: Customer) -> dict:
+    """The account holder as a patient row; id 0 until they are saved as one."""
+    own = next((p for p in patients_of(db, cust.id) if p.relation == "self"), None)
+    if own:
+        return patient_dict(own)
+    return {"id": 0, "name": cust.name, "relation": "self", "relation_label": RELATIONS["self"],
+            "dob": cust.birth_date.strftime("%Y-%m-%d") if cust.birth_date else "",
+            "age": age_years(cust.birth_date), "gender": ""}
+
+
+def patient_list(db: Session, cust: Customer) -> list[dict]:
+    others = [patient_dict(p) for p in patients_of(db, cust.id) if p.relation != "self"]
+    return [holder_entry(db, cust)] + others
+
+
+def _clean_name(raw) -> str:
+    return " ".join(str(raw or "").split())[:120]
+
+
+def add_patient(db: Session, cust: Customer, *, name: str, relation: str = "other",
+                birth_date: datetime | None = None, gender: str = "") -> Patient:
+    name = _clean_name(name)
+    if not name:
+        raise ValueError("enter the patient's name")
+    relation = relation if relation in RELATIONS else "other"
+    if relation == "self":
+        if any(p.relation == "self" for p in patients_of(db, cust.id)):
+            raise ValueError("this account already has its account holder")
+    if birth_date and birth_date > datetime.utcnow():
+        raise ValueError("date of birth cannot be in the future")
+    p = Patient(customer_id=cust.id, name=name, relation=relation,
+                birth_date=birth_date, gender=gender if gender in GENDERS else "")
+    with txn() as t:
+        db.add(p)
+        db.flush()
+        capture(db, p, "insert", t)
+    return p
+
+
+def holder_patient(db: Session, cust: Customer) -> Patient:
+    """The account holder's patient row, made from the customer when missing."""
+    own = next((p for p in patients_of(db, cust.id) if p.relation == "self"), None)
+    return own or add_patient(db, cust, name=cust.name, relation="self",
+                              birth_date=cust.birth_date)
+
+
+def resolve_patient(db: Session, cust: Customer | None, raw) -> Patient | None:
+    """Patient picked on a form: "" none, "0" the account holder, else an id
+    that must belong to this customer."""
+    raw = str(raw if raw is not None else "").strip()
+    if not raw or not cust:
+        return None
+    if raw == "0":
+        return holder_patient(db, cust)
+    if not raw.isdigit():
+        raise ValueError("pick the patient again")
+    p = db.get(Patient, int(raw))
+    if not p or p.customer_id != cust.id:
+        raise ValueError("that patient is on a different account")
+    return p
+
+
+def quick_create(db: Session, *, phone: str, name: str, birth_date: datetime | None = None,
+                 gender: str = "", place: str = "", email: str = "") -> Customer:
+    """New account typed in from a sales screen, with its holder as a patient.
+    Refuses a phone number that is already on file."""
+    from .india import state_for_place
+    name = _clean_name(name)
+    digits = digits_of(phone)
+    if not (7 <= len(digits) <= 15):
+        raise ValueError("enter a phone number with 7 to 15 digits")
+    if not name:
+        raise ValueError("enter the account name")
+    dup = find_by_phone(db, digits)
+    if dup:
+        raise ValueError(f"this phone number is already on file for {dup.name}")
+    if birth_date and birth_date > datetime.utcnow():
+        raise ValueError("date of birth cannot be in the future")
+    place = " ".join(str(place or "").split())[:80]
+    cust = Customer(name=name, phone=digits, birth_date=birth_date,
+                    place=place, email=str(email or "").strip()[:120],
+                    state=state_for_place(place, "Kerala"))
+    with txn() as t:
+        db.add(cust)
+        db.flush()
+        cust.code = f"C{cust.id:05d}"
+        capture(db, cust, "insert", t)
+        add_patient(db, cust, name=name, relation="self", birth_date=birth_date, gender=gender)
     return cust

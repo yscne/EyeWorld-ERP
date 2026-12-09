@@ -110,6 +110,10 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # sales orders carry the prescription; lab jobs know their order
     ("sales_orders", "prescription_id", "INTEGER", "NULL"),
     ("lab_jobs", "order_id", "INTEGER", "NULL"),
+    # head office, patients on an account
+    ("shops", "is_head_office", "BOOLEAN", "0"),
+    ("sales_orders", "patient_id", "INTEGER", "NULL"),
+    ("prescriptions", "patient_id", "INTEGER", "NULL"),
 ]
 
 

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  {% include "_shop_pick.html" %}
+</h1>
+<div class="card">
+  <p class="muted">The request goes to <b>{{ ho.name }}</b>. They send it from head office stock or from another shop, or order it in, and you confirm it when it arrives.</p>
+  <form method="post" action="/stock-requests/new" id="reqForm" autocomplete="off">
+    <input type="hidden" name="lines" id="linesField">
+    <div class="req-form-top">
+      <div class="field"><label for="fromShop">Get it from</label>
+        <select name="from_shop" id="fromShop">
+          <option value="">Head office decides</option>
+          {% for s in others if not s.is_head_office %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }} (another shop)</option>{% endfor %}
+        </select></div>
+    </div>
+    <div id="lines"></div>
+    <div class="so-err" id="formErr" role="alert" hidden></div>
+    <div class="actions mt">
+      <button type="button" class="btn secondary" id="addLine">+ Add line</button>
+    </div>
+    <div class="field mt req-form-top"><label for="reqNote">Note for the head office</label><input id="reqNote" name="note" maxlength="300" placeholder="what it is for, how soon you need it…"></div>
+    <div class="actions mt"><button class="btn primary" id="sendBtn">Send request</button></div>
+  </form>
+</div>
+<script>
+(function () {
+  const PRODS = {{ prods | tojson }};
+  const STOCK = {{ stock | tojson }};      // shop id -> product id -> quantity
+  const HO = {{ ho.id }};
+  const $ = id => document.getElementById(id);
+  const at = (shop, pid) => (STOCK[shop] || {})[pid] || 0;
+  let n = 0;
+  function label(p) {
+    const mine = at($('shopSel').value, p.id), ho = at(HO, p.id);
+    return `${p.sku} — ${p.name}  (here ${mine} · head office ${ho})`;
+  }
+  function relabel() {
+    document.querySelectorAll('#lines select').forEach(sel => {
+      [...sel.options].forEach(o => { const p = PRODS.find(x => x.id === +o.value); if (p) o.text = label(p); });
+    });
+    [...$('fromShop').options].forEach(o => { o.disabled = o.value === $('shopSel').value; });
+    if ($('fromShop').value === $('shopSel').value) $('fromShop').value = '';
+  }
+  function addLine() {
+    n++;
+    const div = document.createElement('div');
+    div.className = 'req-line';
+    div.innerHTML = `
+      <div class="field"><label for="rp${n}">Product</label>
+        <select id="rp${n}" data-p><option value="">— choose —</option>${PRODS.map(p => `<option value="${p.id}"></option>`).join('')}</select></div>
+      <div class="field"><label for="rq${n}">Qty</label><input id="rq${n}" data-q type="number" min="1" step="1" value="1"></div>
+      <button type="button" class="btn sm secondary" aria-label="Remove line" title="Remove line">&times;</button>`;
+    div.querySelector('button').addEventListener('click', () => { div.remove(); });
+    $('lines').appendChild(div);
+    relabel();
+    return div;
+  }
+  $('addLine').addEventListener('click', () => addLine().querySelector('select').focus());
+  $('shopSel').addEventListener('change', relabel);
+  $('fromShop').addEventListener('change', relabel);
+  $('reqForm').addEventListener('submit', e => {
+    const out = [];
+    document.querySelectorAll('.req-line').forEach(r => {
+      const pid = +r.querySelector('[data-p]').value, qty = +r.querySelector('[data-q]').value;
+      if (pid) out.push({product_id: pid, qty});
+    });
+    const err = $('formErr');
+    if (!out.length || out.some(l => !(l.qty > 0))) {
+      e.preventDefault();
+      err.textContent = 'Choose at least one product, each with a quantity above 0.';
+      err.hidden = false;
+      return;
+    }
+    err.hidden = true;
+    $('linesField').value = JSON.stringify(out);
+    $('sendBtn').disabled = true;
+  });
+  window.addEventListener('pageshow', () => { $('sendBtn').disabled = false; });
+  addLine();
+})();
+</script>
+{% endblock %}

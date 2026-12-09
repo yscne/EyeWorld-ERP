@@ -1155,9 +1155,44 @@ tr.dg-lunch .dg-cell.dg-free { background: repeating-linear-gradient(45deg, #f6f
 .so-title h3 { margin: 0; }
 .so-head, .so-line { overflow: visible; }
 .so-head .ss-wrap, .so-line .ss-wrap { min-width: 0; }
-.so-cust, .so-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr); gap: 12px; }
-.so-cust-state { display: flex; align-items: center; gap: 10px; padding-top: 10px; }
+.so-cust { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 110px; gap: 12px; }
+.so-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 12px; margin-top: 12px; }
+.so-cust-state { display: flex; align-items: center; gap: 10px; }
 .so-meta .field { margin-bottom: 0; }
+.so-age input[readonly] { background: var(--panel-2); font-weight: 700; }
+.so-phone { position: relative; }
+.so-newpop {
+  margin-top: 8px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  background: #fff; border: 1px solid var(--line-strong); border-left: 4px solid var(--brand);
+  border-radius: 10px; box-shadow: 0 12px 28px rgba(24, 21, 18, .14); font-size: 13px;
+}
+.so-newpop[hidden] { display: none; }
+.so-newpop-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.so-number { margin: -6px 0 14px; font-size: 15px; color: var(--muted); }
+.so-number b { font-size: 20px; color: var(--ink); margin-left: 6px; letter-spacing: .02em; }
+.so-modal { width: min(480px, 94vw); }
+.so-modal .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* stock requests / head office */
+.req-card { background: #fff; border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px 16px; margin-bottom: 12px; }
+.req-card > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.req-card .req-from { margin-left: auto; }
+.req-note { margin: 8px 0 0; font-style: italic; }
+.req-reply { margin: 6px 0 0; }
+.req-lines { margin-top: 8px; }
+.req-lines td.ok-txt { color: var(--ok); font-weight: 700; }
+.req-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.req-actions .field { margin: 0; min-width: 200px; }
+.req-actions .req-reply-in { flex: 1; }
+.req-btns { display: flex; gap: 6px; }
+.btn.danger-txt { color: var(--danger); }
+.req-form-top { max-width: 640px; }
+.req-line { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 10px; align-items: end; max-width: 760px; margin-bottom: 10px; }
+.req-line .field { margin: 0; }
+.req-line > .btn { margin-bottom: 4px; }
+.ho-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+.ho-tab { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: #fff; font-weight: 600; font-size: 13px; text-decoration: none; color: var(--ink); }
+.ho-tab b { margin-left: 4px; color: var(--brand); }
+.ho-h { font-size: 16px; margin: 18px 0 10px; }
 .so-rx { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px 18px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .so-rx .field { margin-bottom: 0; }
 .so-rx-sum { margin-top: 5px; font-family: var(--mono, ui-monospace, monospace); }
@@ -1207,9 +1242,10 @@ tr.dg-lunch .dg-cell.dg-free { background: repeating-linear-gradient(45deg, #f6f
 .po-status .btn { display: table; margin-top: 8px; }
 @media (max-width: 1400px) { .po-list th, .po-list td { padding-left: 8px; padding-right: 8px; } .po-items { min-width: 200px; } }
 .po-items > div + div { margin-top: 6px; }
-@media (max-width: 1180px) { .so-body { grid-template-columns: minmax(0, 1fr); } .so-lens { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .so-cust { grid-template-columns: repeat(2, minmax(0, 1fr)); } .so-body { grid-template-columns: minmax(0, 1fr); } .so-lens { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
   .so-cust, .so-meta { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .so-modal .form-row { grid-template-columns: minmax(0, 1fr); }
   .so-item .field { grid-column: span 4; }
   .so-item .f-code, .so-item .f-prod, .so-item .f-brand { grid-column: 1 / -1; }
   .so-lens { grid-template-columns: repeat(3, minmax(0, 1fr)); }

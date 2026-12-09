@@ -185,15 +185,25 @@ def order_new(request: Request, user=Depends(auth.require_user),
         from ..models import Prescription
         rx = db.get(Prescription, prescription_id)
         cid = rx.customer_id if rx else 0
+    rx_patient = None
+    if prescription_id:
+        from ..models import Prescription
+        rx = db.get(Prescription, prescription_id)
+        rx_patient = rx.patient_id if rx and rx.customer_id == cid else None
+    cust = db.get(Customer, cid) if cid else None
     shop_id = quote.shop_id if quote and quote.shop_id in [s.id for s in shops] \
         else current_shop_id(request, shops)
     return render(request, "order_new.html",
                   {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
                    "shops": shops, "shop_id": shop_id, "shop_form": "orderForm",
                    "stock": stock_by_shop(db, [s.id for s in shops]),
-                   "cust": db.get(Customer, cid) if cid else None,
+                   "cust": cust,
+                   "cust_json": {"id": cust.id, "name": cust.name, "phone": cust.phone,
+                                 "place": cust.place,
+                                 "patients": cust_svc.patient_list(db, cust)} if cust else None,
+                   "next_no": order_svc.next_order_number(db),
                    "today": datetime.now().strftime("%Y-%m-%d"),
-                   "rx_pick": prescription_id,
+                   "rx_pick": prescription_id, "rx_patient": rx_patient,
                    "page_title": "New Sales Order"})
 
 
@@ -214,6 +224,11 @@ async def order_create(request: Request, user=Depends(auth.require_user),
     from ..web import parse_date
     exp_raw = str(form.get("expected_date") or "").strip()
     exp_dt = parse_date(exp_raw) if exp_raw else None
+    ord_raw = str(form.get("order_date") or "").strip()
+    try:
+        ord_dt = parse_date(ord_raw) if ord_raw else None
+    except ValueError:
+        raise HTTPException(400, "enter the order date as dd/mm/yyyy")
     customer_id = int(form.get("customer_id", 0) or 0) or None
     shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
@@ -228,6 +243,10 @@ async def order_create(request: Request, user=Depends(auth.require_user),
             cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
                                            phone=form.get("customer_phone", ""))
             customer_id = cust.id if cust else None
+        cust = db.get(Customer, customer_id) if customer_id else None
+        if customer_id and not cust:
+            raise ValueError("that customer is no longer on file — pick them again")
+        patient = cust_svc.resolve_patient(db, cust, form.get("patient_id"))
         order = order_svc.create_sales_order(
             db, shop_id=shop_id, customer_id=customer_id,
             lines=lines, user_id=user.id, quotation_id=qid,
@@ -235,7 +254,11 @@ async def order_create(request: Request, user=Depends(auth.require_user),
             discount=float(form.get("discount", 0) or 0),
             note=form.get("note", ""),
             prescription_id=rx_id, lab_name=lab_name,
+            order_date=ord_dt, patient_id=patient.id if patient else None,
         )
+        # whatever the shop cannot fill from its shelf goes to the head office
+        from ..services import stock_requests as req_svc
+        req_svc.request_for_order(db, order, user.id)
     except ValueError as e:
         db.rollback()  # a rejected order must not leave a new customer behind
         raise HTTPException(409, str(e))
@@ -279,6 +302,10 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..models import Prescription
     rx = db.get(Prescription, order.prescription_id) if order.prescription_id else None
     lab_job = order_svc.order_lab_job(db, order.id)
+    from ..models import Patient
+    patient = db.get(Patient, order.patient_id) if order.patient_id else None
+    from ..services import stock_requests as req_svc
+    ho = req_svc.head_office(db)
     return render(request, "order_view.html",
                   {"user": user, "order": order, "lines": lines, "cust": cust,
                    "shop": db.get(Shop, order.shop_id),
@@ -289,6 +316,12 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "promised": procurement.promised_date(db, order),
                    "can_procure": _auth.has_perm(user, "purchasing"),
                    "rx": rx, "rx_text": order_svc.rx_summary(rx),
+                   "patient": patient,
+                   "patient_age": cust_svc.age_years(patient.birth_date) if patient else None,
+                   "requests": req_svc.for_order(db, order.id),
+                   "stock_needs": bool(ho and order.shop_id != ho.id
+                                       and order.status in ("open", "partial")
+                                       and req_svc.order_needs(db, order)),
                    "lab_job": lab_job, "lab_stages": order_svc.LAB_STAGES,
                    "lab_overdue": bool(lab_job and lab_job.promised_on
                                        and lab_job.status not in ("ready", "delivered", "cancelled")
@@ -304,7 +337,7 @@ def customer_prescriptions(cid: int, user=Depends(auth.require_user),
     from ..models import Prescription
     rows = db.execute(select(Prescription).where(Prescription.customer_id == cid)
                       .order_by(Prescription.id.desc()).limit(20)).scalars().all()
-    return [{"id": r.id,
+    return [{"id": r.id, "patient_id": r.patient_id or 0,
              "date": (r.issued_on or r.created_at).strftime("%d/%m/%Y") if (r.issued_on or r.created_at) else "",
              "by": r.optometrist or "", "summary": order_svc.rx_summary(r),
              "od": {"sph": r.right_sphere, "cyl": r.right_cylinder, "axis": r.right_axis, "add": r.right_add},
