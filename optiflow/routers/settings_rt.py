@@ -20,7 +20,7 @@ from ..models import AccessRule
 from ..services import access as access_svc
 from ..services import company as company_svc
 from ..services import porting
-from ..templates_ctx import NAV_ITEMS, SIDEBAR
+from ..templates_ctx import NAV_ITEMS, SIDEBAR, SIDEBAR_SECTIONS, iter_items
 from ..web import redirect, render
 
 router = APIRouter()
@@ -153,15 +153,18 @@ def _screen_paths() -> list[dict]:
     """All sidebar leaf paths (grouped for the matrix UI)."""
     screens: dict[str, dict] = {}
 
-    def walk(subs, group):
-        for sub in subs:
-            for it in sub.get("items", []):
-                p = (it.get("path") or "").rstrip("/") or "/"
-                screens[p] = {"path": p, "label": it.get("label", p),
-                              "group": group}
+    def walk(group_def):
+        for it in iter_items(group_def):
+            p = (it.get("path") or "").rstrip("/") or "/"
+            screens.setdefault(p, {"path": p, "label": it.get("label", p),
+                                   "group": group_def["title"]})
 
+    # grouped by the original sections so the matrix reads as before; the
+    # flat sidebar carries the same admin screens (union kept as a safety net)
+    for group_def in SIDEBAR_SECTIONS["admin"]:
+        walk(group_def)
     for group_def in SIDEBAR["admin"]:
-        walk(group_def.get("subs", []), group_def["title"])
+        walk(group_def)
     for it in NAV_ITEMS:
         p = (it.get("path") or "").rstrip("/") or "/"
         screens.setdefault(p, {"path": p, "label": it.get("label", p),

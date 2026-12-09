@@ -1,4 +1,5 @@
 """Template context helpers: nav + sidebar, rendered per role."""
+import copy
 import json
 
 NAV_ITEMS = [
@@ -18,7 +19,11 @@ NAV_ITEMS = [
     {"path": "/help", "label": "? Help"},
 ]
 
-SIDEBAR = {
+# Original 3-level tree (Group → Subgroup → Leaf). It is the source of truth
+# for every role's screens and labels, and still drives the section hub pages
+# (/hub/<slug>) and the grouping on the Role Access Matrix. The left sidebar
+# itself renders the flat SIDEBAR built from it further below.
+SIDEBAR_SECTIONS = {
     "admin": [
         {"title": "Operations", "subs": [
             {"title": "Overview", "items": [
@@ -383,15 +388,154 @@ def _group_slug(title: str) -> str:
             .replace("-", " ").split()[0] if title else "")
 
 
-def nav_context(user) -> dict:
-    tree = SIDEBAR.get(user.role, SIDEBAR["cashier"])
-    # annotate leaves with hover help (shown as tooltips in sidebar + hubs)
+def iter_items(group: dict):
+    """Leaves of a sidebar group in either shape: flat ``items`` or ``subs``."""
+    yield from group.get("items", [])
+    for sub in group.get("subs", []):
+        yield from sub.get("items", [])
+
+
+# ---------------------------------------------------------------- flat sidebar
+# Layout of the left sidebar: pinned daily screens, then flat sections.
+# Each entry is (path, icon, secondary). Secondary items sit under the
+# section's inline "More" toggle. Labels are NOT defined here — they are
+# copied verbatim from each role's SIDEBAR_SECTIONS tree, and a role only
+# gets the paths it already had there.
+_P, _S = False, True
+SIDEBAR_LAYOUT: list[dict] = [
+    {"title": "Core", "pinned": True, "items": [
+        ("/dashboard", "home", _P), ("/pos", "cart", _P), ("/orders", "clipboard", _P),
+        ("/sales", "receipt", _P), ("/customers", "users", _P), ("/exams", "eye", _P),
+        ("/prescriptions", "file-text", _P), ("/appointments", "calendar", _P),
+    ]},
+    {"title": "Billing", "items": [
+        ("/quotations", "file-text", _P), ("/credit-notes", "undo", _P),
+        ("/advances", "wallet", _P), ("/accounting/receivables", "arrow-down", _P),
+    ]},
+    {"title": "Stock", "items": [
+        ("/inventory", "box", _P), ("/transfers", "swap", _P),
+        ("/inventory/movements", "activity", _P), ("/inventory/barcodes", "barcode", _P),
+        ("/inventory/serials", "hash", _S), ("/inventory/adjust", "sliders", _S),
+        ("/inventory/damages", "alert", _S), ("/counts", "check-square", _S),
+        ("/reorder", "refresh", _S),
+    ]},
+    {"title": "Purchase", "items": [
+        ("/purchasing", "clipboard", _P), ("/purchasing/new", "plus", _P),
+        ("/purchasing/grns", "truck", _P), ("/purchasing/invoices", "receipt", _P),
+        ("/suppliers", "factory", _P), ("/accounting/payables", "arrow-up", _P),
+        ("/backorders", "clock", _S), ("/procurement", "trending", _S),
+    ]},
+    {"title": "Clinic & Service", "items": [
+        ("/clinic/quick", "zap", _P), ("/exams/new", "plus", _P),
+        ("/prescriptions/new", "plus", _P),
+        ("/appointments/day", "calendar", _P), ("/lab/jobs", "flask", _P),
+        ("/service/tickets", "tool", _P),
+        ("/doctors", "stethoscope", _S), ("/warranty", "shield", _S),
+        ("/insurance", "umbrella", _S), ("/crm/recalls", "bell", _S),
+    ]},
+    {"title": "Catalog & Masters", "items": [
+        ("/products", "tag", _P), ("/customers/new", "user-plus", _P),
+        ("/shops", "store", _P), ("/corporate", "briefcase", _P),
+        ("/customers-duplicates", "copy", _S), ("/franchise", "network", _S),
+        ("/assets", "archive", _S), ("/asset-types", "layers", _S),
+        ("/calibrations", "gauge", _S),
+    ]},
+    {"title": "Accounting", "items": [
+        ("/expenses", "wallet", _P), ("/accounting", "book", _P),
+        ("/vouchers", "ticket", _P), ("/accounting/day-book", "book-open", _P),
+        ("/accounting/cash-book", "cash", _P), ("/accounting/pnl", "trending", _P),
+        ("/accounting/trial-balance", "scale", _S),
+        ("/accounting/balance-sheet", "columns", _S),
+        ("/accounting/ageing", "clock", _S), ("/accounting/journal", "edit", _S),
+        ("/accounting/financial-years", "calendar", _S),
+        ("/recon", "link", _S), ("/coa", "list", _S), ("/recurring", "repeat", _S),
+        ("/petty", "coins", _S), ("/accounting/costing", "pie", _S),
+        ("/accounting/cost-centers", "target", _S), ("/accounting/budgets", "target", _S),
+        ("/taxes", "percent", _S), ("/tax-settings", "settings", _S),
+        ("/accounting/journal/import", "upload", _S), ("/coa/import", "upload", _S),
+    ]},
+    {"title": "Reports", "items": [
+        ("/reports", "bar-chart", _P), ("/gst", "percent", _P),
+        ("/funnel", "funnel", _P), ("/reports/brands", "tag", _P),
+        ("/reports/productivity", "activity", _P), ("/reports/budgets", "target", _P),
+        ("/reports/builder", "grid", _P), ("/audit", "eye", _P),
+    ]},
+    {"title": "People & Growth", "items": [
+        ("/staff", "users", _P), ("/hr", "id-card", _P), ("/payroll", "cash", _P),
+        ("/promotions", "megaphone", _P),
+        ("/freelancers", "user-plus", _S), ("/camps", "tent", _S),
+        ("/subscriptions", "repeat", _S), ("/referrals", "share", _S),
+        ("/birthdays", "gift", _S), ("/messages", "message", _S),
+        ("/feedback", "star", _S), ("/recommendations", "sparkle", _S),
+        ("/tryon", "camera", _S), ("/try3d", "glasses", _S),
+    ]},
+    {"title": "Admin", "items": [
+        ("/users", "user", _P), ("/access", "lock", _P), ("/settings", "settings", _P),
+        ("/sync", "refresh", _P), ("/portability", "database", _P),
+        ("/approvals", "check-square", _S), ("/tasks", "check", _S),
+        ("/compliance", "shield", _S), ("/reports/training", "trash", _S),
+        ("/help", "help", _S), ("/help/training", "graduation", _S),
+    ]},
+]
+
+
+def build_flat_sidebar(tree: list) -> list:
+    """Flat 2-level sidebar for one role, from that role's 3-level tree.
+
+    Keeps exactly the role's paths and labels. Each original group's hub
+    (/hub/<slug>) is attached to the flat section holding most of its screens,
+    so every hub page stays one click away.
+    """
+    labels: dict[str, str] = {}
     for group in tree:
-        group["hub"] = "/hub/" + _group_slug(group["title"])
-        for sub in group.get("subs", []):
-            for it in sub.get("items", []):
-                it["help"] = PAGE_HELP.get(it["path"]) or PAGE_HELP.get(
-                    it["path"].rstrip("/").rsplit("/", 1)[0] + "/…") or ""
+        for it in iter_items(group):
+            labels.setdefault(it["path"], it["label"])
+    out: list[dict] = []
+    placed: set[str] = set()
+    for sec in SIDEBAR_LAYOUT:
+        items = []
+        for path, icon, secondary in sec["items"]:
+            if path in labels and path not in placed:
+                placed.add(path)
+                it = {"path": path, "label": labels[path], "icon": icon}
+                if secondary:
+                    it["secondary"] = True
+                items.append(it)
+        if items:
+            out.append({"title": sec["title"], "pinned": bool(sec.get("pinned")),
+                        "items": items, "hubs": []})
+    # safety net: a screen missing from SIDEBAR_LAYOUT is never dropped
+    extra = [{"path": p, "label": l, "icon": "dot"} for p, l in labels.items()
+             if p not in placed]
+    if extra:
+        out.append({"title": "Other", "pinned": False, "items": extra, "hubs": []})
+    # attach each original group's hub to its best-matching flat section
+    sections = [s for s in out if not s["pinned"]]
+    for group in tree:
+        paths = {it["path"] for it in iter_items(group)}
+        if not sections:
+            break
+        best = max(sections, key=lambda s: sum(i["path"] in paths for i in s["items"]))
+        best["hubs"].append({"hub": "/hub/" + _group_slug(group["title"]),
+                             "title": group["title"]})
+    return out
+
+
+SIDEBAR: dict[str, list] = {role: build_flat_sidebar(tree)
+                            for role, tree in SIDEBAR_SECTIONS.items()}
+
+
+def _help_for(path: str) -> str:
+    return PAGE_HELP.get(path) or PAGE_HELP.get(
+        path.rstrip("/").rsplit("/", 1)[0] + "/…") or ""
+
+
+def nav_context(user) -> dict:
+    tree = copy.deepcopy(SIDEBAR.get(user.role, SIDEBAR["cashier"]))
+    # annotate leaves with hover help (shown as tooltips in the sidebar)
+    for group in tree:
+        for it in group["items"]:
+            it["help"] = _help_for(it["path"])
     return {
         "nav_items": NAV_ITEMS,
         "sidebar": tree,
@@ -488,3 +632,11 @@ PAGE_HELP: dict[str, str] = {
     "/help": "User guide with role-based how-tos.",
     "/search": "Find any customer, product, invoice, order or supplier.",
 }
+
+
+# Section hub pages read the original tree directly; give its leaves the same
+# hover help the sidebar shows.
+for _tree in SIDEBAR_SECTIONS.values():
+    for _group in _tree:
+        for _it in iter_items(_group):
+            _it["help"] = _help_for(_it["path"])

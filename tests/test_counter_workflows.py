@@ -399,9 +399,9 @@ def test_new_manufacturer_can_be_typed_on_a_product():
 def test_data_reset_sits_under_administration():
     from optiflow.templates_ctx import SIDEBAR
     for role in ("admin", "manager"):
-        hits = [(g["title"], s["title"], i["label"]) for g in SIDEBAR[role] for s in g["subs"]
-                for i in s["items"] if i["path"] == "/reports/training"]
-        assert hits == [("System", "Administration", "Data Reset")]
+        hits = [(g["title"], i["label"]) for g in SIDEBAR[role]
+                for i in g["items"] if i["path"] == "/reports/training"]
+        assert hits == [("Admin", "Data Reset")]
     assert "Data Reset" in _admin().get("/reports/training").text
 
 
