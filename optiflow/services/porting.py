@@ -42,7 +42,18 @@ SKIP_TABLES = {"change_log", "sync_state", "merge_log", "sync_id_map", "user_ses
 
 # Master rows every install creates or types in for itself, so the same thing has
 # a different uuid on each machine. A merge links to the row already here.
-NATURAL_KEYS = {"categories": "name", "brands": "name", "products": "sku"}
+NATURAL_KEYS = {"categories": "name", "brands": "name", "products": "sku", "accounts": "code"}
+
+# *_id columns whose name does not say which table they point to.
+LINK_OVERRIDES = {
+    "entry_id": "journal_entries", "invoice_id": "purchase_invoices", "exam_id": "eye_exams",
+    "fy_id": "financial_years", "po_id": "purchase_orders", "staff_id": "staff",
+    "run_id": "payroll_runs", "cashier_id": "users", "sales_order_id": "sales_orders",
+}
+
+
+class ImportRefused(ValueError):
+    """The file would have left wrong or broken records; nothing was written."""
 
 
 def app_version() -> str:
@@ -171,10 +182,86 @@ def _link_columns(db: Session, table: str) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for col, ref in _fk_targets(db, table):
         out.setdefault(col, set()).add(ref)
+    tables = set(Base.metadata.tables)
     for col in _target_columns(db, table):
-        ref = _singular_map().get(col[:-3]) if col.endswith("_id") else None
+        if not col.endswith("_id"):
+            continue
+        stem = col[:-3]
+        ref = LINK_OVERRIDES.get(col) or _singular_map().get(stem) or (stem if stem in tables else None)
         if ref and ref != table:
             out.setdefault(col, set()).add(ref)
+    return out
+
+
+def _health(db: Session, tables) -> set[tuple]:
+    """Everything wrong with these tables that an import could cause:
+    links to rows that are not there, journal entries whose debits and credits
+    differ, and stock below zero."""
+    present = _present_tables(db)
+    out: set[tuple] = set()
+    for t in sorted(set(tables) & present):
+        for col, refs in _link_columns(db, t).items():
+            refs = sorted(r for r in refs if r in present and "id" in _target_columns(db, r))
+            if not refs:
+                continue
+            found = " OR ".join(f"EXISTS (SELECT 1 FROM {r} WHERE {r}.id = {t}.{col})" for r in refs)
+            for rid, val in db.execute(text(
+                    f"SELECT rowid, {col} FROM {t} WHERE {col} IS NOT NULL AND {col} != 0 AND NOT ({found})")):
+                out.add(("link", t, col, rid, val))
+    if "journal_lines" in present:
+        for (eid,) in db.execute(text(
+                "SELECT entry_id FROM journal_lines GROUP BY entry_id "
+                "HAVING ABS(SUM(debit) - SUM(credit)) > 0.005")):
+            out.add(("unbalanced", "journal_entries", "", eid, None))
+    if "stock_moves" in present:
+        for pid, sid in db.execute(text(
+                "SELECT product_id, shop_id FROM stock_moves GROUP BY product_id, shop_id "
+                "HAVING SUM(qty) < -0.000001")):
+            out.add(("negative", "stock_moves", "", pid, sid))
+    return out
+
+
+def _describe(problem: tuple) -> str:
+    kind, t, col, rid, val = problem
+    if kind == "link":
+        return f"{t} row {rid}: {col} = {val} points to a record that does not exist"
+    if kind == "unbalanced":
+        return f"journal entry {rid}: debits and credits do not match"
+    if kind == "negative":
+        return f"product {rid} would have stock below zero in shop {val}"
+    return f"{t} row {rid}: {val}"
+
+
+def books_check(db: Session) -> list[dict]:
+    """Do the books agree with the records behind them? For the page after an import."""
+    present = _present_tables(db)
+    if not {"accounts", "journal_lines"} <= present:
+        return []
+
+    def gl(where: str) -> float:
+        return float(db.execute(text(
+            "SELECT COALESCE(SUM(l.debit - l.credit), 0) FROM journal_lines l "
+            f"JOIN accounts a ON a.id = l.account_id WHERE {where}")).scalar() or 0)
+
+    def row(name, ledger, books, what):
+        diff = round(ledger - books, 2)
+        return {"name": name, "ok": abs(diff) < 0.01, "ledger": round(ledger, 2), "books": round(books, 2),
+                "diff": diff, "what": what}
+
+    d, c = db.execute(text("SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) FROM journal_lines")).one()
+    out = [row("Trial balance", float(d), float(c), "total debits / total credits")]
+    if "stock_moves" in present:
+        stock = float(db.execute(text("SELECT COALESCE(SUM(qty * unit_cost), 0) FROM stock_moves")).scalar() or 0)
+        out.append(row("Stock value", stock, gl("(a.code >= '1300' AND a.code < '1340') OR a.code = '1390'"),
+                       "stock on hand at cost / inventory accounts"))
+    if "payables" in present:
+        owed = float(db.execute(text("SELECT COALESCE(SUM(amount - paid), 0) FROM payables")).scalar() or 0)
+        out.append(row("Owed to suppliers", owed, -gl("a.code IN ('2100', '2105')"),
+                       "open supplier bills / accounts payable"))
+    if "receivables" in present:
+        due = float(db.execute(text("SELECT COALESCE(SUM(amount - paid), 0) FROM receivables")).scalar() or 0)
+        out.append(row("Owed by customers", due, gl("a.code IN ('1200', '1205', '1210')"),
+                       "open customer balances / accounts receivable"))
     return out
 
 
@@ -228,18 +315,45 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
     mode='merge': nothing is wiped; rows are upserted by uuid and every FK
       int is remapped source-id -> source-uuid -> destination-id.
 
+    Either everything lands or nothing does: if the file would leave a link
+    to a missing record, a journal entry that does not balance or stock below
+    zero, it is rolled back and ImportRefused says why.
+
     Returns a per-table report for the UI banner.
     """
     tables_in = doc.get("tables") or {}
     present = _present_tables(db)
-    report: dict = {}
 
     # defer FK checks to commit: wipes/inserts can interleave freely, and a
     # genuinely broken import fails loudly at commit instead of midway.
     # The pragma is a no-op inside an open transaction, so close any first.
     db.commit()
+    before = _health(db, tables_in)
+    db.commit()
     db.execute(text("PRAGMA defer_foreign_keys = ON"))
+    try:
+        report = _write(db, tables_in, present, mode)
+        db.flush()
+        problems = report.pop("_problems")
+        new = sorted(_health(db, tables_in) - before, key=str)
+        if problems or new:
+            lines = problems + [_describe(p) for p in new]
+            raise ImportRefused(
+                f"Nothing was imported: the file would leave {len(lines)} wrong record(s). "
+                + "; ".join(lines[:8]) + (" …" if len(lines) > 8 else ""))
+        db.commit()
+    except ImportRefused:
+        db.rollback()
+        raise
+    except Exception as e:  # constraint errors and the like: refuse, never half-import
+        db.rollback()
+        raise ImportRefused(f"Nothing was imported: {type(e).__name__}: {str(e).splitlines()[0][:300]}") from e
+    return report
 
+
+def _write(db: Session, tables_in: dict, present: set[str], mode: str) -> dict:
+    report: dict = {}
+    problems: list[str] = []
     order = _import_order(db, tables_in)
 
     # ---- uuid indexes
@@ -258,12 +372,16 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
                 except (TypeError, ValueError):
                     pass
 
-    def remap_val(refs: set[str], val):
+    def remap_val(refs: set[str], val, where: str):
         """source FK int -> destination id via the uuid bridge."""
         for ref in refs:
             u = src_id_to_uuid.get(ref, {}).get(val)
             if u is not None and u in dst_uuid_to_id.get(ref, {}):
                 return dst_uuid_to_id[ref][u]
+        # a link into a table the file carries must land on a row of the file;
+        # keeping the raw number would tie it to whatever has that id here
+        if val not in (None, 0, "") and any(ref in tables_in for ref in refs):
+            problems.append(f"{where} points to {'/'.join(sorted(refs))} id {val}, which is not in the file")
         return val
 
     if mode == "restore":
@@ -315,7 +433,7 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
                 vals = {c: row.get(c) for c in common}
                 for col in list(vals):
                     if col in links:
-                        vals[col] = remap_val(links[col], vals[col])
+                        vals[col] = remap_val(links[col], vals[col], f"{t} row {row.get('id')} ({col})")
                 existing = None
                 if has_uuid and vals.get("uuid"):
                     existing = db.execute(
@@ -349,5 +467,5 @@ def restore(db: Session, doc: dict, mode: str = "restore") -> dict:
         if t not in report:
             report[t] = {"imported": 0, "source": int(data.get("count", 0)),
                          "missing_table": t not in present}
-    db.commit()
+    report["_problems"] = problems
     return report

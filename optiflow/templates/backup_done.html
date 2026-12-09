@@ -7,6 +7,27 @@
   file (source rows in brackets). Tables marked “not in this version” were skipped,
   not fatal.</p>
 </div>
+{% if checks %}
+<div class="card" style="max-width:720px;margin-bottom:16px">
+<h3 style="margin-top:0">Books check</h3>
+<p class="hint">Each pair should be equal. A difference means the accounts and the records
+behind them disagree; show it to your accountant before trading on these figures.</p>
+<table class="tbl">
+  <thead><tr><th>Check</th><th>Compares</th><th class="num">Records</th><th class="num">Accounts</th><th></th></tr></thead>
+  <tbody>
+  {% for c in checks %}
+  <tr>
+    <td>{{ c.name }}</td>
+    <td class="muted">{{ c.what }}</td>
+    <td class="num">{{ '{:,.2f}'.format(c.ledger) }}</td>
+    <td class="num">{{ '{:,.2f}'.format(c.books) }}</td>
+    <td>{% if c.ok %}<span class="badge ok">matches</span>{% else %}<span class="badge warn">off by {{ '{:,.2f}'.format(c.diff) }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 <div class="card" style="max-width:720px">
 <table class="tbl">
   <thead><tr><th>Table</th><th class="num">Imported</th><th class="num">Source</th><th>Note</th></tr></thead>

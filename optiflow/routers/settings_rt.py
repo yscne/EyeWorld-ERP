@@ -260,11 +260,14 @@ async def backup_import(request: Request, user=Depends(_require_admin),
         doc = porting.read_document(payload)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    report = porting.restore(db, doc, mode=mode)
+    try:
+        report = porting.restore(db, doc, mode=mode)
+    except porting.ImportRefused as e:
+        raise HTTPException(400, str(e))
     imported = sum(r["imported"] for r in report.values())
     return render(request, "backup_done.html", {
         "user": user, "report": report, "mode": mode,
-        "imported": imported,
+        "imported": imported, "checks": porting.books_check(db),
         "filename": up.filename,
         "page_title": "Import complete",
     })
