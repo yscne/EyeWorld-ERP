@@ -157,7 +157,7 @@ def orders_list(request: Request, user=Depends(auth.require_user),
 @router.get("/orders/new")
 def order_new(request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session),
-              quotation_id: int = 0, customer_id: int = 0):
+              quotation_id: int = 0, customer_id: int = 0, prescription_id: int = 0):
     from ..models import QuotationLine
     from ..services.common import stock_by_shop
     products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
@@ -181,6 +181,10 @@ def order_new(request: Request, user=Depends(auth.require_user),
                     "rx_axis": ql.rx_axis, "rx_add": ql.rx_add}
                    for ql in qlines]
     cid = customer_id or (quote.customer_id if quote else 0)
+    if prescription_id and not cid:
+        from ..models import Prescription
+        rx = db.get(Prescription, prescription_id)
+        cid = rx.customer_id if rx else 0
     shop_id = quote.shop_id if quote and quote.shop_id in [s.id for s in shops] \
         else current_shop_id(request, shops)
     return render(request, "order_new.html",
@@ -189,6 +193,7 @@ def order_new(request: Request, user=Depends(auth.require_user),
                    "stock": stock_by_shop(db, [s.id for s in shops]),
                    "cust": db.get(Customer, cid) if cid else None,
                    "today": datetime.now().strftime("%Y-%m-%d"),
+                   "rx_pick": prescription_id,
                    "page_title": "New Sales Order"})
 
 
@@ -212,6 +217,12 @@ async def order_create(request: Request, user=Depends(auth.require_user),
     customer_id = int(form.get("customer_id", 0) or 0) or None
     shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
+        rx_id = int(form.get("prescription_id", 0) or 0) or None
+    except ValueError:
+        rx_id = None
+    lab_name = (str(form.get("lab_name") or "").strip() or "in-store") \
+        if form.get("lab_job") else None
+    try:
         if not customer_id:
             # typed in on the order itself: reuse by phone or register them now
             cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
@@ -223,6 +234,7 @@ async def order_create(request: Request, user=Depends(auth.require_user),
             expected_date=exp_dt,
             discount=float(form.get("discount", 0) or 0),
             note=form.get("note", ""),
+            prescription_id=rx_id, lab_name=lab_name,
         )
     except ValueError as e:
         db.rollback()  # a rejected order must not leave a new customer behind
@@ -264,6 +276,9 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
             "received": sum(float(p.received_qty or 0) for p in pls),
         })
     shorts = procurement.short_lines(db, order)
+    from ..models import Prescription
+    rx = db.get(Prescription, order.prescription_id) if order.prescription_id else None
+    lab_job = order_svc.order_lab_job(db, order.id)
     return render(request, "order_view.html",
                   {"user": user, "order": order, "lines": lines, "cust": cust,
                    "shop": db.get(Shop, order.shop_id),
@@ -273,7 +288,59 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "po_links": po_links, "shorts": shorts,
                    "promised": procurement.promised_date(db, order),
                    "can_procure": _auth.has_perm(user, "purchasing"),
+                   "rx": rx, "rx_text": order_svc.rx_summary(rx),
+                   "lab_job": lab_job, "lab_stages": order_svc.LAB_STAGES,
+                   "lab_overdue": bool(lab_job and lab_job.promised_on
+                                       and lab_job.status not in ("ready", "delivered", "cancelled")
+                                       and lab_job.promised_on.date() < datetime.now().date()),
                    "page_title": order.number})
+
+
+# ------------------------------------------------- prescription + lab job
+@router.get("/api/customers/{cid}/prescriptions")
+def customer_prescriptions(cid: int, user=Depends(auth.require_user),
+                           db: Session = Depends(get_main_session)):
+    """The customer's prescriptions, newest first, for the order form."""
+    from ..models import Prescription
+    rows = db.execute(select(Prescription).where(Prescription.customer_id == cid)
+                      .order_by(Prescription.id.desc()).limit(20)).scalars().all()
+    return [{"id": r.id,
+             "date": (r.issued_on or r.created_at).strftime("%d/%m/%Y") if (r.issued_on or r.created_at) else "",
+             "by": r.optometrist or "", "summary": order_svc.rx_summary(r),
+             "od": {"sph": r.right_sphere, "cyl": r.right_cylinder, "axis": r.right_axis, "add": r.right_add},
+             "os": {"sph": r.left_sphere, "cyl": r.left_cylinder, "axis": r.left_axis, "add": r.left_add}}
+            for r in rows]
+
+
+@router.post("/orders/{order_id}/lab-job")
+async def order_make_lab_job(order_id: int, request: Request, user=Depends(auth.require_user),
+                             db: Session = Depends(get_main_session)):
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    if order.status not in ("open", "partial"):
+        raise HTTPException(409, f"order is {order.status}")
+    try:
+        order_svc.make_lab_job(db, order, str(form.get("lab_name") or "in-store"))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/{order_id}/lab-status")
+async def order_lab_status(order_id: int, request: Request, user=Depends(auth.require_user),
+                           db: Session = Depends(get_main_session)):
+    _order_to_change(db, user, order_id)
+    form = await request.form()
+    job = order_svc.order_lab_job(db, order_id)
+    if not job:
+        raise HTTPException(404, "this order has no lab job")
+    try:
+        order_svc.set_lab_status(db, job, str(form.get("status") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
 
 
 # ------------------------------------------------- back-to-back procurement

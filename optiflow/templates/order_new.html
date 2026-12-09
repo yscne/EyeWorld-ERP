@@ -25,6 +25,19 @@
       <div class="field"><label for="ordDisc">Order discount</label><input id="ordDisc" type="number" step="0.01" min="0" name="discount" value="0"></div>
       <div class="field"><label for="ordNote">Note</label><input id="ordNote" name="note" maxlength="300" placeholder="job card no, special instructions…"></div>
     </div>
+    <div class="so-rx">
+      <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New prescription ↗</a></span></label>
+        <select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">— none —</option></select>
+        <div class="so-rx-sum muted small" id="rxSum"></div></div>
+      <div class="so-lab">
+        <label class="check"><input type="checkbox" id="labJob" name="lab_job" value="1"> Send to lab — make a lab job with this order</label>
+        <div class="so-lab-row" id="labRow" hidden>
+          <div class="field"><label for="labName">Lab</label><input id="labName" name="lab_name" maxlength="80" value="in-store"></div>
+          <button type="button" class="btn sm secondary" id="rxFill" hidden>Copy Rx to lens lines</button>
+        </div>
+        <div class="muted small" id="labHint">The lab job gets the customer, the prescription and the expected delivery date as its promised date.</div>
+      </div>
+    </div>
   </div>
 
   <div class="card">
@@ -147,6 +160,7 @@
     return r.ok ? r.json() : [];
   }
   function custState() {
+    loadRx();
     const box = $('custState'), known = +custId.value > 0;
     const typed = phone.value.trim() || cname.value.trim();
     const n = digits(phone.value).length;
@@ -166,6 +180,65 @@
     custId.value = c.id; phone.value = c.phone; cname.value = c.name;
     custState();
   }
+
+  /* -------------------------------------------------------- prescription */
+  const rxSel = $('rxSel');
+  let rxFor = -1, rxList = [];
+  async function loadRx() {
+    const cid = +custId.value;
+    if (cid === rxFor) return;
+    rxFor = cid; rxList = [];
+    const keep = +rxSel.dataset.pick || +rxSel.value;
+    rxSel.length = 1;
+    // spectacle Rx are added on the customer's page; reload the list after
+    $('rxNew').href = BASE + '/customers/' + cid + '#add-rx';
+    $('rxNew').hidden = !cid;
+    if (cid) {
+      const r = await fetch(BASE + '/api/customers/' + cid + '/prescriptions');
+      if (cid !== +custId.value) return;
+      rxList = r.ok ? await r.json() : [];
+      rxList.forEach(x => rxSel.add(new Option(`${x.date || '#' + x.id}${x.by ? ' · ' + x.by : ''} — ${x.summary || 'no values'}`, x.id)));
+      if (keep && rxList.some(x => x.id === keep)) rxSel.value = keep;
+      if (rxList.length) rxSel.options[1].text += '  (latest)';
+    }
+    const picked = +rxSel.dataset.pick && +rxSel.value === +rxSel.dataset.pick;
+    rxSel.dataset.pick = 0;
+    rxSel.disabled = !cid;
+    rxPicked(picked);
+  }
+  function rxPicked(byUser) {
+    const rx = rxList.find(x => x.id === +rxSel.value);
+    $('rxSum').textContent = !+custId.value ? 'Pick a saved customer to use their prescriptions.'
+      : rxList.length ? (rx ? rx.summary : 'No prescription on this order.')
+      : 'No prescriptions on file for this customer.';
+    // choosing a prescription usually means lenses to make: tick "Send to lab"
+    if (byUser && rx && !$('labJob').dataset.touched) $('labJob').checked = true;
+    labState();
+  }
+  function labState() {
+    const on = $('labJob').checked;
+    $('labRow').hidden = !on;
+    $('rxFill').hidden = !rxList.find(x => x.id === +rxSel.value);
+  }
+  window.addEventListener('focus', () => { if (+custId.value) { rxFor = -1; loadRx(); } });
+  rxSel.addEventListener('change', () => { rxSel.dataset.touched = 1; rxPicked(true); });
+  $('labJob').addEventListener('change', () => { $('labJob').dataset.touched = 1; labState(); });
+  /* lens lines get the prescription's values: a line's own eye decides which,
+     otherwise the first lens line is the right eye and the second the left */
+  $('rxFill').addEventListener('click', () => {
+    const rx = rxList.find(x => x.id === +rxSel.value);
+    if (!rx) return;
+    const lens = lines.filter(l => (l.p && /lens/.test(l.p.kind)) || l.f.eye.value);
+    if (!lens.length) { showErr($('formErr'), 'Add the lens lines first, then copy the prescription to them.'); return; }
+    showErr($('formErr'), '');
+    let n = 0;
+    lens.forEach(l => {
+      let eye = l.f.eye.value || (lens.length === 1 ? 'ou' : (n++ === 0 ? 'od' : 'os'));
+      l.f.eye.value = eye;
+      const v = eye === 'os' ? rx.os : rx.od;
+      ['sph', 'cyl', 'axis', 'add'].forEach(k => { l.f[k].value = v[k] === null || v[k] === undefined ? '' : v[k]; });
+    });
+  });
   const custRow = c => [c.name, [c.phone, c.place].filter(Boolean).join(' · ')];
   [phone, cname].forEach(box => {
     // any edit detaches the picked customer; a known phone re-attaches below
@@ -351,6 +424,8 @@
     const stop = (msg, focus) => { e.preventDefault(); showErr($('formErr'), msg); focus.focus(); };
     if (!used.length) return stop('Add at least one product before creating the order.', lines[0].f.barcode);
     if (bad) return stop('Line ' + (lines.indexOf(bad) + 1) + ' has no product. Pick one, or remove the line.', bad.f.product);
+    if ($('labJob').checked && !+custId.value && !phone.value.trim() && !cname.value.trim())
+      return stop('A lab job needs a customer. Enter the customer\'s phone or name, or untick “Send to lab”.', phone);
     showErr($('formErr'), '');
     const num = i => i.value === '' ? null : +i.value;
     $('linesField').value = JSON.stringify(used.map(l => {

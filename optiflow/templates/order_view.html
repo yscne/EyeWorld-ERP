@@ -47,6 +47,50 @@ function deliverGuard(form) {
   <div class="stat"><span class="stat-label">Customer Advance Balance</span><span class="stat-value {{ 'ok' if adv_balance > 0 else '' }}">{{ adv_balance|inr_plain }}</span></div>
 </div>
 
+<div class="card">
+  <div class="lbl-row"><h3 class="mb0">Prescription &amp; lab</h3>
+    {% if lab_job %}<a class="lbl-link" href="/lab/jobs">Lab job queue →</a>{% endif %}</div>
+  <p class="mt">
+    {% if rx %}<span class="muted">Prescription</span>
+      <b class="mono">{{ rx_text or 'no values' }}</b>
+      <span class="muted small">· {{ (rx.issued_on or rx.created_at).strftime('%d/%m/%Y') if (rx.issued_on or rx.created_at) }}{% if rx.optometrist %} · {{ rx.optometrist }}{% endif %}</span>
+      {% if cust %} · <a href="/customers/{{ cust.id }}">customer's prescriptions</a>{% endif %}
+    {% else %}<span class="muted">No prescription attached to this order.</span>{% endif %}
+  </p>
+  {% if lab_job %}
+  <p class="mb0"><span class="muted">Lab job</span> <b class="mono">{{ lab_job.number }}</b> · {{ lab_job.lab_name }}
+    {% if lab_job.promised_on %} · promised <b>{{ lab_job.promised_on.strftime('%d/%m/%Y') }}</b>
+      {% if lab_overdue %}<span class="badge danger">overdue</span>{% endif %}{% endif %}
+    {% if lab_job.status == 'cancelled' %}<span class="badge danger">cancelled</span>{% endif %}
+  </p>
+  {% set at = lab_stages.index(lab_job.status) if lab_job.status in lab_stages else -1 %}
+  <ol class="lab-steps{{ ' cancelled' if lab_job.status == 'cancelled' }}" aria-label="Lab progress">
+    {% for st in lab_stages %}<li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ st }}</li>{% endfor %}
+  </ol>
+  {% if can_change and lab_job.status not in ('delivered', 'cancelled') %}
+  <form method="post" action="/orders/{{ order.id }}/lab-status" class="lab-actions no-print">
+    {% if lab_job.status == 'ready' %}
+    <span class="badge ok">Ready for collection</span>
+    <span class="muted small">Hand it over with “Deliver &amp; Invoice” below — that bills the order and closes the lab job.</span>
+    {% elif at + 1 < lab_stages|length %}
+    <button class="btn primary" name="status" value="{{ lab_stages[at + 1] }}">Mark {{ lab_stages[at + 1] }}</button>
+    {% endif %}
+    <select aria-label="Set lab status" onchange="if (this.value) { this.name = 'status'; this.form.requestSubmit(); }">
+      <option value="">Set another status…</option>
+      {% for st in lab_stages + ['cancelled'] %}{% if st != lab_job.status %}<option value="{{ st }}">{{ st }}</option>{% endif %}{% endfor %}
+    </select>
+  </form>
+  {% endif %}
+  {% elif can_change %}
+  <form method="post" action="/orders/{{ order.id }}/lab-job" class="form-row no-print" style="gap:8px;align-items:flex-end">
+    {% if order.customer_id %}
+    <div class="field"><label>Lab</label><input name="lab_name" value="in-store" maxlength="80"></div>
+    <div class="field"><label>&nbsp;</label><button class="btn secondary">Make a lab job</button></div>
+    {% else %}<span class="muted small">Add a customer to this order to send it to the lab.</span>{% endif %}
+  </form>
+  {% endif %}
+</div>
+
 {% if can_change %}
 <div class="card no-print">
   <h3>Collect part payment (advance)</h3>

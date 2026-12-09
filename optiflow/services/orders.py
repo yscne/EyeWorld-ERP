@@ -10,8 +10,9 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import (AdvanceAllocation, Customer, CustomerAdvance, Product,
-                      Quotation, Receivable, Sale, SalesOrder, SalesOrderLine)
+from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
+                      Prescription, Product, Quotation, Receivable, Sale,
+                      SalesOrder, SalesOrderLine)
 from . import accounting
 from .sync_capture import capture, txn
 from .finance import next_number
@@ -37,20 +38,123 @@ def order_balance(session: Session, order: SalesOrder) -> float:
     return round(order.total - invoiced, 2)
 
 
+LAB_STAGES = ["ordered", "surfaced", "edged", "fitted", "ready", "delivered"]
+
+
+def _rx_num(v, sign: bool = True) -> str:
+    if v is None:
+        return ""
+    return f"{v:+.2f}" if sign else f"{v:g}"
+
+
+def rx_summary(rx) -> str:
+    """One-line Rx for the lab ticket, e.g. 'R -2.00 / -0.50 x 175  L -1.75  ADD +1.00  PD 63'."""
+    if rx is None:
+        return ""
+    def eye(tag, sph, cyl, axis):
+        if sph is None and cyl is None:
+            return ""
+        out = f"{tag} {_rx_num(sph) or 'PL'}"
+        if cyl:
+            out += f" / {_rx_num(cyl)}" + (f" x {int(axis)}" if axis is not None else "")
+        return out
+    parts = [eye("R", rx.right_sphere, rx.right_cylinder, rx.right_axis),
+             eye("L", rx.left_sphere, rx.left_cylinder, rx.left_axis)]
+    add = rx.right_add if rx.right_add is not None else rx.left_add
+    if add:
+        parts.append(f"ADD {_rx_num(add)}")
+    if rx.pd:
+        parts.append(f"PD {_rx_num(rx.pd, sign=False)}")
+    return "  ".join(p for p in parts if p)[:160]
+
+
+def _lines_rx_summary(session: Session, order: SalesOrder) -> str:
+    """Rx typed on the order's lens lines, when no prescription is attached."""
+    bits = []
+    for ln in session.execute(select(SalesOrderLine).where(
+            SalesOrderLine.order_id == order.id).order_by(SalesOrderLine.id)).scalars():
+        if ln.rx_sph is None and ln.rx_cyl is None:
+            continue
+        tag = {"od": "R", "os": "L", "ou": "R+L"}.get((ln.rx_eye or "").lower(), ln.rx_eye.upper() or "?")
+        b = f"{tag} {_rx_num(ln.rx_sph) or 'PL'}"
+        if ln.rx_cyl:
+            b += f" / {_rx_num(ln.rx_cyl)}" + (f" x {int(ln.rx_axis)}" if ln.rx_axis is not None else "")
+        if ln.rx_add:
+            b += f" ADD {_rx_num(ln.rx_add)}"
+        bits.append(b)
+    return "  ".join(bits)[:160]
+
+
+def order_lab_job(session: Session, order_id: int) -> LabJob | None:
+    return session.execute(select(LabJob).where(LabJob.order_id == order_id)
+                           .order_by(LabJob.id.desc()).limit(1)).scalars().first()
+
+
+def make_lab_job(session: Session, order: SalesOrder, lab_name: str = "in-store",
+                 t=None) -> LabJob:
+    """Lab job for an order: the customer, its Rx and the promised date go to the lab."""
+    if not order.customer_id:
+        raise ValueError("a lab job needs a customer on the order")
+    if order.status == "cancelled":
+        raise ValueError("order is cancelled")
+    existing = order_lab_job(session, order.id)
+    if existing and existing.status != "cancelled":
+        return existing
+    rx = session.get(Prescription, order.prescription_id) if order.prescription_id else None
+    job = LabJob(
+        number=next_number(session, LabJob, "JOB"), order_id=order.id,
+        customer_id=order.customer_id, shop_id=order.shop_id,
+        prescription_id=order.prescription_id,
+        rx_summary=rx_summary(rx) or _lines_rx_summary(session, order),
+        lab_name=(lab_name or "in-store").strip()[:80] or "in-store",
+        promised_on=order.expected_date, status="ordered",
+        notes=f"For {order.number}"[:200],
+    )
+    session.add(job)
+    session.flush()
+    if t is not None:
+        capture(session, job, "insert", t)
+    else:
+        with txn() as t2:
+            capture(session, job, "insert", t2)
+    return job
+
+
+def set_lab_status(session: Session, job: LabJob, status: str) -> LabJob:
+    if status not in LAB_STAGES + ["cancelled"]:
+        raise ValueError(f"unknown lab status {status!r}")
+    job.status = status
+    if status == "ready" and not job.ready_at:
+        job.ready_at = datetime.utcnow()
+    if status == "delivered" and not job.delivered_at:
+        job.delivered_at = datetime.utcnow()
+    with txn() as t:
+        capture(session, job, "update", t)
+    return job
+
+
 def create_sales_order(
     session: Session, *, shop_id: int, customer_id: int | None,
     lines: list[dict], user_id: int | None = None,
     quotation_id: int | None = None, expected_date=None,
     discount: float = 0.0, note: str = "",
+    prescription_id: int | None = None, lab_name: str | None = None,
 ) -> SalesOrder:
+    """lab_name: when given, a lab job is made for the order (needs a customer)."""
     if not lines:
         raise ValueError("no lines")
+    if prescription_id:
+        rx = session.get(Prescription, prescription_id)
+        if not rx or not customer_id or rx.customer_id != customer_id:
+            raise ValueError("that prescription belongs to a different customer")
+    if lab_name is not None and not customer_id:
+        raise ValueError("a lab job needs a customer — enter the customer's name or phone")
     when = datetime.utcnow()
     with txn() as t:
         order = SalesOrder(
             number=next_number(session, SalesOrder, "SO"),
             shop_id=shop_id, customer_id=customer_id, quotation_id=quotation_id,
-            expected_date=expected_date, discount=round(discount, 2),
+            prescription_id=prescription_id or None, expected_date=expected_date, discount=round(discount, 2),
             note=note, created_by=user_id, created_at=when, order_date=when,
             status="open",
         )
@@ -101,6 +205,8 @@ def create_sales_order(
             if q:
                 q.status = "won"
         capture(session, order, "insert", t)
+        if lab_name is not None:
+            make_lab_job(session, order, lab_name, t)
     return order
 
 
@@ -343,6 +449,10 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
         if total_qty and done_qty >= total_qty - 1e-6:
             order.status, order.delivery_status = "completed", "delivered"
             order.delivered_at = when
+            job = order_lab_job(session, order.id)
+            if job and job.status not in ("delivered", "cancelled"):
+                job.status, job.delivered_at = "delivered", when
+                capture(session, job, "update", t)
         else:
             order.status, order.delivery_status = "partial", "partial"
         order.amount_paid = round((order.amount_paid or 0) + sale.total, 2)
@@ -362,6 +472,10 @@ def cancel_order(session: Session, order_id: int, user_id: int | None = None) ->
         raise ValueError("order has deliveries — refund the invoice instead")
     with txn() as t:
         order.status = "cancelled"
+        job = order_lab_job(session, order.id)
+        if job and job.status != "delivered":
+            job.status = "cancelled"
+            capture(session, job, "update", t)
         if order.quotation_id:
             q = session.get(Quotation, order.quotation_id)
             if q and q.status == "won":

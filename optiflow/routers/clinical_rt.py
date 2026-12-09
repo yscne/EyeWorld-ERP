@@ -294,8 +294,11 @@ def lab_jobs(request: Request, user=Depends(auth.require_user),
              db: Session = Depends(get_main_session), customer_id: int = 0):
     rows = db.execute(select(LabJob).order_by(LabJob.id.desc()).limit(200)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+    from ..models import SalesOrder
+    oids = {j.order_id for j in rows if j.order_id}
+    orders = {o.id: o for o in db.execute(select(SalesOrder).where(SalesOrder.id.in_(oids))).scalars()} if oids else {}
     return render(request, "lab_jobs.html", {
-        "user": user, "rows": rows, "custs": custs,
+        "user": user, "rows": rows, "custs": custs, "orders": orders,
         "f_customer": customer_id, "page_title": "Lab Job Queue",
         **shop_context(request, db, user, "labForm"),
         "customers": list(custs.values())})

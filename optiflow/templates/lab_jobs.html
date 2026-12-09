@@ -21,10 +21,10 @@
 <table class="tbl"><thead><tr><th>Job</th><th>Shop</th><th>Customer</th><th>Rx</th><th>Lab</th><th>Status</th><th>Promised</th><th>Advance to</th></tr></thead><tbody>
 {% for j in rows %}
 <tr>
-  <td class="mono">{{ j.number }}</td>
+  <td class="mono">{{ j.number }}{% if j.order_id in orders %}<br><a class="small" href="/orders/{{ j.order_id }}">{{ orders[j.order_id].number }}</a>{% endif %}</td>
   <td>{{ all_shops[j.shop_id].code if j.shop_id in all_shops else '—' }}</td>
   <td><a href="/customers/{{ j.customer_id }}">{{ custs[j.customer_id].name if j.customer_id in custs else j.customer_id }}</a></td>
-  <td class="mono">{{ j.rx_summary or '—' }}</td>
+  <td class="mono small" style="min-width:190px">{{ j.rx_summary or '—' }}</td>
   <td>{{ j.lab_name }}</td>
   <td><span class="badge {{ 'ok' if j.status in ('ready','delivered') else ('info' if j.status != 'cancelled' else 'danger') }}">{{ j.status }}</span></td>
   <td class="muted">{{ j.promised_on.strftime('%d/%m/%Y') if j.promised_on else '—' }}</td>

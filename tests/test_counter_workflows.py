@@ -492,3 +492,78 @@ def test_pos_page_sends_only_the_quick_tiles_and_looks_up_the_rest():
     assert hits and "pts" in hits[0]
     # a customer picked on the new-customer screen comes back pre-filled
     assert f'"id": {cust.id}' in client.get(f"/pos?customer_id={cust.id}").text
+
+
+def _rx_for(cid: int, **vals):
+    from optiflow.models import Prescription
+    with get_sessionmaker("main")() as db:
+        rx = Prescription(customer_id=cid, shop_id=1, issued_on=datetime.utcnow(),
+                          optometrist="Dr Test", **vals)
+        db.add(rx)
+        db.commit()
+        return rx.id
+
+
+def test_order_with_prescription_makes_a_lab_job_that_follows_the_order():
+    from optiflow.models import LabJob
+    client = _admin()
+    with get_sessionmaker("main")() as db:
+        cid = db.execute(select(Customer.id).where(Customer.active == True)).scalars().first()  # noqa: E712
+    rx_id = _rx_for(cid, right_sphere=-2.0, right_cylinder=-0.5, right_axis=175,
+                    left_sphere=-1.75, right_add=1.0, pd=63)
+    listed = client.get(f"/api/customers/{cid}/prescriptions").json()
+    assert listed[0]["id"] == rx_id and listed[0]["summary"] == "R -2.00 / -0.50 x 175  L -1.75  ADD +1.00  PD 63"
+    assert listed[0]["od"]["axis"] == 175
+    # the customer page links each prescription to a new order made to it
+    assert f"/orders/new?customer_id={cid}&amp;prescription_id={rx_id}" in client.get(f"/customers/{cid}").text
+    assert 'data-pick="%d"' % rx_id in client.get(f"/orders/new?prescription_id={rx_id}").text
+
+    order = _order(_post_order(client, customer_id=str(cid), prescription_id=str(rx_id),
+                               lab_job="1", lab_name="Zeiss Lab", expected_date="2026-12-20"))
+    assert order.prescription_id == rx_id
+    with get_sessionmaker("main")() as db:
+        job = db.execute(select(LabJob).where(LabJob.order_id == order.id)).scalar_one()
+        assert (job.customer_id, job.shop_id, job.prescription_id, job.lab_name, job.status) == \
+            (cid, order.shop_id, rx_id, "Zeiss Lab", "ordered")
+        assert job.rx_summary.startswith("R -2.00") and job.promised_on == order.expected_date
+    page = client.get(f"/orders/{order.id}").text
+    assert job.number in page and "R -2.00 / -0.50 x 175" in page and "Mark surfaced" in page
+    assert order.number in client.get("/lab/jobs").text
+
+    assert client.post(f"/orders/{order.id}/lab-status", data={"status": "ready"},
+                       follow_redirects=False).status_code == 303
+    assert client.post(f"/orders/{order.id}/lab-status", data={"status": "bogus"}).status_code == 400
+    with get_sessionmaker("main")() as db:
+        assert db.get(LabJob, job.id).ready_at is not None
+        line_id = db.execute(select(SalesOrderLine.id).where(SalesOrderLine.order_id == order.id)).scalar_one()
+    # handing the order over closes the lab job too
+    client.post(f"/orders/{order.id}/deliver", data={f"deliver_{line_id}": "1"})
+    with get_sessionmaker("main")() as db:
+        assert db.get(LabJob, job.id).status == "delivered"
+        assert db.get(SalesOrder, order.id).status == "completed"
+
+
+def test_lab_job_rules_on_orders():
+    from optiflow.models import LabJob
+    client = _admin()
+    with get_sessionmaker("main")() as db:
+        a, b = db.execute(select(Customer.id).where(Customer.active == True).limit(2)).scalars().all()  # noqa: E712
+    other_rx = _rx_for(b, right_sphere=-1.0)
+    # someone else's prescription is refused
+    assert _post_order(client, customer_id=str(a), prescription_id=str(other_rx)).status_code == 409
+    # a lab job needs a customer
+    assert _post_order(client, customer_id="0", lab_job="1").status_code == 409
+    # no lab job unless asked; one can be made later, once, and cancelling the order cancels it
+    order = _order(_post_order(client, customer_id=str(a), lines=json.dumps([
+        {"product_id": 1, "qty": 1, "unit_price": 100, "rx_eye": "os", "rx_sph": -1.25}])))
+    with get_sessionmaker("main")() as db:
+        assert not db.execute(select(LabJob).where(LabJob.order_id == order.id)).first()
+    for _ in range(2):
+        assert client.post(f"/orders/{order.id}/lab-job", data={"lab_name": ""},
+                           follow_redirects=False).status_code == 303
+    with get_sessionmaker("main")() as db:
+        jobs = db.execute(select(LabJob).where(LabJob.order_id == order.id)).scalars().all()
+        assert len(jobs) == 1 and jobs[0].lab_name == "in-store" and jobs[0].rx_summary == "L -1.25"
+    client.post(f"/orders/{order.id}/cancel")
+    with get_sessionmaker("main")() as db:
+        assert db.get(LabJob, jobs[0].id).status == "cancelled"

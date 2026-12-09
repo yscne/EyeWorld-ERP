@@ -107,6 +107,9 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("change_log", "username", "VARCHAR(60)", "''"),
     # phase 12 — customer place (town); `state` stays for the GST split
     ("customers", "place", "VARCHAR(80)", "''"),
+    # sales orders carry the prescription; lab jobs know their order
+    ("sales_orders", "prescription_id", "INTEGER", "NULL"),
+    ("lab_jobs", "order_id", "INTEGER", "NULL"),
 ]
 
 

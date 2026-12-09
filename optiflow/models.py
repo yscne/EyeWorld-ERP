@@ -391,6 +391,7 @@ class LabJob(Base):
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     number: Mapped[str] = mapped_column(String(30), default="")
     sale_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # sales order it was made for
     customer_id: Mapped[int] = mapped_column(Integer, index=True)
     shop_id: Mapped[int] = mapped_column(Integer, default=1)
     prescription_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -908,6 +909,7 @@ class SalesOrder(Base):
     shop_id: Mapped[int] = mapped_column(Integer, index=True)
     customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quotation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prescription_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Rx the lenses are made to
     status: Mapped[str] = mapped_column(String(20), default="open")  # open|partial|completed|cancelled
     delivery_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|partial|delivered
     order_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

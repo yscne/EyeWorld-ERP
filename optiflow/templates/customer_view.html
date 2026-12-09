@@ -26,14 +26,15 @@
     {% if rx %}
     <table class="tbl"><thead><tr><th>Date</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
     {% for p in rx %}
-    <tr><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}</td>
+    <tr><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}
+      <br><a class="small" href="/orders/new?customer_id={{ cust.id }}&amp;prescription_id={{ p.id }}" title="New sales order made to this prescription">+ Order</a></td>
       <td class="mono">{{ p.right_sphere }} / {{ p.right_cylinder }} / {{ p.right_axis }}</td>
       <td class="mono">{{ p.left_sphere }} / {{ p.left_cylinder }} / {{ p.left_axis }}</td>
       <td class="num">{{ p.pd }}</td></tr>
     {% endfor %}
     </tbody></table>
     {% else %}<div class="empty">No prescriptions on file.</div>{% endif %}
-    <details class="mt"><summary class="muted">Add prescription</summary>
+    <details class="mt" id="add-rx"><summary class="muted">Add prescription</summary>
       <form method="post" action="/customers/{{ cust.id }}/prescription" class="mt">
         <div class="form-row">
           <div class="field"><label>R Sphere</label><input name="right_sphere" type="number" step="0.25"></div>
@@ -185,4 +186,7 @@
     {% endif %}
   </div>
 </div>
+<script>
+if (location.hash === '#add-rx') { const d = document.getElementById('add-rx'); if (d) { d.open = true; d.scrollIntoView({block: 'center'}); } }
+</script>
 {% endblock %}
