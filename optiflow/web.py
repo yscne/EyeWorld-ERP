@@ -209,6 +209,19 @@ def parse_lines_json(raw, *, what: str = "line items") -> list:
     return val
 
 
+def _top_shop_context(request: Request, user) -> dict:
+    """Shops for the top-bar switcher: the same list and the same per-computer
+    choice (of_shop cookie) that every in-page shop picker uses."""
+    from .db import session_scope
+    try:
+        with session_scope("main") as db:
+            shops = selling_shops(db, user)
+            return {"top_shops": [{"id": s.id, "code": s.code, "name": s.name} for s in shops],
+                    "top_shop_id": current_shop_id(request, shops)}
+    except HTTPException:  # account with no active shop: no switcher
+        return {"top_shops": [], "top_shop_id": 0}
+
+
 def render(request: Request, template: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
     user = ctx.get("user")
     base = nav_context(user)
@@ -219,6 +232,8 @@ def render(request: Request, template: str, ctx: dict, status_code: int = 200) -
         base["nav_items"] = [n for n in base["nav_items"]
                              if _acc.visible(user.role, n.get("path"))]
         base["sidebar_json"] = json.dumps(base["sidebar"])
+    if user is not None and "top_shops" not in ctx:
+        ctx.update(_top_shop_context(request, user))
     ctx.setdefault("nav_items", base["nav_items"])
     ctx.setdefault("sidebar", base["sidebar"])
     ctx.setdefault("sidebar_json", base["sidebar_json"])

@@ -7,14 +7,14 @@
 <meta name="theme-color" content="#0F2D4A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/static/manifest.json">
-<link rel="stylesheet" href="/static/style.css?v=of31">
+<link rel="stylesheet" href="/static/style.css?v=of33">
 <link rel="icon" type="image/svg+xml" href="{{ identity.logo }}">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/silvan-icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/static/silvan-icon-512.png">
 <link rel="apple-touch-icon" sizes="192x192" href="/static/silvan-icon-192.png">
 <link rel="shortcut icon" href="/static/silvan-logo.ico">
 <script src="/static/js/of_tree.js?v=of17"></script>
-<script src="/static/js/of_ui.js?v=of17" defer></script>
+<script src="/static/js/of_ui.js?v=of18" defer></script>
 <script>window.OF_BASE = {{ request.scope.get('of_base', '') | tojson }}; window.OF_HELP = {{ (help_tip or '') | tojson }};</script>
 </head>
 <body{% if help_tip %} data-help="{{ help_tip }}"{% endif %}{% if bg().image %} style="--bg-image: url('{{ bg().image }}'); --bg-image-opacity: {{ bg().image_opacity }}; --bg-tint: {{ bg().tint }};"{% endif %}>

@@ -163,35 +163,29 @@
 
   /* ---------------------------------------- "More" overflow dropdown -- */
   /* Click/tap toggle + close on outside tap or Escape (touch-friendly). */
-  (function () {
-    const wrap = document.querySelector('.nav-more');
-    if (!wrap) return;
+  document.querySelectorAll('.nav-more').forEach(function (wrap) {
     const btn = wrap.querySelector('.nav-more-btn');
+    const menu = wrap.querySelector('.nav-more-menu');
+    if (!btn || !menu) return;
+    function close() {
+      wrap.classList.remove('open');
+      btn.setAttribute('aria-expanded', 'false');
+    }
     btn.addEventListener('click', function (e) {
       e.stopPropagation();
       const open = wrap.classList.toggle('open');
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
     document.addEventListener('click', function (e) {
-      if (!wrap.contains(e.target)) {
-        wrap.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-      }
+      if (!wrap.contains(e.target)) close();
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && wrap.classList.contains('open')) {
-        wrap.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-        btn.focus();
-      }
+      if (e.key === 'Escape' && wrap.classList.contains('open')) { close(); btn.focus(); }
     });
-    wrap.querySelector('.nav-more-menu').addEventListener('click', function (e) {
-      if (e.target.closest('a')) {            /* navigate → dismiss */
-        wrap.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-      }
+    menu.addEventListener('click', function (e) {
+      if (e.target.closest('a')) close();     /* navigate → dismiss */
     });
-  })();
+  });
 
   /* ------------------------------- Enter advances to next form field --- */
   /* Prevents accidental premature form saves when pressing Enter inside

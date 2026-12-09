@@ -249,9 +249,9 @@ def test_enter_next_field_assets_served():
 
     page = client.get("/customers/new")
     assert page.status_code == 200
-    assert '/static/js/of_ui.js?v=of17' in page.text
+    assert '/static/js/of_ui.js?v=of18' in page.text
 
-    js = client.get("/static/js/of_ui.js?v=of17")
+    js = client.get("/static/js/of_ui.js?v=of18")
     assert js.status_code == 200
     assert "Enter advances to next form field" in js.text
     assert "data-prehash" in js.text
