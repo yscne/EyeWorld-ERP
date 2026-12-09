@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+.lp-head { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+.lp-title { display:flex; align-items:center; gap:14px; }
+.lp-title h1 { margin:0 0 3px; font-size:22px; font-weight:700; letter-spacing:-.02em; }
+.lp-title p { margin:0; color:var(--muted); font-size:13.5px; }
+.lp-wrap { display:grid; grid-template-columns:minmax(0,1fr) 400px; gap:18px; align-items:start; }
+@media (max-width:1150px) { .lp-wrap { grid-template-columns:1fr; } }
+.lp-wrap .card { margin-bottom:16px; }
+.lp-bar { display:flex; flex-wrap:wrap; gap:14px 18px; align-items:center; }
+.lp-bar > label { display:flex; align-items:center; gap:8px; margin:0; font-weight:600; font-size:13px; }
+.lp-bar select, .lp-bar input { width:auto; }
+.lb-seg { display:inline-flex; flex-wrap:wrap; border:1px solid var(--line-strong); border-radius:10px; overflow:hidden; }
+.lb-seg label { margin:0; }
+.lb-seg input { position:absolute; opacity:0; pointer-events:none; }
+.lb-seg span { display:block; padding:8px 12px; font-size:12.5px; cursor:pointer; border-right:1px solid var(--line); background:#fff; white-space:nowrap; }
+.lb-seg label:last-child span { border-right:0; }
+.lb-seg input:checked + span { background:var(--brand); color:#fff; }
+.lb-seg input:focus-visible + span { outline:2px solid var(--accent); outline-offset:-2px; }
+.lp-listhead { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.lp-listhead b { font-size:14.5px; }
+.lp-scroll { max-height:62vh; overflow:auto; border:1px solid var(--line); border-radius:10px; }
+.lp-scroll table { margin:0; }
+.lp-scroll thead th { position:sticky; top:0; background:var(--panel); z-index:1; }
+.lp-scroll td { padding:7px 10px; }
+.lp-scroll tr.on td { background:#fbf6ef; }
+.lp-copies { width:70px !important; padding:4px 6px !important; text-align:right; }
+.lp-side { position:sticky; top:12px; }
+.lp-stage { background:var(--panel-2); border:1px solid var(--line); border-radius:12px; overflow:hidden; position:relative; }
+.lp-stage iframe { border:0; width:210mm; height:297mm; transform-origin:0 0; display:block; background:#fff; }
+.lp-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; text-align:center; padding:20px; background:var(--panel-2); }
+[hidden] { display:none !important; }
+.lp-info { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.7; }
+.lp-info b { color:var(--ink); }
+</style>
+
+<div class="lp-head">
+  <div class="lp-title">
+    <a class="btn secondary sm" href="/inventory/barcodes">← Back</a>
+    <div><h1>Generate Barcode Labels</h1>
+      <p>Pick products, choose the label sheet, print on A4 label paper.</p></div>
+  </div>
+  <div style="display:flex;gap:8px">
+    <a class="btn secondary" href="/inventory/labels/settings?shop={{ shop_id }}">⚙ Label Settings</a>
+    <a class="btn secondary" href="/inventory/labels?shop={{ shop_id }}&source={{ source }}{% if grn_id %}&grn={{ grn_id }}{% endif %}">↻ Refresh</a>
+    <button class="btn primary" id="lpPrint" type="button" disabled>🖨 Print</button>
+  </div>
+</div>
+
+<div class="lp-wrap">
+<div>
+  <div class="card">
+    <form method="get" action="/inventory/labels" class="lp-bar" id="lpFilter">
+      <label>Source
+        <select name="source" onchange="this.form.submit()">
+          <option value="stock"{% if source == 'stock' %} selected{% endif %}>In stock (copies = stock)</option>
+          <option value="grn"{% if source == 'grn' %} selected{% endif %}>Goods receipt (copies = received)</option>
+          <option value="all"{% if source == 'all' %} selected{% endif %}>All products</option>
+        </select></label>
+      {% if source == 'grn' %}
+      <label>Receipt
+        <select name="grn" onchange="this.form.submit()">
+          {% for g in grns %}<option value="{{ g[0] }}"{% if g[0] == grn_id %} selected{% endif %}>{{ g[1] }} · {{ g[2]|dmy }}{% if g[3] %} · {{ g[3] }}{% endif %}</option>
+          {% else %}<option value="0">No goods receipts in this shop yet</option>{% endfor %}
+        </select></label>
+      {% endif %}
+      {% if shops|length > 1 %}
+      <label>Shop
+        <select name="shop" onchange="this.form.submit()">
+          {% for sh in shops %}<option value="{{ sh.id }}"{% if sh.id == shop_id %} selected{% endif %}>{{ sh.name }}</option>{% endfor %}
+        </select></label>
+      {% else %}<input type="hidden" name="shop" value="{{ shop_id }}">{% endif %}
+    </form>
+    <div class="lp-bar" style="margin-top:14px">
+      <label style="align-self:center">Layout</label>
+      <div class="lb-seg" role="radiogroup" aria-label="Label sheet">
+        <label><input type="radio" name="lpLayout" value="setting" checked><span>Shop setting ({{ fit.cols }} × {{ fit.rows }})</span></label>
+        {% for key, p in presets.items() %}
+        <label><input type="radio" name="lpLayout" value="{{ key }}"><span>{{ p.name }} ({{ p.label_w }}×{{ p.label_h }})</span></label>
+        {% endfor %}
+      </div>
+      <label title="On a sheet that is partly used, start at this label (counted left to right, top to bottom).">Start at label
+        <input type="number" id="lpStart" min="1" value="1" style="width:70px"></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="lp-listhead">
+      <b id="lpCount">{{ rows|length }} products · 0 selected · 0 labels</b>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="search" id="lpSearch" placeholder="Search code, name, brand…" style="width:220px">
+        <button class="btn sm secondary" type="button" id="lpAll">Select all</button>
+        <button class="btn sm secondary" type="button" id="lpClear">Clear</button>
+      </div>
+    </div>
+    {% if rows %}
+    <div class="lp-scroll">
+      <table class="tbl" id="lpTable">
+        <thead><tr><th style="width:34px"><input type="checkbox" id="lpHead" aria-label="Select shown"></th>
+          <th>Item code</th><th>Product</th><th>Brand</th><th>Category</th><th class="num">Stock</th><th class="num">Copies</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="margin:6px 0">
+      {% if source == 'stock' %}No products in stock in this shop. Choose <b>All products</b> to print labels anyway.
+      {% elif source == 'grn' %}Nothing on this goods receipt.
+      {% else %}No products yet.{% endif %}</p>
+    {% endif %}
+  </div>
+</div>
+
+<aside class="lp-side">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="margin:0">Sheet preview</h3><span class="muted small" id="lpWhat">nothing selected</span></div>
+    <div class="lp-stage" id="lpStage">
+      <iframe id="lpFrame" title="Sheet preview" tabindex="-1"></iframe>
+      <div class="lp-empty" id="lpEmpty">Pick some products on the left to see the sheet.</div>
+    </div>
+    <div class="lp-info" id="lpInfo">
+      Settings: <b>{{ s.label_w }} × {{ s.label_h }} mm</b>, {{ fit.per_sheet }} per sheet
+      ({{ 'this shop' if settings_source == 'shop' else 'company default' }})
+    </div>
+  </div>
+</aside>
+</div>
+
+<form method="post" action="/inventory/labels/sheets" target="_blank" id="lpOut">
+  <input type="hidden" name="shop_id" value="{{ shop_id }}">
+  <input type="hidden" name="items"><input type="hidden" name="layout"><input type="hidden" name="start">
+</form>
+
+<script>
+(function () {
+  const ROWS = {{ rows | tojson }};
+  const PER = {{ per | tojson }};       // layout -> labels per sheet
+  const MAX = {{ max_labels }};
+  const picked = new Map();             // product id -> copies
+  const tbody = document.querySelector('#lpTable tbody');
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let shown = ROWS;
+
+  function draw() {
+    if (!tbody) return;
+    tbody.innerHTML = shown.slice(0, 1500).map(r => {
+      const on = picked.has(r.id);
+      return `<tr data-id="${r.id}" class="${on ? 'on' : ''}"><td><input type="checkbox" class="lpChk"${on ? ' checked' : ''} aria-label="Select ${esc(r.code)}"></td>`
+        + `<td class="mono">${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.brand)}</td><td>${esc(r.cat)}</td>`
+        + `<td class="num">${r.stock}</td><td class="num"><input type="number" class="lp-copies" min="1" max="${MAX}" value="${on ? picked.get(r.id) : r.copies}"></td></tr>`;
+    }).join('') + (shown.length > 1500 ? `<tr><td colspan="7" class="muted">Showing 1,500 of ${shown.length}: search to narrow the list.</td></tr>` : '');
+    count();
+  }
+  function total() { let n = 0; picked.forEach(c => n += c); return n; }
+  function count() {
+    $('lpCount').textContent = `${ROWS.length} products · ${picked.size} selected · ${total()} labels`;
+    $('lpPrint').disabled = !picked.size || total() > MAX;
+    const head = $('lpHead');
+    if (head) head.checked = shown.length > 0 && shown.every(r => picked.has(r.id));
+  }
+  if (tbody) {
+    tbody.addEventListener('change', e => {
+      const tr = e.target.closest('tr'); if (!tr || !tr.dataset.id) return;
+      const id = +tr.dataset.id, copiesEl = tr.querySelector('.lp-copies');
+      const copies = Math.max(1, Math.min(MAX, parseInt(copiesEl.value) || 1));
+      if (e.target.classList.contains('lpChk')) {
+        e.target.checked ? picked.set(id, copies) : picked.delete(id);
+        tr.classList.toggle('on', e.target.checked);
+      } else if (e.target === copiesEl) {
+        copiesEl.value = copies;
+        if (!picked.has(id)) { tr.querySelector('.lpChk').checked = true; tr.classList.add('on'); }
+        picked.set(id, copies);
+      }
+      count(); preview();
+    });
+    $('lpHead').addEventListener('change', e => {
+      shown.forEach(r => e.target.checked ? picked.set(r.id, picked.get(r.id) || r.copies) : picked.delete(r.id));
+      draw(); preview();
+    });
+  }
+  $('lpAll').addEventListener('click', () => { shown.forEach(r => picked.has(r.id) || picked.set(r.id, r.copies)); draw(); preview(); });
+  $('lpClear').addEventListener('click', () => { picked.clear(); draw(); preview(); });
+  $('lpSearch').addEventListener('input', e => {
+    const q = e.target.value.trim().toLowerCase();
+    shown = !q ? ROWS : ROWS.filter(r => (r.code + ' ' + r.barcode + ' ' + r.name + ' ' + r.brand + ' ' + r.cat).toLowerCase().includes(q));
+    draw();
+  });
+  document.querySelectorAll('[name=lpLayout]').forEach(r => r.addEventListener('change', preview));
+  $('lpStart').addEventListener('input', preview);
+
+  function payload(isPreview) {
+    const fd = new FormData($('lpOut'));
+    const items = ROWS.filter(r => picked.has(r.id)).map(r => ({id: r.id, copies: picked.get(r.id)}));
+    const layout = document.querySelector('[name=lpLayout]:checked').value;
+    fd.set('items', JSON.stringify(items)); fd.set('layout', layout);
+    fd.set('start', Math.max(1, Math.min(PER[layout] || 1, parseInt($('lpStart').value) || 1)));
+    if (isPreview) fd.set('preview', '1');
+    return fd;
+  }
+  function scale() {
+    const stage = $('lpStage'), frame = $('lpFrame');
+    const k = stage.clientWidth / frame.offsetWidth;
+    frame.style.transform = `scale(${k})`;
+    stage.style.height = Math.ceil(frame.offsetHeight * k) + 'px';
+  }
+  let timer = null, seq = 0;
+  function preview() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++seq, layout = document.querySelector('[name=lpLayout]:checked').value;
+      const n = total(), per = PER[layout] || 1;
+      const start = Math.max(1, Math.min(per, parseInt($('lpStart').value) || 1));
+      const sheets = n ? Math.ceil((n + start - 1) / per) : 0;
+      $('lpEmpty').hidden = !!n;
+      $('lpWhat').textContent = n ? `${n} labels · ${sheets} sheet${sheets === 1 ? '' : 's'} · showing sheet 1` : 'nothing selected';
+      if (n > MAX) { $('lpWhat').textContent = `Too many: print at most ${MAX} labels at a time`; return; }
+      if (!n) return;
+      try {
+        const r = await fetch('/inventory/labels/sheets', {method: 'POST', body: payload(true)});
+        const html = await r.text();
+        if (mine !== seq) return;
+        if (!r.ok) { $('lpWhat').textContent = 'Could not draw the sheet'; return; }
+        $('lpFrame').srcdoc = html;
+      } catch (e) { /* offline for a moment: keep the last preview */ }
+    }, 250);
+  }
+  $('lpPrint').addEventListener('click', () => {
+    const fd = payload(false), out = $('lpOut');
+    ['items', 'layout', 'start'].forEach(k => out.querySelector(`[name=${k}]`).value = fd.get(k));
+    out.submit();
+  });
+  window.addEventListener('resize', scale);
+  draw(); scale();
+})();
+</script>
+{% endblock %}

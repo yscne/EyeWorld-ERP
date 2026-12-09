@@ -1750,3 +1750,15 @@ class AccessRule(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class LabelSetting(Base):
+    """Barcode label layout. shop_id NULL is the company default; a shop
+    with its own row prints with that instead. data is the settings JSON
+    (see services/labels.py)."""
+    __tablename__ = "label_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    shop_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)

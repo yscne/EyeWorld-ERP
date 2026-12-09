@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+.lb-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.lb-head h1 { display:flex; align-items:center; gap:10px; }
+.lb-tag { font-size:11px; font-weight:700; letter-spacing:.06em; padding:3px 8px; border-radius:6px; background:var(--accent-soft); color:#9c5617; }
+.lb-wrap { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:18px; align-items:start; }
+@media (max-width:1100px) { .lb-wrap { grid-template-columns:1fr; } }
+.lb-wrap .card { margin-bottom:16px; }
+.lb-side { position:sticky; top:12px; }
+.lb-seg { display:inline-flex; flex-wrap:wrap; border:1px solid var(--line-strong); border-radius:10px; overflow:hidden; }
+.lb-seg label { margin:0; }
+.lb-seg input { position:absolute; opacity:0; pointer-events:none; }
+.lb-seg span { display:block; padding:8px 14px; font-size:13px; cursor:pointer; border-right:1px solid var(--line); background:#fff; white-space:nowrap; }
+.lb-seg label:last-child span { border-right:0; }
+.lb-seg input:checked + span { background:var(--brand); color:#fff; }
+.lb-seg input:focus-visible + span { outline:2px solid var(--accent); outline-offset:-2px; }
+.lb-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px 18px; }
+@media (max-width:760px) { .lb-fields { grid-template-columns:1fr 1fr; } }
+.lb-fields label { display:flex; gap:10px; align-items:flex-start; margin:0; cursor:pointer; font-size:13.5px; }
+.lb-fields small { display:block; color:var(--muted); font-size:11.5px; }
+.lb-switch { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:4px; }
+.lb-switch input { appearance:none; -webkit-appearance:none; width:42px; height:24px; border-radius:12px; background:var(--line-strong); position:relative; cursor:pointer; transition:background .15s; flex:none; border:0; padding:0; }
+.lb-switch input::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:left .15s; box-shadow:0 1px 2px rgba(0,0,0,.2); }
+.lb-switch input:checked { background:var(--brand); }
+.lb-switch input:checked::after { left:21px; }
+.lb-prev-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+.lb-chip { font-size:12px; padding:3px 9px; border-radius:6px; background:var(--panel-2); border:1px solid var(--line); }
+.lb-stage { background:var(--panel-2); border:1px dashed var(--line-strong); border-radius:12px; padding:14px 6px; min-height:140px; display:flex; align-items:center; justify-content:center; }
+.lb-stage iframe { border:0; width:100%; display:block; background:transparent; }
+.lb-info { font-size:12.5px; color:var(--muted); margin-top:12px; line-height:1.7; }
+.lb-info b { color:var(--ink); }
+.lb-notes { margin-top:8px; font-size:12.5px; color:#9c5617; }
+[hidden] { display:none !important; }
+fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
+.lb-custom.off { opacity:.55; }
+</style>
+
+<div class="page-head lb-head">
+  <div>
+    <h1>Barcode &amp; Label Settings <span class="lb-tag">PER SHOP</span></h1>
+    <p class="sub">How barcodes are drawn, and how each shop prints its labels.</p>
+  </div>
+  <div class="actions" style="display:flex;gap:8px">
+    <a class="btn secondary" href="/inventory/labels/settings?shop={{ shop_id }}">↻ Reload</a>
+    {% if can_edit %}<button class="btn primary" type="submit" form="lbForm">Save</button>{% endif %}
+  </div>
+</div>
+
+{% if saved %}<div class="alert ok" style="margin-bottom:14px">Saved. New labels print with these settings.</div>{% endif %}
+{% if not can_edit %}<div class="alert info" style="margin-bottom:14px">You can look at these settings. An administrator or the shop's manager can change them.</div>{% endif %}
+
+<div class="lb-wrap">
+<div>
+  <div class="card">
+    <div class="form-row" style="align-items:end">
+      <div class="field" style="margin:0"><label for="lbShop">Configuration for</label>
+        <select id="lbShop">
+          <option value="0"{% if not shop_id %} selected{% endif %}>Company default (all shops)</option>
+          {% for sh in shops %}<option value="{{ sh.id }}"{% if sh.id == shop_id %} selected{% endif %}>{{ sh.name }}</option>{% endfor %}
+        </select></div>
+      <div style="padding-bottom:6px">
+        {% if shop_id and source == 'shop' %}
+          <span class="badge ok">This shop's own settings</span>
+          {% if can_edit %}<form method="post" action="/inventory/labels/settings/reset" style="display:inline"
+                data-confirm="Drop this shop's own settings and use the company default again?">
+            <input type="hidden" name="shop" value="{{ shop_id }}">
+            <button class="btn sm secondary" style="margin-left:6px">Use company default</button></form>{% endif %}
+        {% elif shop_id %}
+          <span class="badge info">Using the company default</span>
+          <span class="muted small">&nbsp;Save here to give this shop its own.</span>
+        {% elif source == 'default' %}
+          <span class="badge info">Built-in starting settings</span>
+        {% else %}
+          <span class="badge info">Used by every shop without its own settings</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+<form method="post" action="/inventory/labels/settings" id="lbForm">
+<input type="hidden" name="shop" value="{{ shop_id }}">
+<fieldset class="lb-fs"{% if not can_edit %} disabled{% endif %}>
+
+  <div class="card">
+    <h3>Barcode</h3>
+    <div class="form-row">
+      <div class="field"><label for="symbology">Barcode type</label>
+        <select name="symbology" id="symbology">
+          <option value="code128"{% if s.symbology == 'code128' %} selected{% endif %}>CODE128 — letters and digits (recommended)</option>
+          <option value="ean13"{% if s.symbology == 'ean13' %} selected{% endif %}>EAN-13 — 13-digit numbers only</option>
+        </select></div>
+      <div class="field"><label for="bar_height">Height (mm)</label>
+        <input type="number" name="bar_height" id="bar_height" min="3" max="60" step="0.5" value="{{ s.bar_height }}"></div>
+      <div class="field"><label for="bar_width" title="Width of the thinnest bar. 0.25–0.4 mm scans well on most printers.">Bar width (mm) ⓘ</label>
+        <input type="number" name="bar_width" id="bar_width" min="0.15" max="1" step="0.01" value="{{ s.bar_width }}"></div>
+    </div>
+    <p class="muted small" id="symHint" style="margin:-4px 0 10px">{% if s.symbology == 'ean13' %}Codes that are not a valid 13-digit EAN number print as CODE128, so every label still scans.{% else %}Works with any item code, including the old system's 6-digit codes.{% endif %}</p>
+    <label class="lb-switch"><span>Print the number under the bars</span>
+      <input type="checkbox" name="show_number" value="1"{% if s.show_number %} checked{% endif %}></label>
+  </div>
+
+  <div class="card">
+    <h3>Fields to print on the label</h3>
+    <div class="lb-fields">
+      {% for key, name, hint in fields %}
+      <label><input type="checkbox" name="fields" value="{{ key }}"{% if key in s.fields %} checked{% endif %}>
+        <span>{{ name }}{% if hint %}<small>{{ hint }}</small>{% endif %}</span></label>
+      {% endfor %}
+    </div>
+    <div class="form-row" style="margin-top:18px">
+      <div class="field"><label for="shop_name">Shop name override</label>
+        <input name="shop_name" id="shop_name" maxlength="60" value="{{ s.shop_name }}" placeholder="Blank = company name"></div>
+      <div class="field"><label for="price_prefix">Amount prefix</label>
+        <select name="price_prefix" id="price_prefix">
+          {% for p in prefixes %}<option value="{{ p }}"{% if p == s.price_prefix %} selected{% endif %}>{{ (p ~ ' 4,599.00') if p else '4,599.00 (no prefix)' }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label for="text_size">Text size (pt)</label>
+        <input type="number" name="text_size" id="text_size" min="5" max="16" step="0.5" value="{{ s.text_size }}"></div>
+    </div>
+    <div class="field" style="margin:0"><label for="extra_line">Extra line (optional)</label>
+      <input name="extra_line" id="extra_line" maxlength="60" value="{{ s.extra_line }}" placeholder="e.g. Exchange within 7 days"></div>
+  </div>
+
+  <div class="card">
+    <h3>Label sheet <span class="badge info" id="perSheet" style="margin-left:6px">{{ s.cols * s.rows }} per sheet</span></h3>
+    <div class="lb-seg" role="radiogroup" aria-label="Label sheet">
+      {% for key, p in presets.items() %}
+      <label><input type="radio" name="layout" value="{{ key }}"{% if s.layout == key %} checked{% endif %}>
+        <span>{{ p.name }} ({{ p.label_w }}×{{ p.label_h }} mm)</span></label>
+      {% endfor %}
+      <label><input type="radio" name="layout" value="custom"{% if s.layout == 'custom' %} checked{% endif %}><span>Custom</span></label>
+    </div>
+    <div class="lb-custom" id="lbCustom" style="margin-top:16px">
+      <div class="form-row">
+        <div class="field"><label>Columns</label><input type="number" name="cols" min="1" max="10" step="1" value="{{ s.cols }}"></div>
+        <div class="field"><label>Rows</label><input type="number" name="rows" min="1" max="40" step="1" value="{{ s.rows }}"></div>
+        <div class="field"><label>Label width (mm)</label><input type="number" name="label_w" min="15" max="200" step="0.1" value="{{ s.label_w }}"></div>
+        <div class="field"><label>Label height (mm)</label><input type="number" name="label_h" min="8" max="280" step="0.1" value="{{ s.label_h }}"></div>
+        <div class="field"><label>Gap across (mm)</label><input type="number" name="gap_x" min="0" max="20" step="0.1" value="{{ s.gap_x }}"></div>
+        <div class="field"><label>Gap down (mm)</label><input type="number" name="gap_y" min="0" max="20" step="0.1" value="{{ s.gap_y }}"></div>
+      </div>
+    </div>
+    <p class="muted small" style="margin:4px 0 10px">Labels are centred on the A4 sheet. If they print a little off, move them:</p>
+    <div class="form-row">
+      <div class="field" style="margin:0"><label>Move right (mm, minus = left)</label><input type="number" name="offset_x" min="-10" max="10" step="0.1" value="{{ s.offset_x }}"></div>
+      <div class="field" style="margin:0"><label>Move down (mm, minus = up)</label><input type="number" name="offset_y" min="-10" max="10" step="0.1" value="{{ s.offset_y }}"></div>
+    </div>
+  </div>
+</fieldset>
+</form>
+</div>
+
+<aside class="lb-side">
+  <div class="card">
+    <div class="lb-prev-head"><h3 style="margin:0">Preview</h3><span class="lb-chip" id="pvSize">{{ s.label_w }} × {{ s.label_h }} mm</span></div>
+    <div class="lb-stage"><iframe id="pvFrame" title="Label preview" style="height:120px"></iframe></div>
+    <div class="lb-info">
+      Sheet: <b id="pvSheet">{{ s.cols }} × {{ s.rows }} = {{ s.cols * s.rows }}</b> labels on A4 <span class="badge warn" id="pvAdj" hidden>adjusted</span><br>
+      Code: <b id="pvSym">{{ 'EAN-13' if s.symbology == 'ean13' else 'CODE128' }}</b><br>
+      Showing: <span id="pvProduct">—</span>
+    </div>
+    <div class="lb-notes" id="pvNotes"></div>
+    <div class="field" style="margin:12px 0 0"><label for="pvSample">Preview another product (item code)</label>
+      <input id="pvSample" value="{{ sample_code }}" placeholder="e.g. 101417"></div>
+    <a class="btn secondary" href="/inventory/labels" style="width:100%;margin-top:12px;text-align:center;display:block">🖨 Go to Print Labels</a>
+  </div>
+</aside>
+</div>
+
+<script>
+(function () {
+  const form = document.getElementById('lbForm'), frame = document.getElementById('pvFrame');
+  const PRESETS = {{ presets | tojson }};
+  const custom = document.getElementById('lbCustom');
+  const $ = n => form.querySelector('[name="' + n + '"]');
+  document.getElementById('lbShop').addEventListener('change', e => {
+    location.href = '/inventory/labels/settings?shop=' + e.target.value;
+  });
+  function layoutChanged(fill) {
+    const key = (form.querySelector('[name=layout]:checked') || {}).value;
+    const p = PRESETS[key];
+    custom.classList.toggle('off', !!p);
+    ['cols', 'rows', 'label_w', 'label_h', 'gap_x', 'gap_y'].forEach(k => {
+      const el = $(k);
+      if (p && fill) el.value = p[k];
+      el.readOnly = !!p;
+    });
+  }
+  let timer = null, seq = 0;
+  function refresh() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      const fd = new FormData(form);
+      // a disabled fieldset leaves its fields out of FormData: read them anyway
+      if (form.querySelector('fieldset').disabled) {
+        form.querySelectorAll('input,select').forEach(el => {
+          if (!el.name || fd.has(el.name) && el.name !== 'fields') return;
+          if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) return;
+          fd.append(el.name, el.value);
+        });
+      }
+      fd.set('sample', document.getElementById('pvSample').value);
+      let r;
+      try { r = await fetch('/inventory/labels/settings/preview', {method: 'POST', body: fd}); }
+      catch (e) { return; }
+      if (mine !== seq) return;
+      const d = await r.json();
+      const notes = document.getElementById('pvNotes');
+      if (!r.ok) { notes.textContent = d.error || 'Could not draw this label.'; return; }
+      const w = parseFloat($('label_w').value) || 63.5, h = parseFloat($('label_h').value) || 25.4;
+      const zoom = Math.max(0.6, Math.min(4, (frame.clientWidth - 24) / (w * 3.7795)));
+      frame.srcdoc = d.html.replace(/zoom:[0-9.]+/, 'zoom:' + zoom.toFixed(3));
+      frame.style.height = Math.ceil((h * 3.7795 + 16) * zoom) + 'px';
+      document.getElementById('pvSize').textContent = d.size;
+      document.getElementById('pvSheet').textContent = d.cols + ' × ' + d.rows + ' = ' + d.per_sheet;
+      document.getElementById('perSheet').textContent = d.per_sheet + ' per sheet';
+      document.getElementById('pvAdj').hidden = !d.adjusted;
+      document.getElementById('pvSym').textContent = d.symbology === 'ean13' ? 'EAN-13' : 'CODE128';
+      document.getElementById('pvProduct').textContent = d.product;
+      notes.textContent = (d.adjusted ? 'That many labels do not fit on A4 at this size, so fewer are printed per sheet. ' : '') + d.notes.join('. ');
+    }, 200);
+  }
+  form.addEventListener('input', refresh);
+  form.addEventListener('change', e => {
+    if (e.target.name === 'layout') layoutChanged(true);
+    if (e.target.name === 'symbology') document.getElementById('symHint').textContent = e.target.value === 'ean13'
+      ? 'Codes that are not a valid 13-digit EAN number print as CODE128, so every label still scans.'
+      : "Works with any item code, including the old system's 6-digit codes.";
+    refresh();
+  });
+  document.getElementById('pvSample').addEventListener('input', refresh);
+  window.addEventListener('resize', refresh);
+  layoutChanged(false);
+  refresh();
+})();
+</script>
+{% endblock %}

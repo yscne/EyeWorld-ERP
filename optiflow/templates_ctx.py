@@ -42,6 +42,8 @@ SIDEBAR_SECTIONS = {
             {"title": "Inventory", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
                 {"path": "/inventory/barcodes", "label": "Barcode Management"},
+                {"path": "/inventory/labels", "label": "Print Barcode Labels"},
+                {"path": "/inventory/labels/settings", "label": "Barcode & Label Settings"},
                 {"path": "/inventory/movements", "label": "Stock Movements"},
                 {"path": "/inventory/serials", "label": "Serial Items"},
                 {"path": "/inventory/adjust", "label": "Stock Adjustment"},
@@ -205,6 +207,8 @@ SIDEBAR_SECTIONS = {
             {"title": "Inventory", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
                 {"path": "/inventory/barcodes", "label": "Barcode Management"},
+                {"path": "/inventory/labels", "label": "Print Barcode Labels"},
+                {"path": "/inventory/labels/settings", "label": "Barcode & Label Settings"},
                 {"path": "/inventory/damages", "label": "Damage Register"},
                 {"path": "/transfers", "label": "Transfers"},
                 {"path": "/inventory/adjust", "label": "Stock Adjustment"},
@@ -339,6 +343,7 @@ SIDEBAR_SECTIONS = {
             {"title": "Overview", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
                 {"path": "/inventory/barcodes", "label": "Barcode Management"},
+                {"path": "/inventory/labels", "label": "Print Barcode Labels"},
                 {"path": "/dashboard", "label": "Dashboard"},
             ]},
         ]},
@@ -415,6 +420,7 @@ SIDEBAR_LAYOUT: list[dict] = [
     {"title": "Stock", "items": [
         ("/inventory", "box", _P), ("/transfers", "swap", _P),
         ("/inventory/movements", "activity", _P), ("/inventory/barcodes", "barcode", _P),
+        ("/inventory/labels", "tag", _P), ("/inventory/labels/settings", "settings", _S),
         ("/inventory/serials", "hash", _S), ("/inventory/adjust", "sliders", _S),
         ("/inventory/damages", "alert", _S), ("/counts", "check-square", _S),
         ("/reorder", "refresh", _S),
@@ -557,6 +563,8 @@ PAGE_HELP: dict[str, str] = {
     "/advances": "Money taken before delivery; adjust on final invoice. The remaining balance stays in the customer deposit ledger until fully applied.",
     "/inventory": "Live stock per shop with reorder flags.",
     "/inventory/barcodes": "Generate and manage EAN-13 barcodes per product.",
+    "/inventory/labels": "Pick products, choose the label sheet and print barcode labels on A4 label paper. Copies start at the stock on hand or the quantity received.",
+    "/inventory/labels/settings": "Barcode type, size, what each label shows and the A4 sheet layout. One company default; any shop can keep its own.",
     "/inventory/movements": "Append-only stock ledger: every unit in/out.",
     "/inventory/serials": "Physical serial-tracked items and their status.",
     "/inventory/adjust": "Post a stock correction after a miscount. Current on-hand and the after-value are shown live; the narration is mandatory and audited.",

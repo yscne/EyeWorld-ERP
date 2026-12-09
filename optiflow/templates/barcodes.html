@@ -5,10 +5,14 @@
     <h1 class="mb0">Barcode Management</h1>
     <p class="muted">In-store EAN-13 codes (200-range) for products without a supplier barcode. Codes are unique and check-digit validated.</p>
   </div>
+  <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+  <a class="btn secondary" href="/inventory/labels/settings">⚙ Label Settings</a>
+  <a class="btn secondary" href="/inventory/labels">🖨 Print Labels</a>
   <form method="post" action="/inventory/barcodes/generate"
         data-confirm="Generate in-store barcodes for {{ missing }} products without one?">
     <button class="btn primary">Generate {{ missing }} Missing</button>
   </form>
+  </div>
 </div>
 
 <table class="grid">

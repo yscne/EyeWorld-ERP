@@ -1,0 +1,213 @@
+"""Barcode label settings and label printing."""
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import auth
+from ..db import get_main_session
+from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier
+from ..services import labels
+from ..web import current_shop_id, redirect, render, selling_shops
+
+router = APIRouter()
+MAX_LABELS = 5000
+
+
+def _require_stock(user=Depends(auth.require_user)):
+    if not auth.has_perm(user, "inventory"):
+        raise HTTPException(403)
+    return user
+
+
+def _may_edit(user, shop_id: int | None) -> bool:
+    """Admins edit everything; managers edit their shop, and the company
+    default only when they are not tied to one shop."""
+    if user.role == "admin":
+        return True
+    if user.role != "manager":
+        return False
+    if shop_id is None:
+        return not user.shop_id
+    return not user.shop_id or user.shop_id == shop_id
+
+
+def _company() -> str:
+    from ..services import company
+    return company.company().get("trade_name") or ""
+
+
+def _shop_arg(raw, shops) -> int | None:
+    """0 / blank = the company default."""
+    try:
+        sid = int(raw or 0)
+    except (TypeError, ValueError):
+        sid = 0
+    if not sid:
+        return None
+    if sid not in {s.id for s in shops}:
+        raise HTTPException(403, "Your account cannot use that shop.")
+    return sid
+
+
+def _form_dict(form) -> dict:
+    out = {k: form.get(k) for k in form.keys()}
+    out["fields"] = form.getlist("fields")
+    out["show_number"] = form.get("show_number") in ("1", "on", "true")
+    return out
+
+
+def _sample(db: Session, code: str = "") -> Product | None:
+    if code:
+        p = db.execute(select(Product).where((Product.sku == code) | (Product.barcode == code))).scalars().first()
+        if p:
+            return p
+    stocked = select(StockMove.product_id).group_by(StockMove.product_id).having(func.sum(StockMove.qty) > 0)
+    return (db.execute(select(Product).where(Product.id.in_(stocked), Product.price > 0).order_by(Product.id)).scalars().first()
+            or db.execute(select(Product).order_by(Product.id)).scalars().first())
+
+
+def _qty(q: float):
+    q = round(float(q), 2)
+    return int(q) if q == int(q) else q
+
+
+class _Demo:
+    """Shown in the preview before any product exists."""
+    sku = barcode = "RB-3025-BLK"
+    name, kind, price, tax_rate, hsn_code, size, colour = "Aviator Classic", "frame", 4380.0, 0.05, "90031100", "58-14-135", "Black"
+    category = brand = None
+
+
+# ----------------------------------------------------------------- settings
+@router.get("/inventory/labels/settings")
+def settings_page(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    shops = selling_shops(db, user)
+    raw = request.query_params.get("shop")
+    shop_id = _shop_arg(raw if raw is not None else (current_shop_id(request, shops) if user.shop_id else 0), shops)
+    s, source = labels.load(db, shop_id)
+    sample = _sample(db)
+    return render(request, "label_settings.html", {
+        "user": user, "shops": shops, "shop_id": shop_id or 0, "s": s, "source": source,
+        "can_edit": _may_edit(user, shop_id), "fields": labels.FIELDS, "presets": labels.PRESETS,
+        "prefixes": labels.PRICE_PREFIXES, "sample_code": sample.sku if sample else "",
+        "saved": request.query_params.get("saved") == "1",
+        "page_title": "Barcode & Label Settings"})
+
+
+@router.post("/inventory/labels/settings")
+async def settings_save(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    shop_id = _shop_arg(form.get("shop"), selling_shops(db, user))
+    if not _may_edit(user, shop_id):
+        raise HTTPException(403, "Only an administrator or the shop's manager can change label settings.")
+    labels.save(db, shop_id, _form_dict(form))
+    db.commit()
+    return redirect(f"/inventory/labels/settings?shop={shop_id or 0}&saved=1")
+
+
+@router.post("/inventory/labels/settings/reset")
+async def settings_reset(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    shop_id = _shop_arg(form.get("shop"), selling_shops(db, user))
+    if shop_id is None or not _may_edit(user, shop_id):
+        raise HTTPException(403)
+    labels.reset(db, shop_id)
+    db.commit()
+    return redirect(f"/inventory/labels/settings?shop={shop_id}&saved=1")
+
+
+@router.post("/inventory/labels/settings/preview")
+async def settings_preview(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    shops = selling_shops(db, user)
+    shop_id = _shop_arg(form.get("shop"), shops)
+    s = labels.clean(_form_dict(form))
+    product = _sample(db, (form.get("sample") or "").strip()) or _Demo()
+    branch = next((x.name for x in shops if x.id == shop_id), shops[0].name if shops else "")
+    try:
+        lab = labels.label(product, s, company=_company(), branch=branch)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    g = labels.fit(s)
+    return {"html": labels.single_label_html(lab, s), "cols": g["cols"], "rows": g["rows"],
+            "per_sheet": g["per_sheet"], "adjusted": g["adjusted"], "notes": lab["notes"],
+            "symbology": lab["symbology"], "product": f"{product.sku} · {product.name}",
+            "size": f"{s['label_w']:g} × {s['label_h']:g} mm"}
+
+
+# ----------------------------------------------------------------- printing
+@router.get("/inventory/labels")
+def print_page(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    shops = selling_shops(db, user)
+    qp = request.query_params
+    shop_id = _shop_arg(qp.get("shop") or current_shop_id(request, shops), shops) or shops[0].id
+    source = qp.get("source") if qp.get("source") in ("stock", "all", "grn") else "stock"
+    stock = dict(db.execute(select(StockMove.product_id, func.sum(StockMove.qty))
+                            .where(StockMove.shop_id == shop_id).group_by(StockMove.product_id)).all())
+    grns = db.execute(select(GRN.id, GRN.number, GRN.received_date, Supplier.name)
+                      .join(Supplier, Supplier.id == GRN.supplier_id, isouter=True)
+                      .where(GRN.shop_id == shop_id).order_by(GRN.id.desc()).limit(100)).all()
+    grn_id = int(qp.get("grn") or (grns[0][0] if grns else 0)) if source == "grn" else 0
+    copies: dict[int, float] = {}
+    if source == "grn":
+        for pid, qty in db.execute(select(GRNLine.product_id, func.sum(GRNLine.qty))
+                                   .where(GRNLine.grn_id == grn_id).group_by(GRNLine.product_id)):
+            copies[pid] = qty
+    elif source == "stock":
+        copies = {pid: q for pid, q in stock.items() if (q or 0) > 0}
+    q = select(Product).where(Product.active == True).order_by(Product.sku)  # noqa: E712
+    if source != "all":
+        q = q.where(Product.id.in_(list(copies) or [0]))
+    rows = []
+    for p in db.execute(q).scalars():
+        rows.append({"id": p.id, "code": p.sku, "barcode": p.barcode or p.sku, "name": p.name,
+                     "brand": p.brand.name if p.brand else "", "cat": p.category.name if p.category else "",
+                     "stock": _qty(stock.get(p.id, 0) or 0),
+                     "copies": max(1, int(round(copies.get(p.id, 1) or 1)))})
+    s, source_of = labels.load(db, shop_id)
+    per = {"setting": labels.fit(s)["per_sheet"]}
+    per.update({k: labels.fit(labels.clean(s | {"layout": k}))["per_sheet"] for k in labels.PRESETS})
+    return render(request, "label_print.html", {
+        "user": user, "shops": shops, "shop_id": shop_id, "source": source, "grns": grns, "grn_id": grn_id,
+        "rows": rows, "presets": labels.PRESETS, "s": s, "fit": labels.fit(s), "settings_source": source_of, "per": per,
+        "max_labels": MAX_LABELS, "page_title": "Generate Barcode Labels"})
+
+
+@router.post("/inventory/labels/sheets")
+async def sheets(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    form = await request.form()
+    shops = selling_shops(db, user)
+    shop_id = _shop_arg(form.get("shop_id"), shops) or shops[0].id
+    try:
+        wanted = json.loads(form.get("items") or "[]")
+        wanted = {int(i["id"]): max(0, min(int(i.get("copies", 1)), MAX_LABELS)) for i in wanted}
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(400, "The label list could not be read. Reload the page and pick the products again.")
+    if sum(wanted.values()) > MAX_LABELS:
+        raise HTTPException(400, f"Print at most {MAX_LABELS} labels at a time.")
+    s, _ = labels.load(db, shop_id)
+    layout = form.get("layout") or "setting"
+    if layout in labels.PRESETS:
+        s = labels.clean(s | {"layout": layout})
+    try:
+        start = max(1, min(int(form.get("start") or 1), labels.fit(s)["per_sheet"]))
+    except ValueError:
+        start = 1
+    shop = db.get(Shop, shop_id)
+    company = _company()
+    products = {p.id: p for p in db.execute(select(Product).where(Product.id.in_(list(wanted) or [0]))).scalars()}
+    items = []
+    for pid, n in wanted.items():
+        if pid in products and n:
+            try:
+                items.append((labels.label(products[pid], s, company=company, branch=shop.name if shop else ""), n))
+            except ValueError as e:
+                raise HTTPException(400, f"{products[pid].sku}: {e}")
+    preview = form.get("preview") == "1"
+    return HTMLResponse(labels.sheets_html(items, s, start=start, auto_print=not preview, only_first=preview,
+                                           title=f"Barcode labels — {shop.name if shop else ''}"))
