@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
                       Prescription, Product, Quotation, Receivable, Sale,
-                      SalesOrder, SalesOrderLine)
+                      SaleLine, SalesOrder, SalesOrderLine)
 from . import accounting
 from .sync_capture import capture, txn
 from .finance import next_number
@@ -216,6 +216,72 @@ def create_sales_order(
         if lab_name is not None:
             make_lab_job(session, order, lab_name, t)
     return order
+
+
+POS_NOTE = "POS sale "
+
+
+def order_for_pos_sale(session: Session, sale: Sale,
+                       user_id: int | None = None) -> SalesOrder:
+    """The sales order behind a sale made at the till, so POS sales are listed
+    with the other orders. It is made completed and delivered and books
+    nothing: the sale has already moved the stock and posted the ledger."""
+    if sale.order_id:
+        return session.get(SalesOrder, sale.order_id)
+    lines = session.execute(select(SaleLine).where(SaleLine.sale_id == sale.id)
+                            .order_by(SaleLine.id)).scalars().all()
+    when = sale.created_at or datetime.utcnow()
+    with txn() as t:
+        order = SalesOrder(
+            number=next_order_number(session), shop_id=sale.shop_id,
+            customer_id=sale.customer_id, prescription_id=sale.prescription_id,
+            status="completed", delivery_status="delivered",
+            order_date=when, delivered_at=when, created_at=when,
+            discount=round(sale.discount or 0.0, 2), tax=round(sale.tax or 0.0, 2),
+            total=round(sale.total or 0.0, 2), amount_paid=round(sale.total or 0.0, 2),
+            note=f"{POS_NOTE}{sale.number}",
+            created_by=user_id or sale.cashier_id or None,
+        )
+        session.add(order)
+        session.flush()
+        subtotal = 0.0
+        for ln in lines:
+            p = session.get(Product, ln.product_id)
+            rate = ln.tax_rate or 0.0
+            line_sub = (ln.qty or 0.0) * (ln.unit_price or 0.0) - (ln.discount or 0.0)
+            session.add(SalesOrderLine(
+                order_id=order.id, product_id=ln.product_id,
+                description=(p.name if p else "")[:200],
+                qty=ln.qty, delivered_qty=ln.qty, unit_price=ln.unit_price,
+                discount=ln.discount or 0.0, tax_rate=rate,
+                line_total=round(line_sub * (1 + rate), 2),
+                brand=(p.brand.name if p and p.brand else "")[:60],
+                model=((p.model if p else "") or "")[:60],
+                colour=((p.colour if p else "") or "")[:40],
+                size=((p.size if p else "") or "")[:20],
+                barcode=((p.barcode if p else "") or "")[:40],
+                hsn_code=((p.hsn_code if p else "") or "")[:12],
+                rx_eye=ln.rx_eye or "", rx_sph=ln.rx_sph, rx_cyl=ln.rx_cyl,
+                rx_axis=ln.rx_axis, rx_add=ln.rx_add,
+            ))
+            subtotal += line_sub
+        order.subtotal = round(subtotal, 2)
+        sale.order_id = order.id
+        capture(session, order, "insert", t)
+        capture(session, sale, "update", t)
+    return order
+
+
+def backfill_pos_orders(session: Session) -> int:
+    """Give till sales made before POS sales had orders their order. Till
+    sales are the ones on a shift; refunds and order deliveries are left out."""
+    sales = session.execute(select(Sale).where(
+        Sale.shift_id.is_not(None), Sale.order_id.is_(None),
+        Sale.ref_sale_id.is_(None)).order_by(Sale.id)).scalars().all()
+    for sale in sales:
+        order_for_pos_sale(session, sale)
+        session.flush()
+    return len(sales)
 
 
 def add_advance(session: Session, *, shop_id: int, customer_id: int,

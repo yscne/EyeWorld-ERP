@@ -301,6 +301,15 @@ def create_app() -> FastAPI:
         with _gsm("main")() as _db:
             if retire_head_office_shops(_db):
                 _db.commit()
+        # till sales made before POS sales had their own sales order
+        try:
+            from .services.orders import backfill_pos_orders
+            with _gsm("main")() as _db:
+                if backfill_pos_orders(_db):
+                    _db.commit()
+        except Exception:
+            import logging as _logging
+            _logging.getLogger("optiflow").exception("could not add orders for earlier POS sales")
 
     # Background sync timer on shop nodes when sync.interval_sec > 0
     if config.is_shop():

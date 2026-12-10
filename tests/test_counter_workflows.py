@@ -612,3 +612,50 @@ def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
     import re
     seller_box = page.split('id="sellerSel"', 1)[1].split("</select>", 1)[0]
     assert not re.search(r"\d%\)", seller_box)
+
+
+def test_pos_sale_is_listed_as_a_delivered_sales_order():
+    client = _admin()
+    pid = _stocked_product("POS-SO", 1, 5)
+    sale = _sale(_sell(client, pid, qty=2, discount=10))
+    assert sale.order_id
+    with get_sessionmaker("main")() as db:
+        order = db.get(SalesOrder, sale.order_id)
+        lines = db.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == order.id)).scalars().all()
+        assert (order.status, order.delivery_status) == ("completed", "delivered")
+        assert order.note == f"POS sale {sale.number}" and order.shop_id == sale.shop_id
+        assert order.total == order.amount_paid == sale.total
+        assert order.discount == 10 and order.subtotal == 200
+        assert [(l.product_id, l.qty, l.delivered_qty) for l in lines] == [(pid, 2, 2)]
+        # the order books nothing: one stock move and one journal entry, both the sale's
+        assert len(db.execute(select(StockMove).where(StockMove.product_id == pid,
+                                                      StockMove.reason == "sale")).all()) == 1
+        assert stock_on_hand(db, pid, 1) == 3
+        assert len(db.execute(select(JournalEntry).where(
+            JournalEntry.ref_type == "sale", JournalEntry.ref_id == sale.id)).all()) == 1
+    listed = client.get("/orders", params={"q": order.number}).text
+    assert order.number in listed and ">POS</span>" in listed
+    page = client.get(f"/orders/{order.id}").text
+    assert sale.number in page and "Deliver Now" not in page
+
+
+def test_earlier_pos_sales_get_their_order_once():
+    from optiflow.services import orders as order_svc
+    from optiflow.services import sales as sales_svc
+    pid = _stocked_product("POS-OLD", 1, 5)
+    with get_sessionmaker("main")() as db:
+        shift = Shift(shop_id=1, opening_float=0, status="closed")
+        db.add(shift)
+        db.flush()
+        till = sales_svc.create_sale(db, shop_id=1, cashier_id=1, payments=[{"method": "cash", "amount": 100}],
+                                     items=[{"product_id": pid, "qty": 1, "unit_price": 100}])
+        till.shift_id = shift.id
+        other = sales_svc.create_sale(db, shop_id=1, cashier_id=1, payments=[{"method": "cash", "amount": 100}],
+                                      items=[{"product_id": pid, "qty": 1, "unit_price": 100}])
+        db.commit()
+        assert order_svc.backfill_pos_orders(db) >= 1
+        db.commit()
+        assert db.get(Sale, till.id).order_id and db.get(Sale, other.id).order_id is None
+        made = db.get(SalesOrder, db.get(Sale, till.id).order_id)
+        assert (made.status, made.total) == ("completed", db.get(Sale, till.id).total)
+        assert order_svc.backfill_pos_orders(db) == 0

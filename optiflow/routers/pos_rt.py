@@ -135,6 +135,9 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
         redeem_loyalty(db, sale.customer_id, redeem_used, sale=sale, shop_id=sale.shop_id)
     shift = _open_shift(db, shop_id)
     sales_svc.attach_shift(db, sale, shift.id if shift else None)
+    # every till sale is also listed under Sales Orders, already delivered
+    from ..services import orders as order_svc
+    order_svc.order_for_pos_sale(db, sale, user.id)
     db.commit()
     return redirect(f"/pos/receipt/{sale.id}")
 
