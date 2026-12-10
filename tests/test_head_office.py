@@ -16,20 +16,21 @@ from optiflow.models import (Customer, Patient, Product, SalesOrder, Shop, Stock
                              StockRequest, StockRequestLine, Transfer, User)
 from optiflow.services.common import stock_on_hand
 
-HO = 3   # the test head office: an existing location, put back afterwards
 
 
-@contextmanager
-def _head_office():
-    client = _admin()
-    r = client.post("/head-office/setup", data={"shop_id": str(HO)}, follow_redirects=False)
-    assert r.status_code == 303, r.text
-    try:
-        yield client
-    finally:
-        with get_sessionmaker("main")() as db:
-            db.get(Shop, HO).is_head_office = False
+def _head_office() -> TestClient:
+    """Signed in as the head office person: role head_office, no shop."""
+    with get_sessionmaker("main")() as db:
+        u = db.execute(select(User).where(User.username == "hoffice")).scalar_one_or_none()
+        if not u:
+            u = User(username="hoffice", full_name="Head Office", role="head_office",
+                     password_hash="x", active=True, must_change_password=False)
+            db.add(u)
             db.commit()
+        token = auth.store.create(u)
+    client = TestClient(app)
+    client.cookies.set(auth.SESSION_COOKIE, token)
+    return client
 
 
 @contextmanager
@@ -150,61 +151,129 @@ def test_prescription_can_belong_to_a_patient():
 
 
 # ------------------------------------------------------------- head office
-def test_order_short_of_stock_asks_head_office_which_sends_it():
-    pid = _stocked_product("HO-FRAME", HO, 10)
-    with _head_office() as client:
-        o = _order(_post_order(client, shop_id="1", lines=json.dumps(
+def test_head_office_is_a_person_who_sends_from_another_shop():
+    pid = _stocked_product("HO-FRAME", 3, 10)
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        o = _order(_post_order(shop, shop_id="1", lines=json.dumps(
             [{"product_id": pid, "qty": 2, "unit_price": 100}])))
         reqs = _requests(o.id)
         assert len(reqs) == 1 and reqs[0].status == "pending" and reqs[0].shop_id == 1
         assert _req_lines(reqs[0].id) == [(pid, 2.0)]
         rid = reqs[0].id
         # asking again adds nothing: the shortage is already requested
-        assert client.post(f"/orders/{o.id}/request-stock", follow_redirects=False).status_code == 409
+        assert shop.post(f"/orders/{o.id}/request-stock", follow_redirects=False).status_code == 409
 
-        page = client.get("/head-office").text
+        page = ho.get("/head-office").text
         assert reqs[0].number in page and o.number in page
+        # a branch manager is not the head office
+        assert shop.get("/head-office").status_code == 403
+        assert shop.post(f"/head-office/requests/{rid}/send", data={"from_shop": "3"}).status_code == 403
 
-        # a manager tied to a shop is not head office staff
-        with _shop_user(1) as shop_client:
-            assert shop_client.post(f"/stock-requests/{rid}/send",
-                                    data={"from_shop": str(HO)}).status_code == 403
-            assert shop_client.get("/stock-requests").status_code == 200
-
-        # not enough at shop 2: refused; from the head office: sent as a transfer
-        r = client.post(f"/stock-requests/{rid}/send", data={"from_shop": "2"})
-        assert r.status_code == 409 and "has only" in r.text
-        r = client.post(f"/stock-requests/{rid}/send", data={"from_shop": str(HO), "reply": "On today's van"},
-                        follow_redirects=False)
+        # not enough at shop 2: refused; from shop 3: sent as a transfer
+        r = ho.post(f"/head-office/requests/{rid}/send", data={"from_shop": "2"})
+        assert r.status_code == 409 and "free to send" in r.text
+        r = ho.post(f"/head-office/requests/{rid}/send", data={"from_shop": "3", "reply": "On today's van"},
+                    follow_redirects=False)
         assert r.status_code == 303, r.text
         with get_sessionmaker("main")() as db:
             req = db.get(StockRequest, rid)
             tr = db.get(Transfer, req.transfer_id)
-            assert (req.status, req.from_shop, req.reply) == ("sent", HO, "On today's van")
-            assert (tr.from_shop, tr.to_shop, tr.status) == (HO, 1, "in_transit")
-            assert stock_on_hand(db, pid, 1) == 0
-        assert client.post(f"/stock-requests/{rid}/send", data={"from_shop": str(HO)}).status_code == 409
+            assert (req.status, req.from_shop, req.reply) == ("sent", 3, "On today's van")
+            assert (tr.from_shop, tr.to_shop, tr.status) == (3, 1, "in_transit")
+        assert ho.post(f"/head-office/requests/{rid}/send", data={"from_shop": "3"}).status_code == 409
 
-        assert client.post(f"/transfers/{tr.id}/receive", follow_redirects=False).status_code == 303
+        # the 2 on the way are promised: shop 3 can move only 8 more
+        r = ho.post("/transfers/new", data={"from_shop": "3", "to_shop": "2",
+                                            "lines": json.dumps([{"product_id": pid, "qty": 9}])})
+        assert r.status_code == 400 and "only 8 free" in r.text
+
+        # the shop receives it from its own requests page
+        assert shop.post(f"/stock-requests/{rid}/receive", follow_redirects=False).status_code == 303
         with get_sessionmaker("main")() as db:
             assert db.get(StockRequest, rid).status == "received"
-            assert stock_on_hand(db, pid, 1) == 2 and stock_on_hand(db, pid, HO) == 8
-        assert "Received" in client.get(f"/orders/{o.id}").text
+            assert db.get(Transfer, tr.id).status == "received"
+            assert stock_on_hand(db, pid, 1) == 2 and stock_on_hand(db, pid, 3) == 8
+        assert "Received" in shop.get(f"/orders/{o.id}").text
 
 
-def test_shop_requests_from_another_shop_and_head_office_rules():
+def test_head_office_orders_lenses_from_a_supplier_for_the_shop():
+    from optiflow.models import POLine, PurchaseOrder, SOPurchaseLink, Supplier
+    pid = _stocked_product("HO-RXLENS", 2, 0)
+    ho = _head_office()
+    with get_sessionmaker("main")() as db:
+        sup = db.execute(select(Supplier).order_by(Supplier.id)).scalars().first().id
+    with _shop_user(1) as shop:
+        o = _order(_post_order(shop, shop_id="1", lines=json.dumps([
+            {"product_id": pid, "qty": 1, "unit_price": 900, "rx_eye": "od", "rx_sph": "1.5",
+             "rx_cyl": "-0.75", "rx_axis": "90"},
+            {"product_id": pid, "qty": 1, "unit_price": 900, "rx_eye": "os", "rx_sph": "1.75"}])))
+        (req,) = _requests(o.id)
+        page = ho.get("/head-office").text
+        # the lens powers reach the head office, so it can order the right lens
+        assert "Right: SPH +1.50 · CYL -0.75 · Axis 90" in page and "Left: SPH +1.75" in page
+        with get_sessionmaker("main")() as db:
+            lines = db.execute(select(StockRequestLine).where(
+                StockRequestLine.request_id == req.id)).scalars().all()
+        # a branch manager cannot buy; the head office can
+        assert shop.post(f"/head-office/requests/{req.id}/order", data={"supplier_id": str(sup)}).status_code == 403
+        r = ho.post(f"/head-office/requests/{req.id}/order", follow_redirects=False, data={
+            "supplier_id": str(sup), "expected": "2026-12-20",
+            **{f"cost_{ln.id}": "55" for ln in lines}})
+        assert r.status_code == 303, r.text
+        with get_sessionmaker("main")() as db:
+            r_ = db.get(StockRequest, req.id)
+            po = db.get(PurchaseOrder, r_.po_id)
+            assert r_.status == "ordered" and (po.shop_id, po.supplier_id) == (1, sup)
+            assert po.expected_date == datetime(2026, 12, 20)
+            pls = db.execute(select(POLine).where(POLine.po_id == po.id)).scalars().all()
+            assert sorted(pl.source_so_line_id for pl in pls) == sorted(ln.so_line_id for ln in lines)
+            assert all(pl.unit_cost == 55 for pl in pls)
+            assert db.execute(select(SOPurchaseLink).where(SOPurchaseLink.po_id == po.id)).first()
+        # ordered goods count as coming: the order asks for nothing more
+        assert shop.post(f"/orders/{o.id}/request-stock", follow_redirects=False).status_code == 409
+
+        assert shop.post(f"/stock-requests/{req.id}/receive", follow_redirects=False).status_code == 303
+        with get_sessionmaker("main")() as db:
+            assert db.get(StockRequest, req.id).status == "received"
+            assert db.get(PurchaseOrder, po.id).status == "received"
+            assert stock_on_hand(db, pid, 1) == 2
+
+
+def test_goods_received_on_the_purchase_order_close_the_request():
+    from optiflow.models import PurchaseOrder, Supplier
+    pid = _stocked_product("HO-PO-GRN", 2, 0)
+    ho = _head_office()
+    with get_sessionmaker("main")() as db:
+        sup = db.execute(select(Supplier).order_by(Supplier.id)).scalars().first().id
+    with _shop_user(1) as shop:
+        assert shop.post("/stock-requests/new", follow_redirects=False, data={
+            "shop_id": "1", "lines": json.dumps([{"product_id": pid, "qty": 3}])}).status_code == 303
+    with get_sessionmaker("main")() as db:
+        rid = db.execute(select(StockRequest.id).order_by(StockRequest.id.desc())).scalar()
+    assert ho.post(f"/head-office/requests/{rid}/order", data={"supplier_id": str(sup)},
+                   follow_redirects=False).status_code == 303
+    with get_sessionmaker("main")() as db:
+        po_id = db.get(StockRequest, rid).po_id
+        assert db.get(PurchaseOrder, po_id).shop_id == 1
+    r = ho.post(f"/purchasing/grn/{po_id}", follow_redirects=False, data={
+        "lines": json.dumps([{"product_id": pid, "qty": 3, "unit_cost": 40}])})
+    assert r.status_code == 303, r.text
+    with get_sessionmaker("main")() as db:
+        assert db.get(StockRequest, rid).status == "received"
+
+
+def test_requests_by_hand_and_the_rules():
     pid = _stocked_product("HO-LENS", 2, 4)
-    with _head_office() as client:
+    ho = _head_office()
+    with _shop_user(1) as shop:
         with get_sessionmaker("main")() as db:
             svc = db.execute(select(Product).where(Product.kind == "service")).scalars().first()
         bad = [{"product_id": svc.id, "qty": 1}] if svc else [{"product_id": pid, "qty": 0}]
-        assert client.post("/stock-requests/new", data={
+        assert shop.post("/stock-requests/new", data={
             "shop_id": "1", "lines": json.dumps(bad)}).status_code == 409
-        # the head office does not ask itself
-        assert client.post("/stock-requests/new", data={
-            "shop_id": str(HO), "lines": json.dumps([{"product_id": pid, "qty": 1}])}).status_code == 409
 
-        r = client.post("/stock-requests/new", follow_redirects=False, data={
+        r = shop.post("/stock-requests/new", follow_redirects=False, data={
             "shop_id": "1", "from_shop": "2", "note": "customer waiting",
             "lines": json.dumps([{"product_id": pid, "qty": 3}])})
         assert r.status_code == 303, r.text
@@ -212,52 +281,73 @@ def test_shop_requests_from_another_shop_and_head_office_rules():
             req = db.execute(select(StockRequest).order_by(StockRequest.id.desc())).scalars().first()
             rid = req.id
             assert (req.shop_id, req.from_shop, req.note, req.order_id) == (1, 2, "customer waiting", None)
-        assert "would like it from" in client.get("/head-office").text
+        assert "would like it from" in ho.get("/head-office").text
 
-        # rejecting needs a reason; "ordering it in" keeps it open
-        assert client.post(f"/stock-requests/{rid}/reject", data={"reply": " "}).status_code == 409
-        assert client.post(f"/stock-requests/{rid}/ordering", data={"reply": "PO raised"},
-                           follow_redirects=False).status_code == 303
-        r = client.post(f"/stock-requests/{rid}/send", data={"from_shop": "2"}, follow_redirects=False)
-        assert r.status_code == 303
-        with get_sessionmaker("main")() as db:
-            tr = db.get(Transfer, db.get(StockRequest, rid).transfer_id)
-            assert (tr.from_shop, tr.to_shop) == (2, 1)
+        # rejecting needs a reason
+        assert ho.post(f"/head-office/requests/{rid}/reject", data={"reply": " "}).status_code == 409
+        assert ho.post(f"/head-office/requests/{rid}/send", data={"from_shop": "2"},
+                       follow_redirects=False).status_code == 303
+        # once sent it cannot be cancelled
+        assert shop.post(f"/stock-requests/{rid}/cancel").status_code == 409
 
-        r = client.post("/stock-requests/new", follow_redirects=False, data={
-            "shop_id": "2", "lines": json.dumps([{"product_id": pid, "qty": 1}])})
+        shop.post("/stock-requests/new", follow_redirects=False, data={
+            "shop_id": "1", "lines": json.dumps([{"product_id": pid, "qty": 1}])})
         with get_sessionmaker("main")() as db:
             rid2 = db.execute(select(StockRequest.id).order_by(StockRequest.id.desc())).scalar()
-        assert client.post(f"/stock-requests/{rid2}/cancel", follow_redirects=False).status_code == 303
-        assert client.post(f"/stock-requests/{rid2}/send", data={"from_shop": str(HO)}).status_code == 409
+        assert shop.post(f"/stock-requests/{rid2}/cancel", follow_redirects=False).status_code == 303
+        assert ho.post(f"/head-office/requests/{rid2}/send", data={"from_shop": "2"}).status_code == 409
+        # another shop's request is not this shop's to receive
+        with _shop_user(2) as other:
+            assert other.post(f"/stock-requests/{rid}/receive").status_code == 403
 
 
-def test_head_office_setup():
+def test_branch_managers_ask_and_the_head_office_buys_and_moves():
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        assert shop.get("/purchasing/new").status_code == 403
+        assert shop.get("/transfers/new").status_code == 403
+        page = shop.get("/transfers").text
+        assert "New Transfer" not in page and "Ask the head office" in page
+        assert shop.get("/stock-requests").status_code == 200
+    assert ho.get("/head-office").status_code == 200
+    assert ho.get("/purchasing/new").status_code == 200 and ho.get("/transfers/new").status_code == 200
+    assert ho.get("/pos").status_code == 403
+    dash = ho.get("/dashboard").text
+    assert "Requests waiting" in dash and '"path": "/head-office"' in dash
+    # the head office works for every shop: it cannot be tied to one
+    admin = _admin()
+    r = admin.post("/users", data={"username": "ho2", "full_name": "HO Two", "role": "head_office",
+                                   "password": "Strong#Pass2026x", "shop_id": "1"})
+    assert "leave the shop as all shops" in r.text
+    assert "Set up head office" not in admin.get("/dashboard").text
+
+
+def test_a_shop_marked_as_head_office_is_retired():
+    from optiflow.services.stock_requests import retire_head_office_shops
+    from optiflow.services.shops import ensure_shop
+    with get_sessionmaker("main")() as db:
+        empty = ensure_shop(db, name="Old HO", code="HOX1")
+        used = ensure_shop(db, name="Old HO used", code="HOX2")
+        empty.is_head_office = used.is_head_office = True
+        db.add(StockMove(product_id=1, shop_id=used.id, qty=1, unit_cost=1, reason="opening"))
+        db.commit()
+        assert retire_head_office_shops(db) == 2
+        db.commit()
+        db.refresh(empty)
+        db.refresh(used)
+        assert (empty.is_head_office, empty.active) == (False, False)
+        assert (used.is_head_office, used.active) == (False, True)
+        used.active = False   # keep other tests' shop lists as they were
+        db.commit()
+
+
+def test_cancelling_the_order_withdraws_its_requests():
+    pid = _stocked_product("HO-CANCEL", 3, 5)
     client = _admin()
-    assert "Set up the head office" in client.get("/head-office").text
-    assert client.get("/stock-requests").status_code == 200
-    # orders make no requests while there is no head office
-    pid = _stocked_product("HO-NONE", 2, 1)
     o = _order(_post_order(client, shop_id="1", lines=json.dumps([{"product_id": pid, "qty": 1, "unit_price": 50}])))
-    assert _requests(o.id) == []
-    with _head_office():
-        assert client.post("/head-office/setup", data={"name": "Second HQ"}).status_code == 409
-        with _shop_user(1) as shop_client:
-            assert shop_client.get("/head-office").status_code == 403
-            assert shop_client.post("/head-office/setup", data={"name": "X"}).status_code == 403
-
-
-def test_head_office_in_the_top_shop_switcher_and_order_cancel_withdraws_requests():
-    client = _admin()
-    assert "Set up head office…" in client.get("/dashboard").text
-    pid = _stocked_product("HO-CANCEL", HO, 5)
-    with _head_office():
-        page = client.get("/dashboard").text
-        assert 'data-ho="1"' in page and "★ OptiFlow Plaza — North (head office)" in page and "Set up head office…" not in page
-        o = _order(_post_order(client, shop_id="1", lines=json.dumps([{"product_id": pid, "qty": 1, "unit_price": 50}])))
-        assert [r.status for r in _requests(o.id)] == ["pending"]
-        assert client.post(f"/orders/{o.id}/cancel", follow_redirects=False).status_code == 303
-        assert [r.status for r in _requests(o.id)] == ["cancelled"]
+    assert [r.status for r in _requests(o.id)] == ["pending"]
+    assert client.post(f"/orders/{o.id}/cancel", follow_redirects=False).status_code == 303
+    assert [r.status for r in _requests(o.id)] == ["cancelled"]
 
 
 def test_editing_the_customer_updates_the_account_holder_patient():

@@ -14,7 +14,7 @@
       <tr>
         <td><b>{{ r.username }}</b></td>
         <td>{{ r.full_name or "—" }}</td>
-        <td>{{ r.role }}</td>
+        <td>{{ role_names.get(r.role, r.role) }}</td>
         <td>{% if r.active %}
           <form method="post" action="/users/{{ r.id }}/shop" class="inline-form user-shop">
             <select name="shop_id" aria-label="Shop for {{ r.username }}" autocomplete="off"><option value="">all shops</option>
@@ -62,7 +62,7 @@
     </div>
     <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Add user</button></div>
   </form>
-  <p class="hint">A user tied to one shop can only make changes there: sales, refunds, quotations, orders, stock, purchases, assets, expenses, petty cash, vouchers and new clinic records. They can send stock to another shop, but only the shop it goes to can receive it. They still see every shop's lists and reports. Payroll, commission payouts, manual journals and setup pages are not limited by shop. New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
+  <p class="hint">A user tied to one shop can only make changes there: sales, refunds, quotations, orders, stock, purchases, assets, expenses, petty cash, vouchers and new clinic records. Shops ask the head office for stock on Stock Requests. A <b>Head Office</b> user (left on all shops) answers those requests, orders from suppliers and moves stock between shops; only the shop the goods go to can receive them. They still see every shop's lists and reports. Payroll, commission payouts, manual journals and setup pages are not limited by shop. New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
 </div>
 <script src="/static/secutil.js" defer></script>
 <script>

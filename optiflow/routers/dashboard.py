@@ -82,7 +82,7 @@ def dashboard(request: Request, user=Depends(auth.require_user),
                          .where(Payable.status != "paid")).scalar() or 0
 
     recent = db.execute(select(Sale).order_by(Sale.id.desc()).limit(8)).scalars().all()
-    shops = db.execute(select(Shop)).scalars().all()
+    shops = db.execute(select(Shop).where(Shop.active == True)).scalars().all()  # noqa: E712
     fin = pnl(db)
 
     charts = _chart_data(db, shops)
@@ -280,8 +280,22 @@ def _role_cards(db: Session, user) -> list[dict]:
         appts = db.execute(select(func.count(Customer.id))).scalar() or 0
         cards.append({"icon": "🛏", "label": "Customers on file",
                       "value": str(appts), "sub": "use POS to serve the next one"})
+    elif role == "head_office":
+        from ..models import StockRequest, Transfer
+        waiting = db.execute(select(func.count(StockRequest.id))
+                             .where(StockRequest.status == "pending")).scalar() or 0
+        cards.append({"icon": "📥", "label": "Requests waiting",
+                      "value": str(waiting), "sub": "from the shops — answer them on the Head Office page"})
+        moving = db.execute(select(func.count(Transfer.id))
+                            .where(Transfer.status == "in_transit")).scalar() or 0
+        cards.append({"icon": "⇄", "label": "Transfers on the way",
+                      "value": str(moving), "sub": "waiting for the shop to receive them"})
+        cards.append({"icon": "✅", "label": "Purchase orders open",
+                      "value": str(db.execute(select(func.count(PurchaseOrder.id))
+                                              .where(PurchaseOrder.status.in_(("submitted", "partial")))).scalar() or 0),
+                      "sub": "goods not yet received"})
     elif role == "manager":
-        cards.append({"icon": "⇄", "label": "Transfers",
+        cards.append({"icon": "🧾", "label": "Open sales orders",
                       "value": str(db.execute(select(func.count(SalesOrder.id))
                                               .where(SalesOrder.status == "open")).scalar() or 0),
                       "sub": "open sales orders to fulfil"})

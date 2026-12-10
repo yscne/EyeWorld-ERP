@@ -25,7 +25,7 @@ from ..web import redirect, render
 
 router = APIRouter()
 
-ROLES = ["manager", "accountant", "hr_officer", "optometrist",
+ROLES = ["head_office", "manager", "accountant", "hr_officer", "optometrist",
          "technician", "cashier"]
 
 COMPANY_FIELDS = [

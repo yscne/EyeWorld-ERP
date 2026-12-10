@@ -156,6 +156,8 @@ def kpi_snapshot(session: Session, days: int = 30) -> dict:
     per_shop = []
     for sh in shops:
         sv = sum(s.total for s in sales if s.shop_id == sh.id)
+        if not sh.active and not sv:
+            continue   # a closed shop shows only while it still has sales in the window
         per_shop.append({"shop": sh, "revenue": round(sv, 2),
                          "share": round(sv / revenue * 100, 1) if revenue else 0.0})
 

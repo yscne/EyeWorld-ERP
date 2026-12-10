@@ -16,12 +16,22 @@ SESSION_TTL = timedelta(hours=12)
 
 ROLE_PERMS: dict[str, set[str]] = {
     "admin": {"*"},
-    "manager": {"pos", "inventory", "purchasing", "crm", "reports", "hr", "transfers", "assets"},
+    # buying and moving stock between shops is the head office's job; a branch
+    # asks for stock (Stock Requests). The Role Access Matrix can grant it back.
+    "manager": {"pos", "inventory", "crm", "reports", "hr", "assets"},
+    "head_office": {"inventory", "purchasing", "transfers"},
     "accountant": {"accounting", "reports", "purchasing", "assets", "hr"},
     "hr_officer": {"hr", "reports"},
     "optometrist": {"crm", "clinic", "pos"},
     "technician": {"crm", "clinic", "inventory"},
     "cashier": {"pos", "crm"},
+}
+
+# how each role is named on screen
+ROLE_NAMES: dict[str, str] = {
+    "admin": "Administrator", "head_office": "Head Office", "manager": "Branch Manager",
+    "accountant": "Accountant", "hr_officer": "HR / Payroll Officer",
+    "optometrist": "Optometrist", "technician": "Optical Technician", "cashier": "Cashier",
 }
 
 

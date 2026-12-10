@@ -14,10 +14,7 @@ from ..web import render, redirect, bind
 
 router = APIRouter()
 
-ROLES = [("admin", "Administrator"), ("manager", "Branch Manager"),
-         ("accountant", "Accountant"), ("hr_officer", "HR / Payroll Officer"),
-         ("optometrist", "Optometrist"), ("technician", "Optical Technician"),
-         ("cashier", "Cashier")]
+ROLES = list(auth.ROLE_NAMES.items())
 
 
 def _require_admin(user=Depends(auth.require_user)) -> object:
@@ -98,7 +95,7 @@ def users_page(request: Request, user=Depends(_require_admin),
     shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
     return render(request, "users.html", {
         "user": user, "rows": rows, "shops": shops,
-        "roles": ROLES, "page_title": "User Accounts", "error": "",
+        "roles": ROLES, "role_names": dict(ROLES), "page_title": "User Accounts", "error": "",
     })
 
 
@@ -119,6 +116,8 @@ async def user_create(request: Request, user=Depends(_require_admin),
         error = "Username already exists"
     elif role not in {r for r, _ in ROLES}:
         error = "Invalid role"
+    elif role == "head_office" and shop_id:
+        error = "The head office works for every shop: leave the shop as all shops"
     else:
         try:
             validate_password(password, username=username, full_name=full_name)
@@ -128,7 +127,7 @@ async def user_create(request: Request, user=Depends(_require_admin),
         rows = db.execute(select(User).order_by(User.username)).scalars().all()
         shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
         return render(request, "users.html", {
-            "user": user, "rows": rows, "shops": shops, "roles": ROLES,
+            "user": user, "rows": rows, "shops": shops, "roles": ROLES, "role_names": dict(ROLES),
             "page_title": "User Accounts", "error": error})
     u = User(username=username, full_name=full_name, role=role,
              shop_id=shop_id,
@@ -147,7 +146,10 @@ async def user_shop(uid: int, request: Request, user=Depends(_require_admin),
     target = db.get(User, uid)
     if not target or not target.active:
         raise HTTPException(404, "user not found")
-    target.shop_id = _shop_scope(db, form.get("shop_id"))
+    shop_id = _shop_scope(db, form.get("shop_id"))
+    if target.role == "head_office" and shop_id:
+        raise HTTPException(409, "The head office works for every shop: leave it on all shops.")
+    target.shop_id = shop_id
     db.commit()
     return redirect("/users")
 

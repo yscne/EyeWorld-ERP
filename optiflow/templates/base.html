@@ -20,9 +20,7 @@
     <svg class="tb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v9h14v-9M10 21v-5h4v5"/></svg>
     {% if top_shops|length > 1 %}
     <select id="topShop" aria-label="Shop" autocomplete="off">
-      {% for s in top_shops if not s.ho %}<option value="{{ s.id }}"{% if s.id == top_shop_id %} selected{% endif %}>{{ s.code }} · {{ s.name }}</option>{% endfor %}
-      {% for s in top_shops if s.ho %}<option value="{{ s.id }}" data-ho="1"{% if s.id == top_shop_id %} selected{% endif %}>★ {{ s.name }}{% if 'head office' not in s.name|lower %} (head office){% endif %}</option>{% endfor %}
-      {% if top_ho_setup %}<option value="" data-ho-setup="1">＋ Set up head office…</option>{% endif %}
+      {% for s in top_shops %}<option value="{{ s.id }}"{% if s.id == top_shop_id %} selected{% endif %}>{{ s.code }} · {{ s.name }}</option>{% endfor %}
     </select>
     {% else %}
     <span class="tb-shop-name">{{ top_shops[0].name }}</span>
@@ -39,18 +37,18 @@
   {% endif %}
   <div class="nav-more user-menu">
     <button class="nav-more-btn user-btn" aria-haspopup="true" aria-expanded="false"
-            aria-label="Signed in as {{ user.username }} ({{ user.role }})">
+            aria-label="Signed in as {{ user.username }} ({{ user.role|role_name }})">
       <span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1]|upper }}</span>
       <span class="user-text">
         <span class="user-name">{{ user.full_name or user.username }}</span>
-        <span class="user-role">{{ user.role }}</span>
+        <span class="user-role">{{ user.role|role_name }}</span>
       </span>
       <span class="more-caret">▾</span>
     </button>
     <div class="nav-more-menu" role="menu">
       <div class="menu-head">
         <strong>{{ user.full_name or user.username }}</strong>
-        <span class="muted">{{ user.username }} · {{ user.role }}{{ " · shop-scoped" if user.shop_id else " · all shops" }} · {{ app_mode()|upper }} node</span>
+        <span class="muted">{{ user.username }} · {{ user.role|role_name }}{{ " · shop-scoped" if user.shop_id else " · all shops" }} · {{ app_mode()|upper }} node</span>
       </div>
       <div class="menu-sep" role="separator"></div>
       {% if user.role == "admin" %}
@@ -67,15 +65,7 @@
 <script>
 // Top-bar shop switch: same per-computer choice as every in-page picker.
 document.getElementById('topShop').addEventListener('change', function () {
-  var opt = this.options[this.selectedIndex];
-  if (opt.dataset.hoSetup) { location.href = '/head-office'; return; }
   var shop = this.value;
-  if (opt.dataset.ho) {
-    // working as the head office: open its page of shop requests
-    document.cookie = 'of_shop=' + shop + '; path=/; max-age=31536000; samesite=lax';
-    location.href = '/head-office';
-    return;
-  }
   document.cookie = 'of_shop=' + shop + '; path=/; max-age=31536000; samesite=lax';
   var pick = document.getElementById('shopSel');
   if (pick && pick.tagName === 'SELECT') {

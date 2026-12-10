@@ -149,6 +149,9 @@ async def grn_post(po_id: int, request: Request,
             shop_id=shop_id, lines=lines, landed_cost=float(form.get("landed", 0) or 0),
             note=form.get("note", ""), purchaser_id=form.get("purchaser_id") or None,
         )
+        if po:   # a shop's stock request ordered on this PO is done once all of it is in
+            from ..services.stock_requests import po_received
+            po_received(db, po)
     except ValueError as e:
         raise HTTPException(409, str(e))
     db.commit()

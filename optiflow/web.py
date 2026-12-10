@@ -149,6 +149,25 @@ def may_use_shop(user, shop_id) -> bool:
 templates.env.globals["may_use_shop"] = may_use_shop
 
 
+def _role_name(role) -> str:
+    from .auth import ROLE_NAMES
+    return ROLE_NAMES.get(role, str(role or "").replace("_", " ").title())
+
+
+templates.env.filters["role_name"] = _role_name
+
+
+def can_open(user, path: str) -> bool:
+    """Whether a link to this screen would open for the user (role access)."""
+    if user is None:
+        return False
+    from .services import access
+    return user.role == "admin" or access.visible(user.role, path)
+
+
+templates.env.globals["can_open"] = can_open
+
+
 def require_shop(user, shop_id) -> None:
     """Guard for acting on something that already belongs to a shop."""
     if not may_use_shop(user, shop_id):
@@ -216,14 +235,8 @@ def _top_shop_context(request: Request, user) -> dict:
     try:
         with session_scope("main") as db:
             shops = selling_shops(db, user)
-            from .services.stock_requests import head_office, is_head_office_user
-            ho = head_office(db)
-            return {"top_shops": [{"id": s.id, "code": s.code, "name": s.name,
-                                   "ho": bool(ho and s.id == ho.id)} for s in shops],
-                    "top_shop_id": current_shop_id(request, shops),
-                    # admins see a way to set the head office up from the switcher
-                    "top_ho_setup": not ho and user.role == "admin",
-                    "top_ho_link": bool(ho) and is_head_office_user(user, ho)}
+            return {"top_shops": [{"id": s.id, "code": s.code, "name": s.name} for s in shops],
+                    "top_shop_id": current_shop_id(request, shops)}
     except HTTPException:  # account with no active shop: no switcher
         return {"top_shops": [], "top_shop_id": 0}
 

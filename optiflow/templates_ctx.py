@@ -213,7 +213,6 @@ SIDEBAR_SECTIONS = {
                 {"path": "/inventory/labels/settings", "label": "Barcode & Label Settings"},
                 {"path": "/inventory/damages", "label": "Damage Register"},
                 {"path": "/transfers", "label": "Transfers"},
-                {"path": "/head-office", "label": "Head Office"},
                 {"path": "/stock-requests", "label": "Stock Requests"},
                 {"path": "/inventory/adjust", "label": "Stock Adjustment"},
             ]},
@@ -275,6 +274,30 @@ SIDEBAR_SECTIONS = {
         {"title": "System", "subs": [
             {"title": "Administration", "items": [
                 {"path": "/reports/training", "label": "Data Reset"},
+            ]},
+        ]},
+    ],
+    # the head office person: not a shop. Answers the shops' stock requests,
+    # buys from suppliers and moves stock between shops.
+    "head_office": [
+        {"title": "Head Office", "subs": [
+            {"title": "Requests", "items": [
+                {"path": "/head-office", "label": "Head Office"},
+                {"path": "/dashboard", "label": "Dashboard"},
+                {"path": "/transfers", "label": "Transfers"},
+            ]},
+            {"title": "Buying", "items": [
+                {"path": "/purchasing", "label": "Purchase Orders"},
+                {"path": "/purchasing/new", "label": "New Purchase Order"},
+                {"path": "/purchasing/grns", "label": "Goods Receipts"},
+                {"path": "/suppliers", "label": "Suppliers"},
+                {"path": "/reorder", "label": "Reorder Suggestions"},
+                {"path": "/backorders", "label": "Backorders"},
+            ]},
+            {"title": "Stock", "items": [
+                {"path": "/inventory", "label": "Stock Levels"},
+                {"path": "/inventory/movements", "label": "Stock Movements"},
+                {"path": "/products", "label": "Products & Prices"},
             ]},
         ]},
     ],
@@ -582,7 +605,7 @@ PAGE_HELP: dict[str, str] = {
     "/purchasing/invoices": "Supplier bills with 3-way match and variances.",
     "/suppliers": "Supplier master data and balances.",
     "/transfers": "Move stock between shops; receive on the other side.",
-    "/head-office": "Shops' stock requests: send from head office or another shop, or order in.",
+    "/head-office": "Every shop's stock requests: send from another shop, order from a supplier, or move stock.",
     "/stock-requests": "Ask the head office for stock; follow each request until it arrives.",
     "/customers": "Customer master: contacts, loyalty, purchase history.",
     "/customers-duplicates": "Merge accidental duplicate customer records.",

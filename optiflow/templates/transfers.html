@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  <a class="btn" href="/transfers/new">New Transfer</a>
+  {% if can_move %}<a class="btn" href="/transfers/new">New Transfer</a>{% endif %}
 </h1>
+{% if not can_move %}<p class="muted">Stock moves between shops are made by the head office. Need stock? <a href="/stock-requests/new">Ask the head office</a>. Receive goods sent to your shop here.</p>{% endif %}
 <div class="card">
 <table class="tbl"><thead><tr><th>Number</th><th>From</th><th>To</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>
 {% for t in rows %}

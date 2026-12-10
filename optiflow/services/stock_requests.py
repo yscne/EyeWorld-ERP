@@ -1,69 +1,88 @@
 """Head office supply: shops ask the head office for stock.
 
-A shop raises a stock request (by hand, or automatically for the lines of a
-sales order it cannot fill from its own shelf). The head office sees every
-request on its page and either
-  - sends it, from its own stock or from another shop's: this makes an
-    ordinary Transfer to the asking shop, which confirms it on arrival;
-  - marks it "ordering" while it buys the goods in from a supplier, then
-    sends it once they arrive;
+The head office is a person (role ``head_office``, not tied to a shop), not a
+location. A shop raises a stock request, by hand or automatically for the lines
+of a sales order it cannot fill from its own shelf. The head office sees every
+request on its page and
+  - sends it from another shop's stock: an ordinary Transfer to the asking
+    shop, which the shop receives when the goods arrive;
+  - orders it from a supplier: a purchase order delivered straight to the
+    asking shop (linked to the sales order behind it), which the shop
+    receives when the goods arrive;
   - or rejects it with a reply.
-When the asking shop receives the transfer, the request is done.
+Either way the request is done when the asking shop receives the goods.
 """
 from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import (Product, SalesOrder, SalesOrderLine, Shop, StockRequest,
-                      StockRequestLine, Transfer, TransferLine)
+from ..models import (POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
+                      StockMove, StockRequest, StockRequestLine, Supplier, Transfer,
+                      TransferLine)
 from .common import next_number, stock_map
 from .sync_capture import capture, txn
 
-OPEN = ("pending", "ordering")
-ACTIVE = ("pending", "ordering", "sent")
+OPEN = ("pending",)                       # waiting for the head office
+ACTIVE = ("pending", "sent", "ordered")   # not finished yet
+# "ordering" is a status from the first version (a label with no purchase order)
 STATUS_LABEL = {"pending": "Waiting for head office", "ordering": "Head office is ordering it",
-                "sent": "Sent — on the way", "received": "Received",
-                "rejected": "Rejected", "cancelled": "Cancelled"}
+                "ordered": "Ordered from supplier", "sent": "Sent — on the way",
+                "received": "Received", "rejected": "Rejected", "cancelled": "Cancelled"}
 
 
-# ------------------------------------------------------------- head office
-def head_office(session: Session) -> Shop | None:
-    return session.execute(select(Shop).where(Shop.is_head_office == True)  # noqa: E712
-                           .order_by(Shop.id)).scalars().first()
+# ------------------------------------------------------------- who is who
+def is_head_office_user(user) -> bool:
+    """The head office: may move stock between shops and is not tied to one."""
+    from .. import auth
+    return bool(user) and not user.shop_id and auth.has_perm(user, "transfers")
 
 
-def set_head_office(session: Session, *, shop_id: int | None = None, name: str = "",
-                    address: str = "", phone: str = "") -> Shop:
-    """Make an existing location the head office, or create a new one."""
-    if head_office(session):
-        raise ValueError("there is already a head office")
-    if shop_id:
-        shop = session.get(Shop, shop_id)
-        if not shop or not shop.active:
-            raise ValueError("pick an active location")
-    else:
-        from .shops import ensure_shop
-        name = " ".join(str(name or "").split())[:120]
-        if not name:
-            raise ValueError("enter the head office name")
-        code = "HO"
-        n = 1
-        while session.execute(select(Shop.id).where(Shop.code == code)).first():
-            n += 1
-            code = f"HO{n}"
-        shop = ensure_shop(session, name=name, code=code, address=address, phone=phone)
-    with txn() as t:
-        shop.is_head_office = True
-        capture(session, shop, "update", t)
-    return shop
+def retire_head_office_shops(session: Session) -> int:
+    """The first version made the head office a shop. It is a person now: unmark
+    such shops, and close the ones nothing was ever recorded against."""
+    from ..models import GRN, Sale
+    rows = session.execute(select(Shop).where(Shop.is_head_office == True)).scalars().all()  # noqa: E712
+    for shop in rows:
+        used = any(session.execute(select(func.count()).select_from(m).where(col == shop.id)).scalar()
+                   for m, col in ((StockMove, StockMove.shop_id), (Sale, Sale.shop_id),
+                                  (SalesOrder, SalesOrder.shop_id), (PurchaseOrder, PurchaseOrder.shop_id),
+                                  (GRN, GRN.shop_id), (Transfer, Transfer.from_shop),
+                                  (Transfer, Transfer.to_shop), (StockRequest, StockRequest.shop_id)))
+        with txn() as t:
+            shop.is_head_office = False
+            if not used:
+                shop.active = False
+            capture(session, shop, "update", t)
+    return len(rows)
 
 
-def is_head_office_user(user, ho: Shop | None) -> bool:
-    """Head office staff: not tied to a shop, or tied to the head office."""
-    return bool(ho) and (not user.shop_id or user.shop_id == ho.id)
+# --------------------------------------------------------- what can be sent
+def in_transit_out(session: Session, shop_id: int | None = None) -> dict:
+    """Qty on transfers that have left a shop but are not received yet. Stock
+    leaves the sending shop's books only on receipt, so this is already
+    promised and must not be sent or moved a second time.
+    Keyed by product id, or by (shop id, product id) when shop_id is None."""
+    stmt = (select(Transfer.from_shop, TransferLine.product_id, func.sum(TransferLine.qty))
+            .join(Transfer, Transfer.id == TransferLine.transfer_id)
+            .where(Transfer.status == "in_transit")
+            .group_by(Transfer.from_shop, TransferLine.product_id))
+    if shop_id is not None:
+        stmt = stmt.where(Transfer.from_shop == shop_id)
+    out = {}
+    for sid, pid, qty in session.execute(stmt):
+        out[pid if shop_id is not None else (sid, pid)] = float(qty or 0.0)
+    return out
+
+
+def available_map(session: Session, shop_id: int) -> dict[int, float]:
+    """On hand at a shop minus what is already on its way out of it."""
+    have = stock_map(session, shop_id=shop_id)
+    for pid, q in in_transit_out(session, shop_id).items():
+        have[pid] = have.get(pid, 0.0) - q
+    return have
 
 
 # ---------------------------------------------------------------- requests
@@ -77,16 +96,30 @@ def for_order(session: Session, order_id: int) -> list[StockRequest]:
                                 .order_by(StockRequest.id)).scalars())
 
 
+def lens_text(so_line: SalesOrderLine | None) -> str:
+    """The powers the lens must be made to, from the sales order line."""
+    if not so_line:
+        return ""
+    eye = {"od": "Right", "os": "Left", "ou": "Both", "r": "Right", "l": "Left"}.get(
+        (so_line.rx_eye or "").lower(), so_line.rx_eye or "")
+    bits = []
+    for label, val, fmt in (("SPH", so_line.rx_sph, "{:+.2f}"), ("CYL", so_line.rx_cyl, "{:+.2f}"),
+                            ("Axis", so_line.rx_axis, "{:g}"), ("Add", so_line.rx_add, "{:+.2f}")):
+        if val is not None:
+            bits.append(f"{label} {fmt.format(val)}")
+    if not bits:
+        return ""
+    return (eye + ": " if eye else "") + " · ".join(bits)
+
+
 def create_request(session: Session, *, shop_id: int, lines: list[dict], user_id: int | None,
                    order_id: int | None = None, from_shop: int | None = None,
                    note: str = "") -> StockRequest:
     """lines: [{product_id, qty, so_line_id?}]. from_shop: a shop the asking shop
     would like it from (the head office can still send it from elsewhere)."""
-    ho = head_office(session)
-    if not ho:
-        raise ValueError("set up the head office first")
-    if shop_id == ho.id:
-        raise ValueError("the head office does not request stock from itself")
+    shop = session.get(Shop, shop_id)
+    if not shop or not shop.active:
+        raise ValueError("pick the shop that needs the stock")
     if from_shop and (from_shop == shop_id or not session.get(Shop, from_shop)):
         raise ValueError("pick a different shop to get the stock from")
     clean = []
@@ -121,12 +154,13 @@ def create_request(session: Session, *, shop_id: int, lines: list[dict], user_id
 
 def order_needs(session: Session, order: SalesOrder) -> list[dict]:
     """Lines of a sales order the shop cannot fill from its shelf and that no
-    active request already covers."""
+    request still in hand already covers. Goods ordered from a supplier are on
+    a purchase order, which short_lines already counts."""
     from .procurement import short_lines
     session.flush()
     asked: dict[int, float] = {}
     for req in for_order(session, order.id):
-        if req.status in ACTIVE:
+        if req.status in ("pending", "ordering", "sent"):
             for ln in lines_of(session, req.id):
                 if ln.so_line_id:
                     asked[ln.so_line_id] = asked.get(ln.so_line_id, 0.0) + ln.qty
@@ -144,9 +178,8 @@ def order_needs(session: Session, order: SalesOrder) -> list[dict]:
 def request_for_order(session: Session, order: SalesOrder, user_id: int | None,
                       note: str = "") -> StockRequest | None:
     """Ask the head office for what the order's shop is short of. None when
-    nothing is short, or there is no head office (or the order is its own)."""
-    ho = head_office(session)
-    if not ho or order.shop_id == ho.id or order.status in ("completed", "cancelled"):
+    nothing is short."""
+    if order.status in ("completed", "cancelled"):
         return None
     session.flush()   # the order's own lines may not be written yet
     needs = order_needs(session, order)
@@ -163,24 +196,28 @@ def _handled(req: StockRequest, user_id: int | None, reply: str) -> None:
         req.reply = str(reply).strip()[:300]
 
 
+def _check_open(req: StockRequest) -> None:
+    if req.status not in ("pending", "ordering"):
+        raise ValueError("this request has already been dealt with")
+
+
 def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | None,
          reply: str = "") -> Transfer:
-    """Send the request from a shop's stock (normally the head office's): an
-    in-transit transfer to the asking shop."""
-    if req.status not in OPEN:
-        raise ValueError("this request has already been dealt with")
+    """Send the request from another shop's stock: an in-transit transfer to
+    the asking shop."""
+    _check_open(req)
     src = session.get(Shop, from_shop)
     if not src or not src.active:
-        raise ValueError("pick the location to send it from")
+        raise ValueError("pick the shop to send it from")
     if src.id == req.shop_id:
         raise ValueError("the goods cannot be sent from the shop that asked for them")
-    have = stock_map(session, shop_id=src.id)
+    have = available_map(session, src.id)
     lines = lines_of(session, req.id)
     for ln in lines:
         if ln.qty > have.get(ln.product_id, 0.0) + 1e-6:
             p = session.get(Product, ln.product_id)
-            raise ValueError(f"{src.name} has only {have.get(ln.product_id, 0.0):g} of "
-                             f"{p.name if p else ln.product_id} — {ln.qty:g} needed")
+            raise ValueError(f"{src.name} has only {max(have.get(ln.product_id, 0.0), 0):g} of "
+                             f"{p.name if p else ln.product_id} free to send — {ln.qty:g} needed")
         have[ln.product_id] = have.get(ln.product_id, 0.0) - ln.qty
     tr = Transfer(number=next_number(session, Transfer, "TRF"), from_shop=src.id,
                   to_shop=req.shop_id, created_by=user_id or 0,
@@ -199,19 +236,58 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
     return tr
 
 
-def mark_ordering(session: Session, req: StockRequest, *, user_id: int | None,
-                  reply: str = "") -> None:
-    if req.status != "pending":
-        raise ValueError("only a waiting request can be marked as being ordered")
+def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int,
+                        user_id: int | None, costs: dict | None = None,
+                        expected: datetime | None = None, reply: str = "") -> PurchaseOrder:
+    """Buy the request in: one purchase order, delivered to the asking shop.
+    A request for a sales order is linked to it, so the order shows the
+    purchase and its expected date."""
+    _check_open(req)
+    sup = session.get(Supplier, supplier_id) if supplier_id else None
+    if not sup:
+        raise ValueError("pick the supplier to order from")
+    costs = costs or {}
+    lines = lines_of(session, req.id)
+    if not lines:
+        raise ValueError("this request has no lines")
+
+    def cost_of(ln):
+        raw = costs.get(ln.id)
+        if raw not in (None, ""):
+            try:
+                c = float(raw)
+            except (TypeError, ValueError):
+                raise ValueError("enter the cost as a number")
+            if c < 0:
+                raise ValueError("the cost cannot be below 0")
+            return c
+        p = session.get(Product, ln.product_id)
+        return float(p.cost or 0.0) if p else 0.0
+
+    order = session.get(SalesOrder, req.order_id) if req.order_id else None
+    if order and all(ln.so_line_id for ln in lines):
+        from .procurement import create_purchases_for_order
+        pos = create_purchases_for_order(session, order=order, user_id=user_id or 0, selections=[
+            {"so_line_id": ln.so_line_id, "supplier_id": sup.id, "qty": ln.qty,
+             "unit_cost": cost_of(ln), "expected": expected} for ln in lines])
+        if not pos:
+            raise ValueError("the sales order lines behind this request are gone")
+        po = pos[0]
+    else:
+        from .purchasing import create_po
+        po = create_po(session, shop_id=req.shop_id, supplier_id=sup.id, user_id=user_id or 0,
+                       lines=[{"product_id": ln.product_id, "qty": ln.qty, "unit_cost": cost_of(ln)}
+                              for ln in lines],
+                       note=f"Stock request {req.number}", expected=expected)
     with txn() as t:
-        req.status = "ordering"
+        req.status, req.po_id = "ordered", po.id
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
+    return po
 
 
 def reject(session: Session, req: StockRequest, *, user_id: int | None, reply: str) -> None:
-    if req.status not in OPEN:
-        raise ValueError("this request has already been dealt with")
+    _check_open(req)
     if not str(reply or "").strip():
         raise ValueError("say why the request is rejected, so the shop knows")
     with txn() as t:
@@ -221,13 +297,78 @@ def reject(session: Session, req: StockRequest, *, user_id: int | None, reply: s
 
 
 def cancel(session: Session, req: StockRequest, *, user_id: int | None) -> None:
-    """The asking shop withdraws a request the head office has not sent."""
-    if req.status not in OPEN:
-        raise ValueError("only a request that has not been sent can be cancelled")
+    """The asking shop withdraws a request the head office has not acted on."""
+    if req.status not in ("pending", "ordering"):
+        raise ValueError("only a request the head office has not acted on can be cancelled")
     with txn() as t:
         req.status = "cancelled"
         req.handled_by, req.handled_at = user_id, datetime.utcnow()
         capture(session, req, "update", t)
+
+
+# ------------------------------------------------------------------ arrival
+def receive_transfer(session: Session, tr: Transfer) -> None:
+    """The goods of a transfer arrived: they leave the sending shop and enter
+    the receiving one. Raises ValueError when the sender no longer has them."""
+    if tr.status != "in_transit":
+        raise ValueError("this transfer is not on the way")
+    lines = session.execute(select(TransferLine).where(TransferLine.transfer_id == tr.id)).scalars().all()
+    src_qty = stock_map(session, shop_id=tr.from_shop)
+    for ln in lines:
+        have = src_qty.get(ln.product_id, 0.0)
+        if ln.qty > have + 1e-6:
+            p = session.get(Product, ln.product_id)
+            raise ValueError(f"the sending shop no longer has {ln.qty:g} of "
+                             f"{p.name if p else ln.product_id} — ask the head office")
+        src_qty[ln.product_id] = have - ln.qty
+    with txn() as t:
+        for ln in lines:
+            session.add(StockMove(product_id=ln.product_id, shop_id=tr.from_shop, qty=-ln.qty,
+                                  unit_cost=ln.unit_cost, reason="transfer_out",
+                                  ref_type="transfer", ref_id=tr.id, ref_uuid=tr.uuid))
+            session.add(StockMove(product_id=ln.product_id, shop_id=tr.to_shop, qty=ln.qty,
+                                  unit_cost=ln.unit_cost, reason="transfer_in",
+                                  ref_type="transfer", ref_id=tr.id, ref_uuid=tr.uuid))
+        tr.status = "received"
+        tr.received_at = datetime.utcnow()
+        capture(session, tr, "update", t)
+        transfer_received(session, tr, t)
+
+
+def receive_po(session: Session, po: PurchaseOrder, user_id: int | None = None):
+    """Everything still due on a purchase order arrived at its shop."""
+    from .purchasing import receive_grn
+    due: dict[int, list] = {}
+    for pl in session.execute(select(POLine).where(POLine.po_id == po.id).order_by(POLine.id)).scalars():
+        left = max(float(pl.qty or 0.0) - float(pl.received_qty or 0.0), 0.0)
+        if left > 1e-9:
+            row = due.setdefault(pl.product_id, [0.0, 0.0])
+            row[0] += left
+            row[1] += left * float(pl.unit_cost or 0.0)
+    if not due:
+        raise ValueError("everything on this purchase order has already arrived")
+    grn = receive_grn(session, po_id=po.id, supplier_id=po.supplier_id, shop_id=po.shop_id,
+                      lines=[{"product_id": pid, "qty": q, "unit_cost": round(v / q, 4)}
+                             for pid, (q, v) in due.items()],
+                      note="Received at the shop")
+    po_received(session, po)
+    return grn
+
+
+def receive(session: Session, req: StockRequest, user_id: int | None = None) -> None:
+    """The asking shop confirms the goods of its request arrived."""
+    if req.status == "sent" and req.transfer_id:
+        tr = session.get(Transfer, req.transfer_id)
+        if not tr:
+            raise ValueError("the transfer for this request is gone")
+        receive_transfer(session, tr)
+    elif req.status == "ordered" and req.po_id:
+        po = session.get(PurchaseOrder, req.po_id)
+        if not po:
+            raise ValueError("the purchase order for this request is gone")
+        receive_po(session, po, user_id)
+    else:
+        raise ValueError("nothing is on the way for this request")
 
 
 def transfer_received(session: Session, transfer: Transfer, t=None) -> None:
@@ -238,3 +379,18 @@ def transfer_received(session: Session, transfer: Transfer, t=None) -> None:
         req.status = "received"
         if t is not None:
             capture(session, req, "update", t)
+
+
+def po_received(session: Session, po: PurchaseOrder) -> None:
+    """Called after goods arrive on a purchase order: once all of it is in,
+    the requests it was ordered for are done."""
+    session.flush()
+    if po.status not in ("received", "closed"):
+        return
+    rows = session.execute(select(StockRequest).where(
+        StockRequest.po_id == po.id, StockRequest.status == "ordered")).scalars().all()
+    if rows:
+        with txn() as t:
+            for req in rows:
+                req.status = "received"
+                capture(session, req, "update", t)

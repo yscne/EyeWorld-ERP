@@ -307,7 +307,6 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..models import Patient
     patient = db.get(Patient, order.patient_id) if order.patient_id else None
     from ..services import stock_requests as req_svc
-    ho = req_svc.head_office(db)
     return render(request, "order_view.html",
                   {"user": user, "order": order, "lines": lines, "cust": cust,
                    "shop": db.get(Shop, order.shop_id),
@@ -321,8 +320,8 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "patient": patient,
                    "patient_age": cust_svc.age_years(patient.birth_date) if patient else None,
                    "requests": req_svc.for_order(db, order.id),
-                   "stock_needs": bool(ho and order.shop_id != ho.id
-                                       and order.status in ("open", "partial")
+                   "req_labels": req_svc.STATUS_LABEL,
+                   "stock_needs": bool(order.status in ("open", "partial")
                                        and req_svc.order_needs(db, order)),
                    "lab_job": lab_job, "lab_stages": order_svc.LAB_STAGES,
                    "lab_overdue": bool(lab_job and lab_job.promised_on

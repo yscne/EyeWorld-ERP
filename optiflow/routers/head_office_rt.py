@@ -1,4 +1,5 @@
-"""Head office: shops' stock requests, sending stock out, shop-to-shop moves."""
+"""Head office: the person who answers every shop's stock requests, orders from
+suppliers and moves stock between shops. Shops ask on Stock Requests."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -7,22 +8,19 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Product, SalesOrder, Shop, StockRequest, User
+from ..models import (Customer, Patient, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
+                      StockRequest, Supplier, Transfer, TransferLine, User)
 from ..services import stock_requests as req_svc
 from ..services.common import stock_by_shop
-from ..web import (parse_lines_json, posted_shop_id, redirect, render, require_shop,
+from ..web import (parse_date, parse_lines_json, posted_shop_id, redirect, render, require_shop,
                    shop_context)
 
 router = APIRouter()
 
 
-def _ho_or_403(db: Session, user) -> Shop:
-    ho = req_svc.head_office(db)
-    if not ho:
-        raise HTTPException(409, "There is no head office yet. Set it up on the Head Office page.")
-    if not req_svc.is_head_office_user(user, ho) or not auth.has_perm(user, "transfers"):
-        raise HTTPException(403, "Only head office staff can deal with stock requests.")
-    return ho
+def _ho_or_403(user) -> None:
+    if not req_svc.is_head_office_user(user):
+        raise HTTPException(403, "Only the head office can deal with the shops' stock requests.")
 
 
 def _req_or_404(db: Session, rid: int) -> StockRequest:
@@ -32,24 +30,53 @@ def _req_or_404(db: Session, rid: int) -> StockRequest:
     return req
 
 
-def _rows(db: Session, reqs: list[StockRequest]) -> list[dict]:
-    """Each request with its lines, product names and stock everywhere."""
-    shop_ids = [s.id for s in db.execute(select(Shop).where(Shop.active == True)).scalars()]  # noqa: E712
+def _active_shops(db: Session) -> list[Shop]:
+    return list(db.execute(select(Shop).where(Shop.active == True).order_by(Shop.id)).scalars())  # noqa: E712
+
+
+def _free_stock(db: Session, shop_ids: list[int]) -> dict:
+    """Stock each shop can still give: on hand minus what is on its way out."""
     stock = stock_by_shop(db, shop_ids)
+    for (sid, pid), q in req_svc.in_transit_out(db).items():
+        if sid in stock:
+            stock[sid][pid] = stock[sid].get(pid, 0.0) - q
+    return stock
+
+
+def _rows(db: Session, reqs: list[StockRequest], with_buying: bool = False) -> list[dict]:
+    """Each request with its lines, lens powers, free stock in every shop and,
+    for the head office, a supplier and cost to order it at."""
+    from ..services import procurement
+    shop_ids = [s.id for s in _active_shops(db)]
+    stock = _free_stock(db, shop_ids)
     users = {u.id: u.full_name or u.username for u in db.execute(select(User)).scalars()}
     out = []
     for r in reqs:
         lines = []
         for ln in req_svc.lines_of(db, r.id):
             p = db.get(Product, ln.product_id)
-            lines.append({"line": ln, "product": p,
-                          "stock": {sid: stock.get(sid, {}).get(ln.product_id, 0.0) for sid in shop_ids}})
-        # locations that could send the whole request right now
+            so_line = db.get(SalesOrderLine, ln.so_line_id) if ln.so_line_id else None
+            row = {"line": ln, "product": p, "lens": req_svc.lens_text(so_line),
+                   "stock": {sid: stock.get(sid, {}).get(ln.product_id, 0.0) for sid in shop_ids}}
+            if with_buying:
+                last = procurement.last_cost(db, ln.product_id)
+                row["cost"] = last if last is not None else (p.cost if p else 0.0)
+            lines.append(row)
+        # shops that could send the whole request right now
         can_send = [sid for sid in shop_ids if sid != r.shop_id and lines and all(
             x["stock"].get(sid, 0.0) + 1e-6 >= x["line"].qty for x in lines)]
-        out.append({"req": r, "lines": lines, "can_send": can_send,
-                    "order": db.get(SalesOrder, r.order_id) if r.order_id else None,
-                    "by": users.get(r.created_by, ""), "handled": users.get(r.handled_by, "")})
+        order = db.get(SalesOrder, r.order_id) if r.order_id else None
+        cust = db.get(Customer, order.customer_id) if order and order.customer_id else None
+        patient = db.get(Patient, order.patient_id) if order and order.patient_id else None
+        x = {"req": r, "lines": lines, "can_send": can_send, "order": order,
+             "customer": cust, "patient": patient,
+             "po": db.get(PurchaseOrder, r.po_id) if r.po_id else None,
+             "transfer": db.get(Transfer, r.transfer_id) if r.transfer_id else None,
+             "by": users.get(r.created_by, ""), "handled": users.get(r.handled_by, "")}
+        if with_buying and lines:
+            cands = procurement.supplier_candidates(db, lines[0]["line"].product_id)
+            x["supplier_id"] = cands[0].id if cands else None
+        out.append(x)
     return out
 
 
@@ -57,34 +84,36 @@ def _rows(db: Session, reqs: list[StockRequest]) -> list[dict]:
 @router.get("/head-office")
 def head_office_page(request: Request, user=Depends(auth.require_perm("transfers")),
                      db: Session = Depends(get_main_session)):
-    ho = req_svc.head_office(db)
-    shops = list(db.execute(select(Shop).where(Shop.active == True).order_by(Shop.id)).scalars())  # noqa: E712
-    ctx = {"user": user, "ho": ho, "shops": shops, "all_shops": {s.id: s for s in shops},
-           "labels": req_svc.STATUS_LABEL, "page_title": "Head Office"}
-    if not ho:
-        return render(request, "head_office.html", {**ctx, "setup": True})
-    _ho_or_403(db, user)
+    _ho_or_403(user)
+    shops = _active_shops(db)
     reqs = list(db.execute(select(StockRequest).order_by(StockRequest.id.desc()).limit(300)).scalars())
-    open_rows = _rows(db, [r for r in reqs if r.status in req_svc.OPEN])
+    open_rows = _rows(db, [r for r in reqs if r.status in ("pending", "ordering")], with_buying=True)
     open_rows.sort(key=lambda x: x["req"].id)   # oldest first: first come, first served
+    moving = list(db.execute(select(Transfer).where(Transfer.status == "in_transit")
+                             .order_by(Transfer.id.desc())).scalars())
+    tr_lines = {}
+    for tl in db.execute(select(TransferLine).where(
+            TransferLine.transfer_id.in_([t.id for t in moving] or [0]))).scalars():
+        p = db.get(Product, tl.product_id)
+        tr_lines.setdefault(tl.transfer_id, []).append(f"{tl.qty:g} × {p.name if p else tl.product_id}")
     return render(request, "head_office.html", {
-        **ctx, "setup": False, "open_rows": open_rows,
-        "sent_rows": _rows(db, [r for r in reqs if r.status == "sent"]),
-        "done_rows": _rows(db, [r for r in reqs if r.status not in req_svc.ACTIVE][:30]),
-    })
+        "user": user, "shops": shops, "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
+        "labels": req_svc.STATUS_LABEL,
+        "suppliers": db.execute(select(Supplier).where(Supplier.active == True)  # noqa: E712
+                                .order_by(Supplier.name)).scalars().all(),
+        "open_rows": open_rows,
+        "way_rows": _rows(db, [r for r in reqs if r.status in ("sent", "ordered")]),
+        "done_rows": _rows(db, [r for r in reqs if r.status not in req_svc.ACTIVE + ("ordering",)][:30]),
+        "moving": moving, "tr_lines": tr_lines,
+        "page_title": "Head Office"})
 
 
-@router.post("/head-office/setup")
-async def head_office_setup(request: Request, user=Depends(auth.require_user),
-                            db: Session = Depends(get_main_session)):
-    if user.role != "admin":
-        raise HTTPException(403, "Only an administrator can set up the head office.")
+async def _ho_action(request: Request, rid: int, user, db: Session, act) -> object:
+    _ho_or_403(user)
+    req = _req_or_404(db, rid)
     form = await request.form()
-    raw = str(form.get("shop_id") or "")
     try:
-        req_svc.set_head_office(db, shop_id=int(raw) if raw.isdigit() else None,
-                                name=form.get("name", ""), address=form.get("address", ""),
-                                phone=form.get("phone", ""))
+        act(req, form)
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e))
@@ -92,65 +121,53 @@ async def head_office_setup(request: Request, user=Depends(auth.require_user),
     return redirect("/head-office")
 
 
-@router.post("/stock-requests/{rid}/send")
-async def request_send(rid: int, request: Request, user=Depends(auth.require_user),
+@router.post("/head-office/requests/{rid}/send")
+async def request_send(rid: int, request: Request, user=Depends(auth.require_perm("transfers")),
                        db: Session = Depends(get_main_session)):
-    _ho_or_403(db, user)
-    req = _req_or_404(db, rid)
-    form = await request.form()
-    raw = str(form.get("from_shop") or "")
-    try:
+    def act(req, form):
+        raw = str(form.get("from_shop") or "")
         req_svc.send(db, req, from_shop=int(raw) if raw.isdigit() else 0,
                      user_id=user.id, reply=form.get("reply", ""))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(409, str(e))
-    db.commit()
-    return redirect("/head-office")
+    return await _ho_action(request, rid, user, db, act)
 
 
-@router.post("/stock-requests/{rid}/ordering")
-async def request_ordering(rid: int, request: Request, user=Depends(auth.require_user),
-                           db: Session = Depends(get_main_session)):
-    _ho_or_403(db, user)
-    req = _req_or_404(db, rid)
-    form = await request.form()
-    try:
-        req_svc.mark_ordering(db, req, user_id=user.id, reply=form.get("reply", ""))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(409, str(e))
-    db.commit()
-    return redirect("/head-office")
+@router.post("/head-office/requests/{rid}/order")
+async def request_order(rid: int, request: Request, user=Depends(auth.require_perm("purchasing")),
+                        db: Session = Depends(get_main_session)):
+    def act(req, form):
+        raw = str(form.get("supplier_id") or "")
+        costs = {}
+        for ln in req_svc.lines_of(db, req.id):
+            costs[ln.id] = form.get(f"cost_{ln.id}")
+        try:
+            expected = parse_date(form.get("expected"))
+        except ValueError:
+            raise ValueError("enter the expected date as dd/mm/yyyy")
+        req_svc.order_from_supplier(db, req, supplier_id=int(raw) if raw.isdigit() else 0,
+                                    user_id=user.id, costs=costs, expected=expected,
+                                    reply=form.get("reply", ""))
+    return await _ho_action(request, rid, user, db, act)
 
 
-@router.post("/stock-requests/{rid}/reject")
-async def request_reject(rid: int, request: Request, user=Depends(auth.require_user),
+@router.post("/head-office/requests/{rid}/reject")
+async def request_reject(rid: int, request: Request, user=Depends(auth.require_perm("transfers")),
                          db: Session = Depends(get_main_session)):
-    _ho_or_403(db, user)
-    req = _req_or_404(db, rid)
-    form = await request.form()
-    try:
+    def act(req, form):
         req_svc.reject(db, req, user_id=user.id, reply=form.get("reply", ""))
-    except ValueError as e:
-        db.rollback()
-        raise HTTPException(409, str(e))
-    db.commit()
-    return redirect("/head-office")
+    return await _ho_action(request, rid, user, db, act)
 
 
 # ------------------------------------------------------------- shop side
 @router.get("/stock-requests")
 def requests_page(request: Request, user=Depends(auth.require_perm("pos")),
                   db: Session = Depends(get_main_session)):
-    ho = req_svc.head_office(db)
     stmt = select(StockRequest).order_by(StockRequest.id.desc()).limit(200)
     if user.shop_id:
         stmt = stmt.where(StockRequest.shop_id == user.shop_id)
     return render(request, "stock_requests.html", {
-        "user": user, "ho": ho, "rows": _rows(db, list(db.execute(stmt).scalars())),
+        "user": user, "rows": _rows(db, list(db.execute(stmt).scalars())),
         "labels": req_svc.STATUS_LABEL,
-        "is_ho": req_svc.is_head_office_user(user, ho),
+        "is_ho": req_svc.is_head_office_user(user),
         "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
         "page_title": "Stock Requests"})
 
@@ -158,20 +175,12 @@ def requests_page(request: Request, user=Depends(auth.require_perm("pos")),
 @router.get("/stock-requests/new")
 def request_new(request: Request, user=Depends(auth.require_perm("pos")),
                 db: Session = Depends(get_main_session)):
-    ho = req_svc.head_office(db)
-    if not ho:
-        return redirect("/head-office" if user.role == "admin" else "/stock-requests")
     ctx = shop_context(request, db, user, "reqForm")
-    ctx["shops"] = [s for s in ctx["shops"] if s.id != ho.id]
-    if not ctx["shops"]:
-        raise HTTPException(409, "The head office does not request stock from itself.")
-    if ctx["shop_id"] == ho.id:
-        ctx["shop_id"] = ctx["shops"][0].id
     products = db.execute(select(Product).where(Product.active == True, Product.kind != "service")  # noqa: E712
                           .order_by(Product.name)).scalars().all()
-    others = db.execute(select(Shop).where(Shop.active == True).order_by(Shop.id)).scalars().all()  # noqa: E712
+    others = _active_shops(db)
     return render(request, "stock_request_new.html", {
-        "user": user, **ctx, "ho": ho, "others": others,
+        "user": user, **ctx, "others": others,
         "prods": [{"id": p.id, "name": p.name, "sku": p.sku} for p in products],
         "stock": stock_by_shop(db, [s.id for s in others]),
         "page_title": "New Stock Request"})
@@ -196,12 +205,27 @@ async def request_create(request: Request, user=Depends(auth.require_perm("pos")
 
 
 @router.post("/stock-requests/{rid}/cancel")
-def request_cancel(rid: int, user=Depends(auth.require_user),
+def request_cancel(rid: int, user=Depends(auth.require_perm("pos")),
                    db: Session = Depends(get_main_session)):
     req = _req_or_404(db, rid)
     require_shop(user, req.shop_id)
     try:
         req_svc.cancel(db, req, user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/stock-requests")
+
+
+@router.post("/stock-requests/{rid}/receive")
+def request_receive(rid: int, user=Depends(auth.require_perm("pos")),
+                    db: Session = Depends(get_main_session)):
+    """The asking shop confirms its goods arrived, sent from a shop or bought in."""
+    req = _req_or_404(db, rid)
+    require_shop(user, req.shop_id)
+    try:
+        req_svc.receive(db, req, user.id)
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e))

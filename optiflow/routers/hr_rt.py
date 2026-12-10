@@ -113,11 +113,12 @@ def transfers(request: Request, user=Depends(auth.require_user), db: Session = D
     rows = db.execute(select(Transfer).order_by(Transfer.id.desc()).limit(100)).scalars().all()
     shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
     return render(request, "transfers.html", {"user": user, "rows": rows, "shops": shops,
+                                              "can_move": auth.has_perm(user, "transfers"),
                                               "page_title": "Inter-shop Transfers"})
 
 
 @router.get("/transfers/new")
-def transfer_new(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+def transfer_new(request: Request, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
     products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
     ctx = shop_context(request, db, user)
     return render(request, "transfer_new.html", {"user": user, **ctx, "products": products,
@@ -126,7 +127,7 @@ def transfer_new(request: Request, user=Depends(auth.require_user), db: Session 
 
 
 @router.post("/transfers/new")
-async def transfer_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+async def transfer_create(request: Request, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
     """A user tied to one shop sends only from it, to any other shop."""
     form = await request.form()
     lines = parse_lines_json(form.get("lines"))
@@ -145,13 +146,17 @@ async def transfer_create(request: Request, user=Depends(auth.require_user), db:
         db.add(tr)
         db.flush()
         total = 0.0
-        qty_map = stock_map(db, shop_id=src)
+        # stock already on its way out of the shop is promised elsewhere
+        from ..services.stock_requests import available_map
+        qty_map = available_map(db, src)
         for ln in lines:
             pid = int(ln["product_id"])
             q = float(ln["qty"])
             have = qty_map.get(pid, 0.0)
-            if q <= 0 or q > have:
-                raise HTTPException(400, f"insufficient stock at source shop for product {pid}")
+            if q <= 0 or q > have + 1e-6:
+                p = db.get(Product, pid)
+                raise HTTPException(400, f"{p.name if p else pid}: only {max(have, 0):g} free to send "
+                                         f"at that shop (stock already on the way out is not counted)")
             qty_map[pid] = have - q
             p = db.get(Product, pid)
             db.add(TransferLine(transfer_id=tr.id, product_id=pid, qty=q, unit_cost=p.cost))
@@ -167,26 +172,12 @@ def transfer_receive(tid: int, user=Depends(auth.require_user), db: Session = De
     if not tr or tr.status != "in_transit":
         raise HTTPException(400, "not in transit")
     require_shop(user, tr.to_shop)     # the shop the goods arrive at confirms them
-    lines = db.execute(select(TransferLine).where(TransferLine.transfer_id == tid)).scalars().all()
-    src_qty = stock_map(db, shop_id=tr.from_shop)
-    for ln in lines:
-        have = src_qty.get(ln.product_id, 0.0)
-        if ln.qty > have + 1e-6:
-            raise HTTPException(409, f"insufficient stock at source shop for product {ln.product_id}")
-        src_qty[ln.product_id] = have - ln.qty
-    with txn() as t:
-        for ln in lines:
-            db.add(StockMove(product_id=ln.product_id, shop_id=tr.from_shop, qty=-ln.qty,
-                             unit_cost=ln.unit_cost, reason="transfer_out",
-                             ref_type="transfer", ref_id=tr.id, ref_uuid=tr.uuid))
-            db.add(StockMove(product_id=ln.product_id, shop_id=tr.to_shop, qty=ln.qty,
-                             unit_cost=ln.unit_cost, reason="transfer_in",
-                             ref_type="transfer", ref_id=tr.id, ref_uuid=tr.uuid))
-        tr.status = "received"
-        tr.received_at = datetime.utcnow()
-        capture(db, tr, "update", t)
-        from ..services.stock_requests import transfer_received
-        transfer_received(db, tr, t)
+    from ..services.stock_requests import receive_transfer
+    try:
+        receive_transfer(db, tr)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
     db.commit()
     return redirect("/transfers")
 

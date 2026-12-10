@@ -1153,8 +1153,9 @@ class TransferLine(Base):
 
 
 class StockRequest(Base):
-    """A shop asks the head office for stock. The head office sends it from its
-    own stock or from another shop (a Transfer), or orders it in first."""
+    """A shop asks the head office for stock. The head office sends it from
+    another shop (a Transfer) or orders it from a supplier (a PurchaseOrder
+    delivered to the shop)."""
     __tablename__ = "stock_requests"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
@@ -1162,10 +1163,11 @@ class StockRequest(Base):
     shop_id: Mapped[int] = mapped_column(Integer, index=True)          # the shop asking
     from_shop: Mapped[int | None] = mapped_column(Integer, nullable=True)  # where it is sent from
     order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # sales order behind it
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|ordering|sent|received|rejected|cancelled
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|sent|ordered|received|rejected|cancelled
     note: Mapped[str] = mapped_column(String(300), default="")        # from the shop
     reply: Mapped[str] = mapped_column(String(300), default="")       # from the head office
     transfer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    po_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     handled_by: Mapped[int | None] = mapped_column(Integer, nullable=True)

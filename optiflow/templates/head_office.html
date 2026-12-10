@@ -2,58 +2,45 @@
 {% from "_stock_request.html" import req_card %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  {% if ho %}<span class="sub">{{ ho.code }} · {{ ho.name }}</span>
   <a class="btn sm secondary" href="/transfers/new">Move stock between shops</a>
-  <a class="btn sm secondary" href="/purchasing/new">Order from a supplier</a>{% endif %}
+  <a class="btn sm secondary" href="/purchasing/new">New purchase order</a>
 </h1>
 
-{% if setup %}
-<div class="card" style="max-width:720px">
-  <h3>Set up the head office</h3>
-  <p class="muted">The head office receives every shop's stock requests. It sends the goods from its own stock or from another shop, or orders them in from a supplier first.</p>
-  {% if user.role == 'admin' %}
-  <form method="post" action="/head-office/setup" class="mt">
-    <div class="form-row">
-      <div class="field"><label for="hoName">New head office — name</label><input id="hoName" name="name" maxlength="120" value="Head Office"></div>
-      <div class="field"><label for="hoPhone">Phone</label><input id="hoPhone" name="phone" maxlength="40"></div>
-    </div>
-    <div class="field"><label for="hoAddr">Address</label><input id="hoAddr" name="address" maxlength="200"></div>
-    <details class="mt"><summary class="muted">Or use one of the existing locations as the head office</summary>
-      <div class="field mt"><label for="hoShop">Location</label><select id="hoShop" name="shop_id"><option value="">— make a new one (above) —</option>
-        {% for s in shops %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select></div>
-    </details>
-    <div class="actions mt"><button class="btn primary">Set up head office</button></div>
-  </form>
-  {% else %}
-  <div class="callout info">Ask an administrator to set up the head office.</div>
-  {% endif %}
-</div>
-{% else %}
-
-<div class="ho-tabs" role="tablist">
+<nav class="ho-tabs" aria-label="Sections">
   <a href="#waiting" class="ho-tab">Waiting <b>{{ open_rows|length }}</b></a>
-  <a href="#on-the-way" class="ho-tab">On the way <b>{{ sent_rows|length }}</b></a>
+  <a href="#on-the-way" class="ho-tab">On the way <b>{{ way_rows|length + moving|length }}</b></a>
   <a href="#done" class="ho-tab">Done</a>
-</div>
+</nav>
 
 <section id="waiting">
 <h2 class="ho-h">Waiting for you</h2>
 {% for x in open_rows %}
-{% call(x) req_card(x, all_shops, labels, show_stock=True) %}
+{% call(x) req_card(x, all_shops, labels, show_stock=True, show_cost=True) %}
   {% set r = x.req %}
-  <form method="post" class="req-actions" autocomplete="off">
-    <div class="field"><label for="from{{ r.id }}">Send from</label>
-      <select id="from{{ r.id }}" name="from_shop">
-        {% set pref = r.from_shop or ho.id %}
-        {% for sid, s in all_shops.items() if s.active and sid != r.shop_id %}
-        <option value="{{ sid }}"{% if sid == pref %} selected{% endif %}>{{ s.name }}{% if sid not in x.can_send %} — not enough stock{% endif %}</option>
+  <form method="post" class="req-do" autocomplete="off">
+    <div class="req-do-row">
+      <span class="req-do-what">Send from a shop</span>
+      <select name="from_shop" aria-label="Shop to send from">
+        {% set pref = r.from_shop if r.from_shop in x.can_send else (x.can_send[0] if x.can_send else none) %}
+        {% for s in shops if s.id != r.shop_id %}
+        <option value="{{ s.id }}"{% if s.id == pref %} selected{% endif %}{% if s.id not in x.can_send %} disabled{% endif %}>{{ s.code }} · {{ s.name }}{% if s.id not in x.can_send %} — not enough{% endif %}</option>
         {% endfor %}
-      </select></div>
-    <div class="field req-reply-in"><label for="reply{{ r.id }}">Reply to the shop</label><input id="reply{{ r.id }}" name="reply" maxlength="300" placeholder="optional — needed to reject"></div>
-    <div class="req-btns">
-      <button class="btn primary sm" formaction="/stock-requests/{{ r.id }}/send">Send now</button>
-      {% if r.status == 'pending' %}<button class="btn secondary sm" formaction="/stock-requests/{{ r.id }}/ordering" title="You are buying it in; send it once it arrives">Ordering it in</button>{% endif %}
-      <button class="btn secondary sm danger-txt" formaction="/stock-requests/{{ r.id }}/reject">Reject</button>
+      </select>
+      <button class="btn primary sm" formaction="/head-office/requests/{{ r.id }}/send"{% if not x.can_send %} disabled title="No shop has all of it free to send"{% endif %}>Send</button>
+    </div>
+    <div class="req-do-row">
+      <span class="req-do-what">Order from supplier</span>
+      <select name="supplier_id" aria-label="Supplier">
+        {% if not suppliers %}<option value="">No suppliers yet</option>{% endif %}
+        {% for s in suppliers %}<option value="{{ s.id }}"{% if s.id == x.supplier_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+      </select>
+      <input type="date" name="expected" aria-label="Expected delivery" title="Expected delivery">
+      {% for l in x.lines %}<input type="hidden" name="cost_{{ l.line.id }}" value="{{ '%.2f' % (l.cost or 0) }}" data-cost-for="{{ l.line.id }}">{% endfor %}
+      <button class="btn secondary sm" formaction="/head-office/requests/{{ r.id }}/order"{% if not suppliers %} disabled{% endif %}>Order</button>
+    </div>
+    <div class="req-do-row">
+      <input name="reply" maxlength="300" placeholder="Note to the shop (needed to reject)" aria-label="Note to the shop">
+      <button class="btn secondary sm danger-txt" formaction="/head-office/requests/{{ r.id }}/reject">Reject</button>
     </div>
   </form>
 {% endcall %}
@@ -64,13 +51,37 @@
 
 <section id="on-the-way">
 <h2 class="ho-h">On the way to the shops</h2>
-<p class="muted small">Sent as a transfer; the shop confirms it on the Transfers page when it arrives.</p>
-{% for x in sent_rows %}{{ req_card(x, all_shops, labels) }}{% else %}<div class="card"><div class="empty">Nothing on the way.</div></div>{% endfor %}
+<p class="muted small">The shop receives the goods when they arrive; the request is then done.</p>
+{% for x in way_rows %}{{ req_card(x, all_shops, labels) }}{% endfor %}
+{% set loose = moving | rejectattr('id', 'in', way_rows | map(attribute='req.transfer_id') | list) | list %}
+{% if loose %}
+<div class="card">
+  <h3>Stock moves on the way</h3>
+  <table class="tbl"><thead><tr><th>Transfer</th><th>From</th><th>To</th><th>Goods</th><th>Sent</th></tr></thead><tbody>
+  {% for t in loose %}
+  <tr><td class="mono">{{ t.number }}</td>
+      <td>{{ all_shops[t.from_shop].code if t.from_shop in all_shops else t.from_shop }}</td>
+      <td>{{ all_shops[t.to_shop].code if t.to_shop in all_shops else t.to_shop }}</td>
+      <td class="small">{{ tr_lines.get(t.id, [])|join(', ') }}</td>
+      <td class="muted small">{{ t.sent_at.strftime('%d/%m/%Y') }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+{% if not way_rows and not loose %}<div class="card"><div class="empty">Nothing on the way.</div></div>{% endif %}
 </section>
 
 <section id="done">
 <h2 class="ho-h">Done recently</h2>
 {% for x in done_rows %}{{ req_card(x, all_shops, labels) }}{% else %}<div class="card"><div class="empty">Nothing yet.</div></div>{% endfor %}
 </section>
-{% endif %}
+<script>
+// costs typed on a request's lines go with its "Order" button
+document.querySelectorAll('.req-card').forEach(card => {
+  card.querySelectorAll('input[data-cost-line]').forEach(inp => {
+    const hidden = card.querySelector('input[data-cost-for="' + inp.dataset.costLine + '"]');
+    if (hidden) inp.addEventListener('input', () => { hidden.value = inp.value; });
+  });
+});
+</script>
 {% endblock %}

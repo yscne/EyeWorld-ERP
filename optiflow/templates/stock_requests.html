@@ -2,24 +2,22 @@
 {% from "_stock_request.html" import req_card %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  {% if ho %}<a class="btn primary" href="/stock-requests/new">+ New request</a>{% endif %}
+  <a class="btn primary" href="/stock-requests/new">+ New request</a>
   {% if is_ho %}<a class="btn secondary" href="/head-office">Head Office page</a>{% endif %}
 </h1>
-{% if not ho %}
-<div class="callout info">There is no head office yet{% if user.role == 'admin' %} — <a href="/head-office">set it up</a>{% else %}. Ask an administrator to set it up{% endif %}. Shops send their stock requests to it.</div>
-{% else %}
-<p class="muted">Requests go to <b>{{ ho.name }}</b>. Sales orders that need stock your shop does not have send a request on their own. When the goods are sent, confirm them on the <a href="/transfers">Transfers</a> page as they arrive.</p>
+<p class="muted small">Sales orders ask on their own when your shop is short. The head office sends the goods from another shop or orders them from a supplier; press <b>Receive</b> when they arrive.</p>
 {% for x in rows %}
 {% call(x) req_card(x, all_shops, labels) %}
-  {% if x.req.status in ('pending', 'ordering') and may_use_shop(user, x.req.shop_id) %}
+  {% set mine = may_use_shop(user, x.req.shop_id) %}
+  {% if x.req.status in ('pending', 'ordering') and mine %}
   <form method="post" action="/stock-requests/{{ x.req.id }}/cancel" class="req-actions" onsubmit="return confirm('Cancel request {{ x.req.number }}?')">
     <button class="btn sm secondary">Cancel request</button></form>
-  {% elif x.req.status == 'sent' and x.req.transfer_id %}
-  <p class="small"><a href="/transfers">Confirm it on the Transfers page when it arrives →</a></p>
+  {% elif x.req.status in ('sent', 'ordered') and mine %}
+  <form method="post" action="/stock-requests/{{ x.req.id }}/receive" class="req-actions" onsubmit="return confirm('Confirm the goods for {{ x.req.number }} arrived at the shop?')">
+    <button class="btn sm primary">Goods arrived — receive</button></form>
   {% endif %}
 {% endcall %}
 {% else %}
 <div class="card"><div class="empty">No requests yet.</div></div>
 {% endfor %}
-{% endif %}
 {% endblock %}

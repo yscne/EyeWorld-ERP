@@ -4,14 +4,14 @@
   {% include "_shop_pick.html" %}
 </h1>
 <div class="card">
-  <p class="muted">The request goes to <b>{{ ho.name }}</b>. They send it from head office stock or from another shop, or order it in, and you confirm it when it arrives.</p>
+  <p class="muted">The request goes to the head office. They send it from another shop or order it from a supplier, and you receive it when it arrives.</p>
   <form method="post" action="/stock-requests/new" id="reqForm" autocomplete="off">
     <input type="hidden" name="lines" id="linesField">
     <div class="req-form-top">
       <div class="field"><label for="fromShop">Get it from</label>
         <select name="from_shop" id="fromShop">
           <option value="">Head office decides</option>
-          {% for s in others if not s.is_head_office %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }} (another shop)</option>{% endfor %}
+          {% for s in others %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }} (another shop)</option>{% endfor %}
         </select></div>
     </div>
     <div id="lines"></div>
@@ -27,13 +27,14 @@
 (function () {
   const PRODS = {{ prods | tojson }};
   const STOCK = {{ stock | tojson }};      // shop id -> product id -> quantity
-  const HO = {{ ho.id }};
   const $ = id => document.getElementById(id);
   const at = (shop, pid) => (STOCK[shop] || {})[pid] || 0;
   let n = 0;
   function label(p) {
-    const mine = at($('shopSel').value, p.id), ho = at(HO, p.id);
-    return `${p.sku} — ${p.name}  (here ${mine} · head office ${ho})`;
+    const here = $('shopSel').value;
+    const mine = at(here, p.id);
+    const elsewhere = Object.keys(STOCK).filter(s => s !== String(here)).reduce((n, s) => n + at(s, p.id), 0);
+    return `${p.sku} — ${p.name}  (here ${mine} · other shops ${elsewhere})`;
   }
   function relabel() {
     document.querySelectorAll('#lines select').forEach(sel => {

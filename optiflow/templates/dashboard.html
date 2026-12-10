@@ -6,10 +6,11 @@
     <h1>{% set _h = now.hour %}Good {{ 'morning' if _h < 12 else ('afternoon' if _h < 17 else 'evening') }}, {{ user.username }}.</h1>
     <p class="dh-lead">Here is how the business is running — last 7 days unless noted.</p>
     <div class="dh-actions">
-      <a class="dh-btn primary" href="/pos">◱ New sale</a>
-      <a class="dh-btn" href="/exams/new">◉ Book eye exam</a>
-      <a class="dh-btn" href="/customers/new">+ Add customer</a>
-      <a class="dh-btn" href="/reports">▤ Management reports</a>
+      {% if can_open(user, "/pos") %}<a class="dh-btn primary" href="/pos">◱ New sale</a>{% endif %}
+      {% if can_open(user, "/exams/new") %}<a class="dh-btn" href="/exams/new">◉ Book eye exam</a>{% endif %}
+      {% if can_open(user, "/customers/new") %}<a class="dh-btn" href="/customers/new">+ Add customer</a>{% endif %}
+      {% if can_open(user, "/reports") %}<a class="dh-btn" href="/reports">▤ Management reports</a>{% endif %}
+      {% if can_open(user, "/head-office") %}<a class="dh-btn primary" href="/head-office">⇄ Head office requests</a>{% endif %}
       <a class="dh-btn no-print" href="/help/training.docx" download>⤓ Training guide (Word)</a>
       <a class="dh-btn ghost no-print" href="javascript:window.print()">⎙ Print / PDF</a>
     </div>

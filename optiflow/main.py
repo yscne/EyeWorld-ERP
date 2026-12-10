@@ -294,6 +294,14 @@ def create_app() -> FastAPI:
     from .seed import seed_if_empty
     seed_if_empty()
 
+    # the head office is a person now, not a shop: retire any shop marked as it
+    if not config.is_shop():
+        from .db import get_sessionmaker as _gsm
+        from .services.stock_requests import retire_head_office_shops
+        with _gsm("main")() as _db:
+            if retire_head_office_shops(_db):
+                _db.commit()
+
     # Background sync timer on shop nodes when sync.interval_sec > 0
     if config.is_shop():
         _interval = int(config.sync_config().get("interval_sec") or 0)

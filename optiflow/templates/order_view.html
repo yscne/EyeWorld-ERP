@@ -51,13 +51,14 @@ function deliverGuard(form) {
 {% if requests or stock_needs %}
 <div class="card">
   <div class="lbl-row"><h3 class="mb0">Stock from head office</h3><a class="lbl-link" href="/stock-requests">All stock requests →</a></div>
-  {% set badge = {'pending': 'warn', 'ordering': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
-  {% set rlabel = {'pending': 'Waiting for head office', 'ordering': 'Head office is ordering it', 'sent': 'Sent — on the way', 'received': 'Received', 'rejected': 'Rejected', 'cancelled': 'Cancelled'} %}
+  {% set badge = {'pending': 'warn', 'ordering': 'info', 'ordered': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
   {% for r in requests %}
-  <p class="mt"><b class="mono">{{ r.number }}</b> <span class="badge {{ badge.get(r.status, 'muted') }}">{{ rlabel.get(r.status, r.status) }}</span>
+  <p class="mt"><b class="mono">{{ r.number }}</b> <span class="badge {{ badge.get(r.status, 'muted') }}">{{ req_labels.get(r.status, r.status) }}</span>
     <span class="muted small">{{ r.created_at.strftime('%d/%m/%Y') }}</span>
     {% if r.reply %}<br><span class="muted small">Head office:</span> {{ r.reply }}{% endif %}
-    {% if r.status == 'sent' %}<br><a class="small" href="/transfers">Confirm it on the Transfers page when it arrives →</a>{% endif %}</p>
+    {% if r.status in ('sent', 'ordered') and can_change %}
+    <form method="post" action="/stock-requests/{{ r.id }}/receive" class="inline-form" onsubmit="return confirm('Confirm the goods for {{ r.number }} arrived at this shop?')">
+      <button class="btn sm primary">Goods arrived — receive</button></form>{% endif %}</p>
   {% endfor %}
   {% if stock_needs and can_change %}
   <form method="post" action="/orders/{{ order.id }}/request-stock" class="mt">
