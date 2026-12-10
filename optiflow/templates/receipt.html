@@ -29,7 +29,7 @@
     </tfoot>
   </table>
   <div class="mt">
-    {% for p in payments %}<span class="badge info">{{ p.method }} {{ p.amount|inr }}</span> {% endfor %}
+    {% for p in payments %}<span class="badge info">{{ p.method|pay_method }} {{ p.amount|inr }}</span> {% endfor %}
   </div>
   <div class="mt small">{{ total_words }}</div>
   <div class="actions mt">

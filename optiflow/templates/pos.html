@@ -5,6 +5,7 @@
   {% include "_shop_pick.html" %}
 </h1>
 
+<script>const META = {};   // product id -> {barcode, brand} for the cart</script>
 <div class="pos-layout">
   <div class="pos-main">
     <div class="card pos-shift-card" id="shiftOpenCard"{% if shop_id in shifts %} hidden{% endif %}>
@@ -29,6 +30,7 @@
       </div>
       <div class="pos-quick-grid" id="quickAdd" aria-label="Quick add">
         {% for p in products[:12] %}
+        <script>META[{{ p.id }}] = {{ {"barcode": p.barcode or p.sku, "brand": p.brand.name if p.brand else ""} | tojson }};</script>
         <button class="btn secondary pos-tile" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, stockOf({{ p.id }}), {{ p.tax_rate }})'><span>{{ p.name }}</span><small class="pos-price">{{ p.price|money }}</small></button>
         {% else %}<span class="muted">No products yet — <a href="/products">add products</a> to start selling.</span>
         {% endfor %}
@@ -46,8 +48,8 @@
       </div>
     </div>
     <div class="cart-items-wrap">
-      <table class="tbl"><thead><tr><th>Item</th><th>Qty</th><th class="num">Price</th><th></th><th></th></tr></thead>
-        <tbody id="cartBody"><tr><td colspan="5" class="empty">Cart is empty</td></tr></tbody></table>
+      <table class="tbl cart-tbl"><thead><tr><th>Barcode</th><th>Item</th><th>Brand</th><th>Qty</th><th class="num">Price</th><th></th><th></th></tr></thead>
+        <tbody id="cartBody"><tr><td colspan="7" class="empty">Cart is empty</td></tr></tbody></table>
     </div>
     <div class="cart-foot">
       <div class="cart-cust">
@@ -70,7 +72,7 @@
         <div class="cart-pair">
           <div class="field"><label>Served by</label>
             <select id="sellerSel"><option value="">— none —</option>
-            {% for s in sellers %}<option value="{{ s.id }}">{{ s.name }}{% if s.commission_rate %} ({{ (s.commission_rate * 100)|round(1) }}%){% endif %}</option>{% endfor %}</select>
+            {% for s in sellers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
           </div>
           <div class="field"><label>Promoter (optional)</label>
             <select id="promoSel"><option value="">— none —</option>
@@ -91,11 +93,20 @@
           <div class="row"><span>GST</span><span id="tTax" class="mono">0.00</span></div>
           <div class="row grand"><span>TOTAL</span><span id="tTotal" class="mono">0.00</span></div>
         </div>
-        <div class="pay-methods">
+        <div class="pay-head">
+          <span>Payment</span>
+          <button type="button" class="pay-split-toggle" id="splitBtn" onclick="toggleSplit()">Split payment</button>
+        </div>
+        <div class="pay-methods" id="payMethods">
           <div class="pm sel" data-m="cash" onclick="selPay(this)">Cash</div>
           <div class="pm" data-m="card" onclick="selPay(this)">Card</div>
-          <div class="pm" data-m="transfer" onclick="selPay(this)">Transfer</div>
-          <div class="pm" data-m="credit" onclick="selPay(this)">Credit</div>
+          <div class="pm" data-m="wallet" onclick="selPay(this)">Digital wallet</div>
+        </div>
+        <div class="pay-split" id="paySplit" hidden>
+          <label class="pay-split-row"><span>Cash</span><input type="number" step="0.01" min="0" data-m="cash" placeholder="0.00"></label>
+          <label class="pay-split-row"><span>Card</span><input type="number" step="0.01" min="0" data-m="card" placeholder="0.00"></label>
+          <label class="pay-split-row"><span>Digital wallet</span><input type="number" step="0.01" min="0" data-m="wallet" placeholder="0.00"></label>
+          <div class="pay-split-due" id="payDue"></div>
         </div>
         <button class="btn block" id="checkoutBtn" style="margin-top:12px;font-size:16px;padding:12px 16px" onclick="checkout()">CHECKOUT</button>
         <details class="mt" id="shiftCloseBox"{% if shop_id not in shifts %} hidden{% endif %}><summary class="muted">Close shift (cashup)</summary>
@@ -182,7 +193,11 @@ function pushLine(id, name, price, promoOff, taxRate) {
   taxRate = (taxRate === undefined || taxRate === null) ? TAX : parseFloat(taxRate);
   const ex = cart.find(i => i.id === id);
   if (ex) { ex.qty += 1; ex.disc = +((ex.unitPromo || 0) * ex.qty).toFixed(2); }
-  else { cart.push({id, name, price, qty: 1, unitPromo: promoOff, disc: promoOff, promo: promoOff > 0, taxRate}); }
+  else {
+    const m = META[id] || {};
+    cart.push({id, name, price, qty: 1, unitPromo: promoOff, disc: promoOff, promo: promoOff > 0, taxRate,
+               barcode: m.barcode || '', brand: m.brand || ''});
+  }
   renderCart();
 }
 /* Typing shows matches as you go; Enter (or a barcode scanner, which ends
@@ -197,6 +212,7 @@ async function search(addSingle = true) {
   const items = await res.json();
   if (seq !== searchSeq) return;                  // a newer search has started
   if (shop !== shopSel.value) return search(addSingle);   // shop was switched meanwhile
+  items.forEach(p => { META[p.id] = {barcode: p.barcode || p.sku, brand: p.brand || ''}; });
   items.forEach(p => { if (p.kind === 'service') SERVICES.add(p.id); else (STOCK[shop] = STOCK[shop] || {})[p.id] = p.stock; });
   const box = document.getElementById('searchResults');
   if (!items.length) { box.innerHTML = '<div class="muted">No matches</div>'; return; }
@@ -242,6 +258,42 @@ function selPay(el) {
   document.querySelectorAll('.pm').forEach(x => x.classList.remove('sel'));
   el.classList.add('sel'); payMethod = el.dataset.m;
 }
+/* ---- split payment: part cash, part card, part wallet. An empty box
+   filled on focus takes whatever is still due. */
+let splitOn = false;
+const splitInputs = () => [...document.querySelectorAll('#paySplit input')];
+function grandTotal() { return parseFloat(document.getElementById('tTotal').textContent) || 0; }
+function splitSums() {
+  const by = {}; let paid = 0;
+  splitInputs().forEach(inp => { const v = Math.max(parseFloat(inp.value) || 0, 0); by[inp.dataset.m] = v; paid += v; });
+  return {by, paid: +paid.toFixed(2)};
+}
+function toggleSplit(on) {
+  splitOn = on === undefined ? !splitOn : on;
+  document.getElementById('paySplit').hidden = !splitOn;
+  document.getElementById('payMethods').hidden = splitOn;
+  document.getElementById('splitBtn').textContent = splitOn ? 'Single payment' : 'Split payment';
+  splitInputs().forEach(inp => { inp.value = ''; });
+  if (splitOn) { const first = splitInputs().find(i => i.dataset.m === payMethod) || splitInputs()[0]; first.focus(); }
+  drawDue();
+}
+function drawDue() {
+  if (!splitOn) return;
+  const {paid} = splitSums();
+  const left = +(grandTotal() - paid).toFixed(2);
+  const due = document.getElementById('payDue');
+  due.className = 'pay-split-due' + (left > 0.009 ? ' owing' : '');
+  due.textContent = left > 0.009 ? `Still due ${left.toFixed(2)}`
+    : left < -0.009 ? `Change ${(-left).toFixed(2)}` : 'Fully paid';
+}
+splitInputs().forEach(inp => {
+  inp.addEventListener('focus', () => {
+    if (inp.value !== '') return;
+    const left = +(grandTotal() - splitSums().paid).toFixed(2);
+    if (left > 0.009) { inp.value = left.toFixed(2); drawDue(); inp.select(); }
+  });
+  inp.addEventListener('input', drawDue);
+});
 /* ---- customer: type a name or phone, pick from the matches */
 let customer = null;   // {id, name, phone, pts} or null for a walk-in
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -307,15 +359,17 @@ function shortPill(i) {   // line asks for more than the chosen shop holds
 }
 function renderCart() {
   const body = document.getElementById('cartBody');
-  if (!cart.length) { body.innerHTML = '<tr><td colspan="5" class="empty">Cart is empty</td></tr>'; }
+  if (!cart.length) { body.innerHTML = '<tr><td colspan="7" class="empty">Cart is empty</td></tr>'; }
   else {
     body.innerHTML = cart.map((i, ix) =>
-      `<tr><td>${i.name}${i.promo ? ' <span class="stock-pill promo-badge">promo −' + i.disc.toFixed(2) + '</span>' : ''}${shortPill(i)}</td>` +
+      `<tr><td class="cart-code">${esc(i.barcode || '')}</td>` +
+      `<td>${i.name}${i.promo ? ' <span class="stock-pill promo-badge">promo −' + i.disc.toFixed(2) + '</span>' : ''}${shortPill(i)}</td>` +
+      `<td class="cart-brand">${esc(i.brand || '')}</td>` +
       `<td><input type="number" min="1" step="1" value="${i.qty}" onchange="setQty(${ix}, this.value)" style="width:64px"></td>` +
       `<td class="num mono">${(i.price*i.qty - i.disc).toFixed(2)}</td>` +
       `<td><button class="btn sm secondary" onclick="openRx(${ix})">Rx</button></td>` +
       `<td><button class="btn sm danger" onclick="delLine(${ix})">x</button></td></tr>` +
-      (i.rx ? `<tr class="muted"><td colspan="5" style="font-size:12px">Rx ${i.rx.eye.toUpperCase()}: SPH ${i.rx.sph} · CYL ${i.rx.cyl} · AX ${i.rx.axis}${i.rx.add ? ' · ADD ' + i.rx.add : ''}${i.rx.dia ? ' · DIA ' + i.rx.dia : ''}${i.rx.bc ? ' · BC ' + i.rx.bc : ''}</td></tr>` : '')
+      (i.rx ? `<tr class="muted"><td colspan="7" style="font-size:12px">Rx ${i.rx.eye.toUpperCase()}: SPH ${i.rx.sph} · CYL ${i.rx.cyl} · AX ${i.rx.axis}${i.rx.add ? ' · ADD ' + i.rx.add : ''}${i.rx.dia ? ' · DIA ' + i.rx.dia : ''}${i.rx.bc ? ' · BC ' + i.rx.bc : ''}</td></tr>` : '')
     ).join('');
   }
   const disc = parseFloat(document.getElementById('tDisc').value || 0);
@@ -327,6 +381,7 @@ function renderCart() {
   document.getElementById('tSub').textContent = grossSub.toFixed(2);
   document.getElementById('tTax').textContent = tax.toFixed(2);
   document.getElementById('tTotal').textContent = (sub + tax).toFixed(2);
+  drawDue();
 }
 function setQty(ix, v){
   cart[ix].qty = Math.max(1, parseInt(v)||1);
@@ -345,11 +400,19 @@ function checkout() {
   const tax = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0) * (i.taxRate ?? TAX), 0);
   const total = sub + tax;
   if (!SHIFTS[shopSel.value]) { alert('Open a shift for this shop before checking out.'); return; }
+  let payments = [{method: payMethod, amount: +(total.toFixed(2))}];
+  if (splitOn) {
+    const {by, paid} = splitSums();
+    const due = +total.toFixed(2);
+    if (paid < due - 0.009) { alert(`The split payment is ${(due - paid).toFixed(2)} short of the total.`); return; }
+    if ((by.card || 0) + (by.wallet || 0) > due + 0.009) { alert('Card and digital wallet together cannot be more than the total — only cash can give change.'); return; }
+    payments = Object.entries(by).filter(([, a]) => a > 0.009).map(([method, a]) => ({method, amount: +a.toFixed(2)}));
+  }
   const custSel = document.getElementById('custSel').value;
   document.getElementById('cartField').value = JSON.stringify({
     items: cart.map(i => ({product_id: i.id, qty: i.qty, unit_price: i.price,
                            discount: +(i.disc.toFixed(2)), rx: i.rx || null})),
-    payments: [{method: payMethod, amount: +(total.toFixed(2))}],
+    payments,
     customer_id: custSel || null,
     walkin_name: custSel ? '' : (document.getElementById('walkinName')?.value || ''),
     walkin_phone: custSel ? '' : (document.getElementById('walkinPhone')?.value || ''),
@@ -410,6 +473,7 @@ function clearCart() {
   ['walkinName', 'walkinPhone'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('sellerSel').value = '';
   document.getElementById('promoSel').value = '';
+  toggleSplit(false);
   setCust(null);
 }
 function holdCart() {

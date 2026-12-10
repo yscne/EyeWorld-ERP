@@ -20,7 +20,7 @@ BANK_ACC = "1120"    # Bank - Operating Account
 CARD_ACC = "1110"    # Card Clearing / UPI wallet
 
 MODE_ACC = {"cash": CASH_ACC, "bank": BANK_ACC,
-            "upi": CARD_ACC, "card": CARD_ACC}
+            "upi": CARD_ACC, "wallet": CARD_ACC, "card": CARD_ACC}
 
 KIND_PREFIX = {"receipt": "RCT", "payment": "PMT", "contra": "CNV"}
 

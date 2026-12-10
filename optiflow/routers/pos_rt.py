@@ -263,6 +263,7 @@ def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user
         promo = best_promotion_for(db, p, 1)
         out.append({"id": p.id, "sku": p.sku, "name": p.name, "price": p.price,
                     "tax_rate": p.tax_rate, "kind": p.kind, "barcode": p.barcode,
+                    "brand": p.brand.name if p.brand else "",
                     "stock": stock, "unit": p.unit,
                     "track_serial": bool(p.track_serial),
                     "promo_off": promo["off"] if promo else 0.0,

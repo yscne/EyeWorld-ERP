@@ -245,7 +245,7 @@ def payments_page(sale_id: int, request: Request, user=Depends(auth.require_user
         Payment.sale_id == sale_id)).scalars().all()
     return render(request, "payments.html", {
         "user": user, "sale": sale, "pays": pays,
-        "methods": ["cash", "card", "upi", "transfer", "credit"],
+        "methods": ["cash", "card", "wallet", "upi", "transfer", "credit"],
         "page_title": f"Payments · {sale.number or sale.id}"})
 
 
@@ -370,7 +370,7 @@ async def credit_note_create(request: Request, user=Depends(auth.require_user),
     db.flush()
     shop = db.get(Shop, sale.shop_id)
     cn.number = f"CN-{shop.code if shop else 'SH'}-{cn.id:06d}"
-    cr_acc = {"cash": "1100", "bank": "1120", "transfer": "1120", "card": "1110", "upi": "1110", "credit": "1200"}.get(rmethod, "1100")
+    cr_acc = {"cash": "1100", "bank": "1120", "transfer": "1120", "card": "1110", "upi": "1110", "wallet": "1110", "credit": "1200"}.get(rmethod, "1100")
     je_lines = [("4050", cn.subtotal, 0)]
     if cn.tax > 0.009:
         je_lines.append(("2200", cn.tax, 0))

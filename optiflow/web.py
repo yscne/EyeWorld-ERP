@@ -156,6 +156,17 @@ def _role_name(role) -> str:
 
 templates.env.filters["role_name"] = _role_name
 
+PAY_METHOD_NAMES = {"cash": "Cash", "card": "Card", "wallet": "Digital wallet",
+                    "upi": "UPI", "transfer": "Transfer", "bank": "Bank",
+                    "credit": "On account", "mixed": "Split"}
+
+
+def _pay_method(m) -> str:
+    return PAY_METHOD_NAMES.get(m, str(m or "").replace("_", " ").title())
+
+
+templates.env.filters["pay_method"] = _pay_method
+
 
 def can_open(user, path: str) -> bool:
     """Whether a link to this screen would open for the user (role access)."""

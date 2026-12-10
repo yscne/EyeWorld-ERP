@@ -187,7 +187,7 @@ def create_sale(
 
         # ---------------- accounting
         cash = round(sum(a for m, a in norm_pays if m == "cash"), 2)
-        card = round(sum(a for m, a in norm_pays if m in ("card", "transfer", "upi")), 2)
+        card = round(sum(a for m, a in norm_pays if m in ("card", "transfer", "upi", "wallet")), 2)
         credit = round(sale.total - paid, 2)
         # cost-center dims: goods lines -> the shop's center, service lines
         # -> the clinic center; asset lines (cash/card/AR) stay undimensioned

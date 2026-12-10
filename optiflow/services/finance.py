@@ -31,7 +31,7 @@ ACCOUNT_HINTS = {
     "repairs": "6650", "bank": "6670", "misc": "6700", "insurance": "6800",
     "professional": "6600", "lab": "5100", "commissions": "6400",
 }
-PAY_ACCOUNTS = {"cash": "1100", "card": "1110", "upi": "1110", "bank": "1120", "petty": "1150"}
+PAY_ACCOUNTS = {"cash": "1100", "card": "1110", "upi": "1110", "wallet": "1110", "bank": "1120", "petty": "1150"}
 CREDIT_ACCOUNT = "2110"   # accrued expenses when paid on credit
 
 

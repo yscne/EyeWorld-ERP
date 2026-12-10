@@ -567,3 +567,48 @@ def test_lab_job_rules_on_orders():
     client.post(f"/orders/{order.id}/cancel")
     with get_sessionmaker("main")() as db:
         assert db.get(LabJob, jobs[0].id).status == "cancelled"
+
+
+def test_pos_split_payment_cash_and_digital_wallet():
+    from optiflow.models import Account, JournalLine, Payment, Receivable
+    client = _admin()
+    pid = _stocked_product("SPLIT-POS", 1, 3)
+    with get_sessionmaker("main")() as db:
+        db.get(Product, pid).tax_rate = 0
+        db.commit()
+    # 100 due: 60 cash + 50 wallet, so 10 change comes back out of the cash
+    sale = _sale(_sell(client, pid, 1, payments=[{"method": "cash", "amount": 60},
+                                                 {"method": "wallet", "amount": 50}]))
+    with get_sessionmaker("main")() as db:
+        pays = {p.method: p.amount for p in db.execute(
+            select(Payment).where(Payment.sale_id == sale.id)).scalars()}
+        assert pays == {"cash": 50, "wallet": 50}
+        assert sale.payment_method == "mixed"
+        assert db.execute(select(Receivable).where(Receivable.sale_id == sale.id)).first() is None
+        entry = db.execute(select(JournalEntry.id).where(
+            JournalEntry.ref_type == "sale", JournalEntry.ref_id == sale.id)).scalar_one()
+        debits = {code: d for code, d in db.execute(
+            select(Account.code, JournalLine.debit).join(Account, Account.id == JournalLine.account_id)
+            .where(JournalLine.entry_id == entry, JournalLine.debit > 0,
+                   Account.code.in_(["1100", "1110", "1200"]))).all()}
+        assert debits == {"1100": 50, "1110": 50}
+    assert "Digital wallet 50" in client.get(f"/pos/receipt/{sale.id}").text.replace("₹", "").replace(".00", "")
+
+
+def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
+    client = _admin()
+    with get_sessionmaker("main")() as db:
+        brand = Brand(name="Splitvue")
+        db.add(brand)
+        db.flush()
+        db.add(Product(sku="BRAND-POS", barcode="8900001112223", name="Brand frame",
+                       price=100, brand_id=brand.id))
+        db.commit()
+    hit = client.get("/api/products/search", params={"q": "8900001112223"}).json()[0]
+    assert (hit["barcode"], hit["brand"]) == ("8900001112223", "Splitvue")
+    page = client.get("/pos").text
+    assert "<th>Barcode</th><th>Item</th><th>Brand</th><th>Qty</th>" in page
+    assert 'data-m="wallet"' in page and 'data-m="transfer"' not in page and 'data-m="credit"' not in page
+    import re
+    seller_box = page.split('id="sellerSel"', 1)[1].split("</select>", 1)[0]
+    assert not re.search(r"\d%\)", seller_box)

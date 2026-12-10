@@ -353,7 +353,7 @@ def bank_recon_candidates(session: Session, tx) -> list[dict]:
     hi = tx.tx_date + timedelta(days=7)
     rows = session.execute(select(Payment).where(
         Payment.created_at >= lo, Payment.created_at <= hi + timedelta(days=1),
-        Payment.method.in_(["card", "transfer"]))).scalars().all()
+        Payment.method.in_(["card", "transfer", "upi", "wallet"]))).scalars().all()
     out = []
     for p in rows:
         diff = abs((p.amount if tx.amount >= 0 else -p.amount) - abs(tx.amount))

@@ -72,7 +72,7 @@
     </table>
     <div class="pi-note">
       {% if total_words %}<div>{{ total_words }}</div>{% endif %}
-      <div class="pi-sub">{% for p in payments %}<span>{{ p.method|upper }} {{ (p.amount) | money }}</span> {% endfor %}</div>
+      <div class="pi-sub">{% for p in payments %}<span>{{ p.method|pay_method|upper }} {{ (p.amount) | money }}</span> {% endfor %}</div>
     </div>
   </div>
 

@@ -239,7 +239,7 @@ def add_advance(session: Session, *, shop_id: int, customer_id: int,
         )
         session.add(adv)
         session.flush()
-        acc = {"cash": "1100", "card": "1110", "upi": "1110",
+        acc = {"cash": "1100", "card": "1110", "upi": "1110", "wallet": "1110",
                "bank": "1120"}.get(method, "1100")
         accounting.post(
             session,
@@ -292,7 +292,7 @@ def settle_receivable(session: Session, *, sale_id: int, amount: float,
     session.flush()
     methods = sorted({p.method for p in pays} | {pay.method})
     sale.payment_method = "mixed" if len(methods) > 1 else methods[0]
-    acc = {"cash": "1100", "card": "1110", "upi": "1110",
+    acc = {"cash": "1100", "card": "1110", "upi": "1110", "wallet": "1110",
            "transfer": "1110", "bank": "1120"}.get(method, "1100")
     accounting.post(
         session, f"Payment received on {sale.number or sale.id} ({method})",
