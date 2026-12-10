@@ -118,7 +118,20 @@ def test_order_form_shows_number_date_and_patient_but_no_order_discount():
     assert 'name="order_date"' in page and 'name="patient_id"' in page
     assert ">Account name<" in page and ">Age<" in page
     assert 'name="discount"' not in page and 'name="note"' not in page
-    assert 'id="newPopBtn"' in page
+    assert 'id="newPopBtn"' in page and 'name="customer_place"' in page
+
+
+def test_place_typed_on_the_order_is_kept_on_the_customer():
+    client = _admin()
+    o = _order(_post_order(client, customer_name="Anil Varghese", customer_phone="9747055506",
+                           customer_place="Kottayam"))
+    with get_sessionmaker("main")() as db:
+        assert db.get(Customer, o.customer_id).place == "Kottayam"
+    # an existing customer picked on the order: a new place replaces the old, blank keeps it
+    _order(_post_order(client, customer_id=str(o.customer_id), customer_place="Pala"))
+    _order(_post_order(client, customer_id=str(o.customer_id), customer_place=""))
+    with get_sessionmaker("main")() as db:
+        assert db.get(Customer, o.customer_id).place == "Pala"
 
 
 def test_prescription_can_belong_to_a_patient():

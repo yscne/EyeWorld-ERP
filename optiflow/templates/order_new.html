@@ -13,38 +13,34 @@
   <input type="hidden" name="lines" id="linesField">
 
   <div class="card so-head">
-    <div class="lbl-row so-title"><h3>Customer</h3><a class="lbl-link" href="/customers/new?next=/orders/new">+ New customer with full details</a></div>
-    <div class="so-cust">
-      <div class="field so-phone"><label for="custPhone">Phone number</label>
-        <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div>
-        <div class="so-newpop" id="newPop" role="status" hidden>
-          <span><b>New number.</b> No customer has <span class="mono" id="newPopNo"></span>.</span>
-          <span class="so-newpop-btns"><button type="button" class="btn sm primary" id="newPopBtn">+ Add new customer</button>
-          <button type="button" class="btn sm secondary" id="newPopX" aria-label="Close">Not now</button></span>
-        </div></div>
+    <div class="lbl-row so-title"><h3>Customer</h3><span class="so-cust-state" id="custState" aria-live="polite"></span></div>
+    <div class="so-grid">
+      <div class="field"><label for="custPhone">Phone number</label>
+        <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div></div>
       <div class="field"><label for="custName">Account name</label>
         <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Search or enter name" value="{{ cust.name if cust else '' }}"></div></div>
-      <div class="field"><label for="patientSel"><span class="lbl-row"><span>Patient</span><a class="lbl-link" id="addPatient" href="#" hidden>+ Add patient</a></span></label>
+      <div class="field"><label for="custPlace">Place</label>
+        <input id="custPlace" name="customer_place" maxlength="80" placeholder="Town or area" value="{{ cust.place if cust else '' }}"></div>
+      <div class="field"><label for="patientSel"><span class="lbl-row"><span>Patient</span><a class="lbl-link" id="addPatient" href="#" hidden>+ Add</a></span></label>
         <select id="patientSel" name="patient_id" data-pick="{{ rx_patient if rx_patient is not none else '' }}"><option value="0">Account holder</option></select></div>
-      <div class="field so-age"><label for="patientAge">Age</label>
+      <div class="so-newpop" id="newPop" role="status" hidden>
+        <span><b>New number.</b> No customer has <span class="mono" id="newPopNo"></span>.</span>
+        <span class="so-newpop-btns"><button type="button" class="btn sm primary" id="newPopBtn">+ Add new customer</button>
+        <button type="button" class="btn sm secondary" id="newPopX">Not now</button></span>
+      </div>
+      <div class="field"><label for="patientAge">Age</label>
         <input id="patientAge" readonly tabindex="-1" placeholder="—"></div>
-    </div>
-    <div class="so-cust-state" id="custState" aria-live="polite"></div>
-    <div class="so-meta">
       <div class="field"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ today }}" max="{{ today }}"></div>
       <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ today }}"></div>
-    </div>
-    <div class="so-rx">
-      <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New prescription ↗</a></span></label>
-        <select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">— none —</option></select>
+      <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New ↗</a></span></label>
+        <select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">None</option></select>
         <div class="so-rx-sum muted small" id="rxSum"></div></div>
-      <div class="so-lab">
-        <label class="check"><input type="checkbox" id="labJob" name="lab_job" value="1"> Send to lab — make a lab job with this order</label>
-        <div class="so-lab-row" id="labRow" hidden>
-          <div class="field"><label for="labName">Lab</label><input id="labName" name="lab_name" maxlength="80" value="in-store"></div>
-          <button type="button" class="btn sm secondary" id="rxFill" hidden>Copy Rx to lens lines</button>
-        </div>
-        <div class="muted small" id="labHint">The lab job gets the customer, the prescription and the expected delivery date as its promised date.</div>
+    </div>
+    <div class="so-lab">
+      <label class="check"><input type="checkbox" id="labJob" name="lab_job" value="1"> Send to lab</label>
+      <div class="so-lab-row" id="labRow" hidden>
+        <input id="labName" name="lab_name" maxlength="80" value="in-store" aria-label="Lab name" placeholder="Lab name">
+        <button type="button" class="btn sm secondary" id="rxFill" hidden>Copy Rx to lens lines</button>
       </div>
     </div>
   </div>
@@ -160,7 +156,7 @@
 
   /* ------------------------------------------------------------ customer */
   const CUST = {{ cust_json | tojson }};
-  const custId = $('custId'), phone = $('custPhone'), cname = $('custName');
+  const custId = $('custId'), phone = $('custPhone'), cname = $('custName'), place = $('custPlace');
   const patientSel = $('patientSel');
   const digits = s => s.replace(/\D/g, '');
   let patients = [];
@@ -186,10 +182,10 @@
     phone.setCustomValidity(!known && phone.value.trim() && (n < 7 || n > 15)
       ? 'Enter a phone number with 7 to 15 digits, or leave it blank.' : '');
     box.textContent = '';
-    box.appendChild(el('span', 'badge ' + (known ? 'ok' : typed ? 'warn' : 'muted'),
-      known ? 'Existing customer' : typed ? 'New customer — saved with this order' : 'Walk-in — no customer'));
+    if (known || typed) box.appendChild(el('span', 'badge ' + (known ? 'ok' : 'warn'),
+      known ? 'Existing customer' : 'New customer, saved with the order'));
     if (known) {
-      const a = el('a', 'lbl-link', 'Edit details ↗');
+      const a = el('a', 'lbl-link', 'Edit ↗');
       a.href = BASE + '/customers/' + custId.value + '/edit';
       a.target = '_blank'; a.rel = 'noopener';
       box.appendChild(a);
@@ -222,7 +218,7 @@
     showPatients((await r.json()).patients || [], pick);
   }
   function pickCustomer(c) {
-    custId.value = c.id; phone.value = c.phone; cname.value = c.name;
+    custId.value = c.id; phone.value = c.phone; cname.value = c.name; place.value = c.place || '';
     custState();
     if (c.patients) showPatients(c.patients, 0); else loadPatients(c.id, 0);
   }
@@ -282,6 +278,7 @@
       });
     f.phone.value = phone.value.trim();
     f.name.value = cname.value.trim();
+    f.place.value = place.value.trim();
     (f.name.value ? f.birth_date : f.name).focus();
   }
   $('newPopBtn').addEventListener('click', newCustomer);

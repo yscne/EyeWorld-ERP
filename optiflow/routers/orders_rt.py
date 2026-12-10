@@ -241,11 +241,13 @@ async def order_create(request: Request, user=Depends(auth.require_user),
         if not customer_id:
             # typed in on the order itself: reuse by phone or register them now
             cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
-                                           phone=form.get("customer_phone", ""))
+                                           phone=form.get("customer_phone", ""),
+                                           place=form.get("customer_place", ""))
             customer_id = cust.id if cust else None
         cust = db.get(Customer, customer_id) if customer_id else None
         if customer_id and not cust:
             raise ValueError("that customer is no longer on file — pick them again")
+        cust_svc.set_place(db, cust, form.get("customer_place", ""))
         patient = cust_svc.resolve_patient(db, cust, form.get("patient_id"))
         order = order_svc.create_sales_order(
             db, shop_id=shop_id, customer_id=customer_id,

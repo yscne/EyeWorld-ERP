@@ -39,11 +39,12 @@ def search(db: Session, q: str, limit: int = 8) -> list[Customer]:
         .order_by(Customer.name).limit(limit)).scalars())
 
 
-def find_or_create(db: Session, *, name: str, phone: str) -> Customer | None:
+def find_or_create(db: Session, *, name: str, phone: str, place: str = "") -> Customer | None:
     """Customer for a typed name/phone: an existing one when the phone is already
-    on file, otherwise a new record with every other detail left blank.
+    on file, otherwise a new record with only the typed details filled in.
     Returns None when both are blank (anonymous walk-in)."""
     name = " ".join(str(name or "").split())[:120]
+    place = " ".join(str(place or "").split())[:80]
     digits = digits_of(phone)
     if str(phone or "").strip() and not (7 <= len(digits) <= 15):
         raise ValueError("phone looks invalid — enter 7–15 digits")
@@ -51,16 +52,27 @@ def find_or_create(db: Session, *, name: str, phone: str) -> Customer | None:
         existing = db.execute(select(Customer).where(_phone_digits() == digits)
                               .order_by(Customer.active.desc(), Customer.id)).scalars().first()
         if existing:
+            set_place(db, existing, place)
             return existing
     if not name and not digits:
         return None
-    cust = Customer(name=name or f"Walk-in {digits[-4:]}", phone=digits)
+    cust = Customer(name=name or f"Walk-in {digits[-4:]}", phone=digits, place=place)
     with txn() as t:
         db.add(cust)
         db.flush()
         cust.code = f"C{cust.id:05d}"
         capture(db, cust, "insert", t)
     return cust
+
+
+def set_place(db: Session, cust: Customer, place: str) -> None:
+    """Store the place typed on an order when it differs from the one on file."""
+    place = " ".join(str(place or "").split())[:80]
+    if cust is None or not place or place == (cust.place or ""):
+        return
+    with txn() as t:
+        cust.place = place
+        capture(db, cust, "update", t)
 
 
 def find_by_phone(db: Session, phone: str) -> Customer | None:

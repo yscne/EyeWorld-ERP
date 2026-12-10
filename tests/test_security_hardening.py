@@ -163,7 +163,7 @@ def test_qol_quick_add_links_render():
     checks = [
         ("/dashboard", ['<a class="brand-home" href="/dashboard"']),
         ("/orders", ['href="/customers/new?next=/orders/new"']),
-        ("/orders/new", ['href="/customers/new?next=/orders/new"', 'href="/products"', 'Remove line']),
+        ("/orders/new", ['href="/products"', 'Remove line']),
         ("/quotations/new", ['href="/customers/new?next=/quotations/new"']),
         ("/exams/new", ['href="/customers/new?next=/exams/new"', 'href="/doctors"']),
         ("/prescriptions/new", ['href="/customers/new?next=/prescriptions/new"', 'href="/doctors"']),
