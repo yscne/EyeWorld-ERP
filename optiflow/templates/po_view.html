@@ -49,6 +49,6 @@
       <td><a class="btn sm secondary" href="/purchasing/invoices/{{ v.id }}">Open</a> <a class="btn sm" href="/purchasing/invoices/{{ v.id }}/print">Print</a></td></tr>
   {% endfor %}
   </tbody></table>
-  {% else %}<p class="muted">No supplier invoice yet{% if may_use_shop(user, po.shop_id) %} — raise one from a GRN above or from <a href="/purchasing/invoices/new?po_id={{ po.id }}">PO lines</a>{% endif %}.</p>{% endif %}
+  {% else %}<p class="muted">No supplier invoice yet{% if may_use_shop(user, po.shop_id) and po.status not in ('draft', 'cancelled') %} — raise one from a GRN above or from <a href="/purchasing/invoices/new?po_id={{ po.id }}">PO lines</a>{% endif %}.</p>{% endif %}
 </div>
 {% endblock %}

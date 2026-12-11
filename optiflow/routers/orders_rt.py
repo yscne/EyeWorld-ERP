@@ -375,6 +375,8 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..services import procurement
     po_links = []
     for po in procurement.linked_pos(db, order):
+        if po.status == "cancelled" and not po.supplier_id:
+            continue   # a withdrawn back-order draft
         pls = db.execute(select(POLine).where(POLine.po_id == po.id)).scalars().all()
         sup = db.get(Supplier, po.supplier_id)
         po_links.append({

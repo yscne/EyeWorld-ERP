@@ -274,6 +274,10 @@ def create_purchase_invoice(
     """
     if not lines:
         raise ValueError("no lines")
+    if po_id:
+        po = session.get(PurchaseOrder, po_id)
+        if po and po.status in ("draft", "cancelled"):
+            raise ValueError(f"purchase order {po.number} is {po.status}: send it before billing it")
     if supplier_inv_no:
         dup = session.execute(
             select(PurchaseInvoice).where(

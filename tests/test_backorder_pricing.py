@@ -204,3 +204,19 @@ def test_shop_details_print_on_the_receipt_without_status_badge():
             shop = db.get(Shop, 1)
             shop.name, shop.address, shop.phone, shop.gstin = old
             db.commit()
+
+
+def test_line_marked_to_order_is_not_asked_for_again_once_its_goods_arrive():
+    pid = _lens("BO-FORCE-RCV", 1, 10)
+    sup = _supplier()
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        o = _order(_post_order(shop, shop_id="1", lines=json.dumps([
+            {"product_id": pid, "qty": 1, "unit_price": 900, "force_order": True}])))
+        (req,) = _requests(o.id)
+        assert ho.post(f"/head-office/requests/{req.id}/order", follow_redirects=False,
+                       data={"supplier_id": str(sup)}).status_code == 303
+        assert shop.post(f"/stock-requests/{req.id}/receive", follow_redirects=False).status_code == 303
+        # goods are in: nothing more to ask head office for
+        assert shop.post(f"/orders/{o.id}/request-stock", follow_redirects=False).status_code == 409
+        assert "Ask head office for what this shop is short of" not in shop.get(f"/orders/{o.id}").text
