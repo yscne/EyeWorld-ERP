@@ -12,7 +12,7 @@ from test_counter_workflows import _admin, _order, _post_order, _sale, _sell, _s
 from test_head_office import _head_office, _requests, _shop_user
 
 from optiflow.db import get_sessionmaker
-from optiflow.models import (POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
+from optiflow.models import (Brand, POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                              ShopNotice, StockRequest, Supplier)
 from optiflow.services import pricing
 
@@ -204,6 +204,21 @@ def test_shop_details_print_on_the_receipt_without_status_badge():
             shop = db.get(Shop, 1)
             shop.name, shop.address, shop.phone, shop.gstin = old
             db.commit()
+
+
+def test_receipt_and_invoice_print_brand_before_a_model_code_name():
+    client = _admin()
+    pid = _lens("BO-BRAND", 1, 3)
+    with get_sessionmaker("main")() as db:
+        brand = Brand(name="RCPTBRAND")
+        db.add(brand)
+        db.flush()
+        p = db.get(Product, pid)
+        p.name, p.brand_id = "0OX 8052 0457", brand.id
+        db.commit()
+    sale = _sale(_sell(client, pid))
+    for url in (f"/pos/receipt/{sale.id}", f"/pos/invoice/{sale.id}"):
+        assert "RCPTBRAND 0OX 8052 0457" in client.get(url).text, url
 
 
 def test_line_marked_to_order_is_not_asked_for_again_once_its_goods_arrive():

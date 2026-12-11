@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Shop, Staff, StockMove
+from ..models import Brand, Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Shop, Staff, StockMove
 from ..services import sales as sales_svc
 from ..web import (render, redirect, parse_lines_json, selling_shops,
                    current_shop_id, posted_shop_id, require_shop)
@@ -142,6 +142,23 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     return redirect(f"/pos/receipt/{sale.id}")
 
 
+def _item_labels(db: Session, product_ids) -> dict[int, str]:
+    """Printed item name: brand + product name. Imported frames are often
+    named by model code only (e.g. "0OX 8052 0457"), so the brand is what
+    tells the customer what they bought."""
+    ids = {i for i in product_ids if i}
+    if not ids:
+        return {}
+    out = {}
+    for p, brand in db.execute(
+            select(Product, Brand.name).outerjoin(Brand, Brand.id == Product.brand_id)
+            .where(Product.id.in_(ids))).all():
+        name = (p.name or "").strip()
+        b = (brand or "").strip()
+        out[p.id] = f"{b} {name}".strip() if b and not name.lower().startswith(b.lower()) else name
+    return out
+
+
 @router.get("/pos/receipt/{sale_id}")
 def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     sale = db.get(Sale, sale_id)
@@ -153,7 +170,7 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     orig_sale = db.get(Sale, sale.ref_sale_id) if sale.ref_sale_id else None
     from ..services.india import split_gst, words_inr
-    pname_map = {p.id: p.name for p in db.execute(select(Product)).scalars()}
+    pname_map = _item_labels(db, [l.product_id for l in lines])
     shop = db.get(Shop, sale.shop_id)
     gross = round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2)
     seller_state = (shop.state if shop else "") or "Kerala"
@@ -182,11 +199,13 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
         raise HTTPException(404)
     lines = db.execute(select(SaleLine).where(SaleLine.sale_id == sale.id)).scalars().all()
     pays = db.execute(select(Payment).where(Payment.sale_id == sale.id)).scalars().all()
-    products = {p.id: p for p in db.execute(select(Product)).scalars()}
+    products = {p.id: p for p in db.execute(
+        select(Product).where(Product.id.in_({l.product_id for l in lines}))).scalars()}
+    labels = _item_labels(db, products)
     rows = []
     for i, l in enumerate(lines, 1):
         p = products.get(l.product_id)
-        rows.append({"no": i, "l": l, "product": p,
+        rows.append({"no": i, "l": l, "product": p, "label": labels.get(l.product_id, ""),
                      "hsn": (p.hsn_code if p else "") or "",
                      "barcode": (p.barcode if p else "") or (l.note or ""),
                      "category": ((p.category.name if p and p.category else '') or '')})
