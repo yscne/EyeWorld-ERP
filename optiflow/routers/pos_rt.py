@@ -152,13 +152,23 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     from ..models import Customer
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     orig_sale = db.get(Sale, sale.ref_sale_id) if sale.ref_sale_id else None
-    from ..services.india import words_inr as number_to_words
+    from ..services.india import split_gst, words_inr
     pname_map = {p.id: p.name for p in db.execute(select(Product)).scalars()}
+    shop = db.get(Shop, sale.shop_id)
+    gross = round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2)
+    seller_state = (shop.state if shop else "") or "Kerala"
+    buyer_state = (getattr(customer, "state", "") or "") if customer else ""
+    paid = round(sum(p.amount for p in pays if p.method != "credit"), 2)
     return render(request, "receipt.html", {
         "user": user, "sale": sale, "lines": lines, "payments": pays,
         "customer": customer, "orig_sale": orig_sale, "pname_map": pname_map,
-        "shop": db.get(Shop, sale.shop_id),
-        "total_words": "Rupees " + number_to_words(sale.total) + " Only",
+        "shop": shop,
+        # discount = everything between the price list and the taxable value
+        # (line discounts plus the bill discount, old sales included)
+        "gross": gross, "disc_total": round(max(gross - (sale.subtotal or 0), 0), 2),
+        "gst": split_gst(sale.tax or 0, seller_state, buyer_state or seller_state),
+        "paid": paid, "balance": round(max((sale.total or 0) - paid, 0), 2),
+        "total_words": words_inr(sale.total or 0),
         "page_title": f"Receipt {sale.number}",
     })
 
@@ -186,7 +196,9 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
         "user": user, "sale": sale, "rows": rows, "payments": pays,
         "customer": customer,
         "paid_amount": round(sum(p.amount for p in pays if p.method != "credit"), 2),
-        "total_words": "Rupees " + number_to_words(sale.total) + " Only",
+        "total_words": number_to_words(sale.total),
+        "shop": db.get(Shop, sale.shop_id),
+        "gross": round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2),
         "page_title": f"Tax Invoice {sale.number}",
     })
 

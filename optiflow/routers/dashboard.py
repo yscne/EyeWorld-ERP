@@ -93,8 +93,14 @@ def dashboard(request: Request, user=Depends(auth.require_user),
     kpi_snap = _kpi_snapshot_safe(db, days)
     kpi_max_rev = max((v for _, v in kpi_snap["trend"]), default=1.0) or 1.0
 
+    # notices from head office: a shop's own, or every shop's for an admin
+    from ..services import notices as notices_svc
+    n_shops = [user.shop_id] if user.shop_id else (None if user.role == "admin" else [])
+    shop_notices = notices_svc.unread(db, n_shops, 20) if n_shops != [] else []
+
     return render(request, "dashboard.html", {
-        "user": user,
+        "user": user, "shop_notices": shop_notices,
+        "notice_shops": {s.id: s for s in shops},
         "kpi_today_count": today_sales[0], "kpi_today_total": today_sales[1],
         "kpi_refunds": refunds_today, "kpi_month_revenue": month_net,
         "kpi_month_margin": round(month_net - month_cogs, 2),

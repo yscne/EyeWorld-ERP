@@ -15,7 +15,10 @@ from .sync_capture import capture, txn
 
 
 def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
-              lines: list[dict], note: str = "", expected=None) -> PurchaseOrder:
+              lines: list[dict], note: str = "", expected=None,
+              status: str = "submitted", sales_order_id: int | None = None) -> PurchaseOrder:
+    """status "draft" with supplier_id 0: a back order waiting for head office
+    to pick the supplier and send it."""
     with txn() as t:
         po = PurchaseOrder(
             number=next_number(session, PurchaseOrder, "PO"),
@@ -30,10 +33,12 @@ def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
             session.add(POLine(
                 po_id=po.id, product_id=ln["product_id"],
                 qty=float(ln["qty"]), unit_cost=float(ln.get("unit_cost", p.cost if p else 0)),
+                source_so_line_id=ln.get("source_so_line_id"),
             ))
-            total += float(ln["qty"]) * float(ln.get("unit_cost", 0))
+            total += float(ln["qty"]) * float(ln.get("unit_cost", p.cost if p else 0))
         po.total = round(total, 2)
-        po.status = "submitted"
+        po.status = status
+        po.sales_order_id = sales_order_id
         session.flush()
         capture(session, po, "insert", t)
     return po
@@ -46,6 +51,10 @@ def receive_grn(
 ) -> GRN:
     """lines: [{product_id, qty, unit_cost, serial?}]. Updates stock, moving
     average cost, creates serials, AP payable and journal."""
+    if po_id:
+        po = session.get(PurchaseOrder, po_id)
+        if po and po.status in ("draft", "cancelled"):
+            raise ValueError(f"purchase order {po.number} is {po.status}: nothing is due on it")
     with txn() as t:
         grn = GRN(
             number=next_number(session, GRN, "GRN"),

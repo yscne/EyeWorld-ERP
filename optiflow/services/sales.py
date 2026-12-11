@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..models import (Customer, Payment, Product, Receivable, Sale, SaleLine,
                       Serial, Shift, StockMove)
-from . import accounting
+from . import accounting, pricing
 from .common import next_number, stock_on_hand
 from .sync_capture import capture, txn
 
@@ -68,19 +68,27 @@ def create_sale(
         subtotal = cost_total = tax_total = 0.0
         goods_subtotal = svc_subtotal = 0.0
         _last_line: SaleLine | None = None
+        # the bill discount (and loyalty redeemed) is shared over the lines
+        # before GST, so it lowers the tax: each line's discount includes its share
+        prods, nets = [], []
         for it in items:
             p = session.get(Product, it["product_id"])
             if not p:
                 raise ValueError(f"product {it['product_id']} missing")
+            prods.append(p)
+            q = float(it.get("qty", 1))
+            pr = float(it.get("unit_price", p.price))
+            nets.append(max(q * pr - float(it.get("discount", 0.0)), 0.0))
+        shares = pricing.spread_bill_discount(nets, discount)
+        for it, p, share in zip(items, prods, shares):
             qty = float(it.get("qty", 1))
             price = float(it.get("unit_price", p.price))
-            line_disc = float(it.get("discount", 0.0))
-            line_sub = qty * price - line_disc
             # optional per-line tax override (e.g. delivery from a sales order
             # whose line was quoted zero-rated)
             rate = it.get("tax_rate")
             rate = float(rate) if rate is not None else p.tax_rate
-            line_tax = line_sub * rate
+            amt = pricing.amounts(qty, price, float(it.get("discount", 0.0)) + share, rate)
+            line_disc, line_sub, line_tax = amt["disc"], amt["net"], amt["tax"]
             is_service = p.kind == "service"
             unit_cost = 0.0 if is_service else (
                 float(it.get("unit_cost", 0.0)) or _move_cost(session, p, shop_id, qty))
@@ -131,9 +139,9 @@ def create_sale(
             tax_total += line_tax
             cost_total += line_cost
 
-        gross_subtotal = subtotal
-        sale.discount = round(discount, 2)
-        subtotal = max(gross_subtotal - discount, 0.0)
+        # sale.discount records the bill-level part only; it is already inside
+        # the line discounts and the subtotal (the taxable value)
+        sale.discount = round(sum(shares), 2)
         sale.subtotal = round(subtotal, 2)
         sale.tax = round(tax_total, 2)
         sale.total = round(sale.subtotal + sale.tax, 2)
@@ -196,7 +204,7 @@ def create_sale(
         shop_cc = cc_map.get(f"CC-SH{shop_id}")
         clinic_cc = cc_map.get("CC-CL")
         # goods revenue -> 4000, service revenue -> 4100
-        goods_share = round(goods_subtotal * (sale.subtotal / gross_subtotal if gross_subtotal else 1), 2)
+        goods_share = round(goods_subtotal, 2)  # lines already net of the bill discount
         goods_share = min(goods_share, sale.subtotal)
         svc_share = round(sale.subtotal - goods_share, 2)
         lines = []
@@ -307,6 +315,15 @@ def _maybe_commission(session: Session, sale: Sale) -> None:
                 month=month, note="Shop-wide share"))
 
 
+def bill_disc_in_lines(session: Session, sale: Sale) -> bool:
+    """True when the sale's bill discount is already inside its line discounts
+    (sales made since discounts come off before GST)."""
+    nets = sum((l.qty or 0) * (l.unit_price or 0) - (l.discount or 0)
+               for l in session.execute(select(SaleLine).where(
+                   SaleLine.sale_id == sale.id)).scalars())
+    return abs(round(nets, 2) - round(sale.subtotal or 0, 2)) < 0.05
+
+
 def refund_sale(session: Session, sale_id: int, cashier_id: int,
                 items: list[dict] | None = None) -> Sale:
     """Full or partial refund: reverses revenue, GST, COGS, stock, serials, and cash."""
@@ -342,10 +359,9 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
                 continue
             qty = abs(float(it.get("qty", 1)))
             price = float(it.get("unit_price", p.price))
-            line_disc = float(it.get("discount", 0.0))
-            line_sub = max(qty * price - line_disc, 0.0)
             rate = float(it["tax_rate"]) if it.get("tax_rate") is not None else p.tax_rate
-            line_tax = line_sub * rate
+            amt = pricing.amounts(qty, price, float(it.get("discount", 0.0)), rate)
+            line_disc, line_sub, line_tax = amt["disc"], amt["net"], amt["tax"]
             is_service = p.kind == "service"
             unit_cost = 0.0 if is_service else float(it.get("unit_cost", 0.0) or p.cost)
             line_cost = 0.0 if is_service else unit_cost * qty
@@ -369,8 +385,9 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
             tax_total += line_tax
             cost_total += line_cost
 
-        # Account for header discount proportionally on full refunds
-        if orig.discount and subtotal > 0:
+        # Older sales kept the bill discount out of the lines (and taxed it):
+        # take it off a full refund of those. Newer sales carry it per line.
+        if orig.discount and subtotal > 0 and not bill_disc_in_lines(session, orig):
             subtotal = max(subtotal - orig.discount, 0.0)
         refund.subtotal = round(subtotal, 2)
         refund.tax = round(tax_total, 2)

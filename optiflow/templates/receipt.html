@@ -1,46 +1,86 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Receipt {{ sale.number }}
-  <span class="badge {{ 'ok' if sale.status == 'completed' else 'bad' }}">{{ sale.status }}</span>
-</h1>
-<div class="card" style="max-width:560px">
-  <div class="muted">{{ sale.created_at.strftime('%d/%m/%Y %H:%M') }} — {{ shop.name if shop else 'Shop #%s' % sale.shop_id }}</div>
-  <div class="mt small"><b>Customer:</b> {% if customer %}<span class="mono">#{{ customer.id }}</span> {{ customer.name }}{% if customer.phone %} ({{ customer.phone }}){% endif %}{% else %}Walk-in{% endif %}
-    {% if orig_sale %} · <b>Refund of</b> <a href="/pos/receipt/{{ orig_sale.id }}">{{ orig_sale.number or ('#' ~ orig_sale.id) }}</a>{% endif %}</div>
-  <table class="tbl mt">
-    <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Line</th></tr></thead>
-    <tbody>
-      {% for l in lines %}
-      <tr><td>{{ pname_map[l.product_id] if pname_map and l.product_id in pname_map else 'Item #' ~ l.product_id }}</td>
-          <td class="num">{{ l.qty }}</td><td class="num">{{ l.unit_price|inr }}</td>
-          <td class="num">{{ (l.qty * l.unit_price - l.discount)|inr }}</td></tr>
-      {% if l.rx_eye and (l.rx_sph is not none or l.rx_cyl is not none or l.rx_dia is not none) %}
-      <tr><td colspan="4" class="small muted">Rx {{ {'od': 'Right (OD)', 'os': 'Left (OS)', 'ou': 'Both (OU)'}.get(l.rx_eye, l.rx_eye|upper) }}:
-          SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} ·
-          CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} ·
-          AX {{ l.rx_axis if l.rx_axis is not none else '—' }}{% if l.rx_add is not none %} · ADD {{ l.rx_add }}{% endif %}{% if l.rx_dia is not none %} · DIA {{ l.rx_dia }}{% endif %}{% if l.rx_bc is not none %} · BC {{ l.rx_bc }}{% endif %}</td></tr>
-      {% endif %}
-      {% endfor %}
-    </tbody>
-    <tfoot>
-      <tr><td colspan="3">Subtotal</td><td class="num">{{ sale.subtotal|inr }}</td></tr>
-      <tr><td colspan="3">GST</td><td class="num">{{ sale.tax|inr }}</td></tr>
-      <tr><td colspan="3"><b>TOTAL</b></td><td class="num"><b>{{ sale.total|inr }}</b></td></tr>
-    </tfoot>
-  </table>
-  <div class="mt">
-    {% for p in payments %}<span class="badge info">{{ p.method|pay_method }} {{ p.amount|inr }}</span> {% endfor %}
-  </div>
-  <div class="mt small">{{ total_words }}</div>
-  <div class="actions mt">
-    <button class="btn" onclick="window.print()">Print</button>
-    <a class="btn secondary" href="/pos/invoice/{{ sale.id }}">⎙ Tax Invoice (A4)</a>
-    <a class="btn secondary" href="/pos">New sale</a>
-    {% if sale.status == 'completed' and sale.ref_sale_id == None and may_use_shop(user, sale.shop_id) %}
-    <form method="post" action="/pos/refund/{{ sale.id }}" data-confirm="Refund this sale fully? Stock returns to the ledger and the payment is reversed.">
-      <button class="btn danger">Refund sale</button>
-    </form>
+{# 80 mm thermal receipt. On screen it sits in a narrow card with the buttons
+   below; printed, only the receipt itself comes out, with no browser
+   date/title/URL (zero page margin turns Chrome's header and footer off). #}
+<style>
+  @media print {
+    @page { size: auto; margin: 0; }   /* printer's own roll, not the app-wide A4 */
+    html, body { width: 80mm; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+    .content { padding: 0 !important; margin: 0 !important; }
+    .rcpt { box-shadow: none !important; border: 0 !important; margin: 0 !important; padding: 3mm 4mm 6mm !important; width: 72mm !important; max-width: none !important; }
+    .rcpt-tools, .page-title { display: none !important; }
+  }
+</style>
+<div class="rcpt" id="receipt">
+  <header class="rcpt-head">
+    {% if identity.logo %}<img class="rcpt-logo" src="{{ identity.logo }}" alt="">{% endif %}
+    <div class="rcpt-co">{{ identity.name }}</div>
+    {% if shop %}
+    <div class="rcpt-branch">{{ shop.name }}</div>
+    {% if shop.address %}<div class="rcpt-small">{{ shop.address }}</div>{% endif %}
+    {% if shop.phone %}<div class="rcpt-small">Ph: {{ shop.phone }}</div>{% endif %}
+    {% if shop.gstin %}<div class="rcpt-small">GSTIN: {{ shop.gstin }}</div>{% endif %}
     {% endif %}
-  </div>
+  </header>
+  <div class="rcpt-rule"></div>
+  <div class="rcpt-title">{{ 'REFUND' if sale.ref_sale_id else 'CASH MEMO / RECEIPT' }}</div>
+  <table class="rcpt-kv">
+    <tr><td>No</td><td class="r"><b>{{ sale.number }}</b></td></tr>
+    <tr><td>Date</td><td class="r">{{ sale.created_at.strftime('%d/%m/%Y %H:%M') }}</td></tr>
+    <tr><td>Customer</td><td class="r">{% if customer %}{{ customer.name }}{% if customer.phone %}<br>{{ customer.phone }}{% endif %}{% else %}Walk-in{% endif %}</td></tr>
+    {% if orig_sale %}<tr><td>Refund of</td><td class="r">{{ orig_sale.number or ('#' ~ orig_sale.id) }}</td></tr>{% endif %}
+  </table>
+  <div class="rcpt-rule"></div>
+  <table class="rcpt-lines">
+    <thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Disc</th><th class="r">Amt</th></tr></thead>
+    <tbody>
+    {% for l in lines %}
+      <tr class="rcpt-name"><td colspan="5">{{ pname_map[l.product_id] if pname_map and l.product_id in pname_map else 'Item #' ~ l.product_id }}</td></tr>
+      <tr><td></td><td class="r">{{ '%g'|format(l.qty) }}</td><td class="r">{{ '%.2f'|format(l.unit_price) }}</td>
+          <td class="r">{{ '%.2f'|format(l.discount) if l.discount else '-' }}</td>
+          <td class="r">{{ '%.2f'|format(l.qty * l.unit_price - l.discount) }}</td></tr>
+      {% if l.rx_eye and (l.rx_sph is not none or l.rx_cyl is not none or l.rx_dia is not none) %}
+      <tr><td colspan="5" class="rcpt-rx">{{ {'od': 'R', 'os': 'L', 'ou': 'R+L'}.get(l.rx_eye, l.rx_eye|upper) }}:
+          SPH {{ l.rx_sph if l.rx_sph is not none else '—' }}
+          CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }}
+          AX {{ l.rx_axis if l.rx_axis is not none else '—' }}{% if l.rx_add is not none %} ADD {{ l.rx_add }}{% endif %}{% if l.rx_dia is not none %} DIA {{ l.rx_dia }}{% endif %}{% if l.rx_bc is not none %} BC {{ l.rx_bc }}{% endif %}</td></tr>
+      {% endif %}
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="rcpt-rule"></div>
+  <table class="rcpt-kv rcpt-sum">
+    <tr><td>Gross</td><td class="r">{{ '%.2f'|format(gross) }}</td></tr>
+    {% if disc_total %}<tr><td>Discount</td><td class="r">-{{ '%.2f'|format(disc_total) }}</td></tr>{% endif %}
+    <tr><td>Taxable value</td><td class="r">{{ '%.2f'|format(sale.subtotal) }}</td></tr>
+    {% if gst.intra %}
+    <tr><td>CGST</td><td class="r">{{ '%.2f'|format(gst.cgst) }}</td></tr>
+    <tr><td>SGST</td><td class="r">{{ '%.2f'|format(gst.sgst) }}</td></tr>
+    {% else %}
+    <tr><td>IGST</td><td class="r">{{ '%.2f'|format(gst.igst) }}</td></tr>
+    {% endif %}
+    <tr class="rcpt-grand"><td>TOTAL</td><td class="r">{{ sale.total|inr }}</td></tr>
+  </table>
+  <div class="rcpt-rule"></div>
+  <table class="rcpt-kv">
+    {% for p in payments %}<tr><td>{{ p.method|pay_method }}</td><td class="r">{{ '%.2f'|format(p.amount) }}</td></tr>{% endfor %}
+    {% if balance > 0.009 %}<tr><td><b>Balance due</b></td><td class="r"><b>{{ '%.2f'|format(balance) }}</b></td></tr>{% endif %}
+  </table>
+  <div class="rcpt-words">{{ total_words }}</div>
+  <div class="rcpt-rule"></div>
+  <div class="rcpt-thanks">Thank you, visit again!</div>
+</div>
+
+<div class="actions rcpt-tools">
+  <button class="btn" onclick="window.print()">Print</button>
+  <a class="btn secondary" href="/pos/invoice/{{ sale.id }}">⎙ Tax Invoice (A4)</a>
+  <a class="btn secondary" href="/pos">New sale</a>
+  {% if sale.status == 'completed' and sale.ref_sale_id == None and may_use_shop(user, sale.shop_id) %}
+  <form method="post" action="/pos/refund/{{ sale.id }}" data-confirm="Refund this sale fully? Stock returns to the ledger and the payment is reversed.">
+    <button class="btn danger">Refund sale</button>
+  </form>
+  {% endif %}
+  {% if sale.status != 'completed' %}<span class="badge bad">{{ sale.status }}</span>{% endif %}
 </div>
 {% endblock %}

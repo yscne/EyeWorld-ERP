@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
                       Prescription, Product, Quotation, Receivable, Sale,
                       SaleLine, SalesOrder, SalesOrderLine)
-from . import accounting
+from . import accounting, pricing
 from .sync_capture import capture, txn
 from .finance import next_number
 
@@ -138,6 +138,69 @@ def next_order_number(session: Session) -> str:
     return next_number(session, SalesOrder, "SO")
 
 
+def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
+    """Write the order's lines and totals. Every discount comes off before GST:
+    the line's own discount (percent or amount) plus its share of the order
+    discount, so the order discount lowers the tax too."""
+    rows = []
+    for ln in lines:
+        pid = ln.get("product_id")
+        qty = float(ln.get("qty", 0) or 0)
+        if not pid or qty <= 0:
+            continue
+        p = session.get(Product, pid)
+        price = float(ln.get("unit_price", 0) or 0) or (p.price if p else 0.0)
+        # tax rate stored as a fraction (0.18 = 18%), same as Sale lines;
+        # an explicit 0 means zero-rated, omit it to use the product's rate
+        raw_rate = ln.get("tax_rate")
+        rate = (float(raw_rate) if raw_rate not in (None, "")
+                else (p.tax_rate if p else 0.0))
+        pct = _fnum(ln.get("disc_pct")) or 0.0
+        disc = pricing.line_discount(qty, price, pct, ln.get("discount"))
+        rows.append((ln, p, pid, qty, price, rate, pct, disc))
+    shares = pricing.spread_bill_discount(
+        [r[3] * r[4] - r[7] for r in rows], order.discount or 0.0)
+    subtotal = tax_total = 0.0
+    for (ln, p, pid, qty, price, rate, pct, disc), share in zip(rows, shares):
+        amt = pricing.amounts(qty, price, disc + share, rate)
+        session.add(SalesOrderLine(
+            order_id=order.id, product_id=pid,
+            description=ln.get("description", "") or (p.name if p else ""),
+            qty=qty, delivered_qty=0, unit_price=price, discount=amt["disc"],
+            disc_pct=round(pct, 2) if pct > 0 and not share else 0.0,
+            tax_rate=rate, line_total=amt["total"],
+            brand=(ln.get("brand", "") or (p.brand.name if p and p.brand else ""))[:60],
+            model=(ln.get("model", "") or (p.model if p else ""))[:60],
+            colour=(ln.get("colour", "") or (p.colour if p else ""))[:40],
+            size=(ln.get("size", "") or (p.size if p else ""))[:20],
+            barcode=(ln.get("barcode", "") or (p.barcode if p else ""))[:40],
+            hsn_code=(ln.get("hsn_code", "") or (p.hsn_code if p else ""))[:12],
+            rx_eye=str(ln.get("rx_eye", "") or "")[:4],
+            rx_sph=_fnum(ln.get("rx_sph")),
+            rx_cyl=_fnum(ln.get("rx_cyl")),
+            rx_axis=_fnum(ln.get("rx_axis")),
+            rx_add=_fnum(ln.get("rx_add")),
+            rx_pd=str(ln.get("rx_pd", "") or "")[:12],
+            force_order=bool(ln.get("force_order")),
+        ))
+        subtotal += amt["net"]
+        tax_total += amt["tax"]
+    if subtotal <= 0:
+        raise ValueError("order has no value")
+    # subtotal is the taxable value; order.discount (already in the lines)
+    # is kept only to show how much came off the whole order
+    order.discount = round(sum(shares), 2)
+    order.subtotal = round(subtotal, 2)
+    order.tax = round(tax_total, 2)
+    order.total = round(subtotal + tax_total, 2)
+
+
+def disc_in_lines(order: SalesOrder) -> bool:
+    """Orders saved before discounts came off pre-GST took the order discount
+    off the total only; newer ones carry it inside the line discounts."""
+    return abs(round((order.subtotal or 0) + (order.tax or 0) - (order.total or 0), 2)) < 0.05
+
+
 def create_sales_order(
     session: Session, *, shop_id: int, customer_id: int | None,
     lines: list[dict], user_id: int | None = None,
@@ -168,46 +231,7 @@ def create_sales_order(
         )
         session.add(order)
         session.flush()
-        subtotal = tax_total = 0.0
-        for ln in lines:
-            pid = ln.get("product_id")
-            qty = float(ln.get("qty", 0))
-            if not pid or qty <= 0:
-                continue
-            p = session.get(Product, pid)
-            price = float(ln.get("unit_price", 0)) or (p.price if p else 0.0)
-            # tax rate stored as a fraction (0.18 = 18%), same as Sale lines;
-            # an explicit 0 means zero-rated, omit it to use the product's rate
-            raw_rate = ln.get("tax_rate")
-            rate = (float(raw_rate) if raw_rate not in (None, "")
-                    else (p.tax_rate if p else 0.0))
-            disc = float(ln.get("discount", 0))
-            line_sub = qty * price - disc
-            line_total = round(line_sub * (1 + rate), 2)
-            session.add(SalesOrderLine(
-                order_id=order.id, product_id=pid,
-                description=ln.get("description", "") or (p.name if p else ""),
-                qty=qty, delivered_qty=0, unit_price=price, discount=disc,
-                tax_rate=rate, line_total=line_total,
-                brand=(ln.get("brand", "") or (p.brand.name if p and p.brand else ""))[:60],
-                model=(ln.get("model", "") or (p.model if p else ""))[:60],
-                colour=(ln.get("colour", "") or (p.colour if p else ""))[:40],
-                size=(ln.get("size", "") or (p.size if p else ""))[:20],
-                barcode=(ln.get("barcode", "") or (p.barcode if p else ""))[:40],
-                hsn_code=(ln.get("hsn_code", "") or (p.hsn_code if p else ""))[:12],
-                rx_eye=str(ln.get("rx_eye", "") or "")[:4],
-                rx_sph=_fnum(ln.get("rx_sph")),
-                rx_cyl=_fnum(ln.get("rx_cyl")),
-                rx_axis=_fnum(ln.get("rx_axis")),
-                rx_add=_fnum(ln.get("rx_add")),
-            ))
-            subtotal += line_sub
-            tax_total += line_total - line_sub
-        if subtotal <= 0:
-            raise ValueError("order has no value")
-        order.subtotal = round(subtotal, 2)
-        order.tax = round(tax_total, 2)
-        order.total = round(subtotal - order.discount + tax_total, 2)
+        _add_lines(session, order, lines)
         if quotation_id:
             q = session.get(Quotation, quotation_id)
             if q:
@@ -215,6 +239,69 @@ def create_sales_order(
         capture(session, order, "insert", t)
         if lab_name is not None:
             make_lab_job(session, order, lab_name, t)
+    return order
+
+
+def edit_block(session: Session, order: SalesOrder) -> str:
+    """Why a saved order can no longer be edited, or '' when it can: only
+    until something is delivered or head office has acted on its back orders."""
+    if order.status not in ("open",):
+        return f"the order is {order.status}"
+    if (order.note or "").startswith(POS_NOTE):
+        return "a till sale cannot be edited here"
+    if any((l.delivered_qty or 0) > 0 for l in session.execute(select(SalesOrderLine).where(
+            SalesOrderLine.order_id == order.id)).scalars()):
+        return "part of the order is delivered"
+    from .stock_requests import for_order
+    if any(r.status in ("sent", "ordered", "received") for r in for_order(session, order.id)):
+        return "head office has already sent or ordered stock for it"
+    from .procurement import linked_pos
+    if any(po.status not in ("draft", "cancelled") for po in linked_pos(session, order)):
+        return "a purchase order has already been sent for it"
+    return ""
+
+
+def update_sales_order(
+    session: Session, order: SalesOrder, *, lines: list[dict], user_id: int | None = None,
+    customer_id: int | None = None, expected_date=None, order_date: datetime | None = None,
+    prescription_id: int | None = None, patient_id: int | None = None, note: str | None = None,
+) -> SalesOrder:
+    """Replace a saved order's lines and header. Its waiting back-order request
+    and draft PO are withdrawn; the caller raises fresh ones for the new lines."""
+    why = edit_block(session, order)
+    if why:
+        raise ValueError(f"this order cannot be edited: {why}")
+    if not [ln for ln in lines if ln.get("product_id") and float(ln.get("qty", 0) or 0) > 0]:
+        raise ValueError("no lines")
+    if prescription_id:
+        rx = session.get(Prescription, prescription_id)
+        if not rx or not customer_id or rx.customer_id != customer_id:
+            raise ValueError("that prescription belongs to a different customer")
+    if order_date and order_date.date() > datetime.now().date():
+        raise ValueError("the order date cannot be in the future")
+    from .stock_requests import OPEN, _drop_draft, for_order
+    with txn() as t:
+        for req in for_order(session, order.id):
+            if req.status in OPEN:
+                _drop_draft(session, req, t)
+                req.status, req.reply = "cancelled", "Sales order edited"
+                req.handled_by, req.handled_at = user_id, datetime.utcnow()
+                capture(session, req, "update", t)
+        for ln in session.execute(select(SalesOrderLine).where(
+                SalesOrderLine.order_id == order.id)).scalars():
+            session.delete(ln)
+        session.flush()
+        order.customer_id = customer_id
+        order.expected_date = expected_date
+        if order_date:
+            order.order_date = order_date
+        order.prescription_id = prescription_id or None
+        order.patient_id = patient_id
+        if note is not None:
+            order.note = note
+        order.discount = 0.0   # the old order discount now sits in the line discounts
+        _add_lines(session, order, lines)
+        capture(session, order, "update", t)
     return order
 
 
@@ -497,7 +584,7 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
         # proportionate header discount so the invoice ties to the order value
         ratio = sum(i["qty"] * i["unit_price"] for i in items) / max(
             sum(l.qty * l.unit_price for l in lines), 1e-9)
-        head_disc = round(order.discount * ratio, 2)
+        head_disc = 0.0 if disc_in_lines(order) else round(order.discount * ratio, 2)
         sale = sales_svc.create_sale(
             session, shop_id=order.shop_id, cashier_id=user_id or 0, items=items,
             payments=[], customer_id=order.customer_id, discount=head_disc,
@@ -556,9 +643,10 @@ def cancel_order(session: Session, order_id: int, user_id: int | None = None) ->
                 q.status = "open"
         capture(session, order, "update", t)
         # stock the head office has not sent yet is no longer needed
-        from .stock_requests import OPEN, for_order
+        from .stock_requests import OPEN, _drop_draft, for_order
         for req in for_order(session, order.id):
             if req.status in OPEN:
+                _drop_draft(session, req, t)
                 req.status, req.reply = "cancelled", (req.reply or "Sales order cancelled")
                 req.handled_by, req.handled_at = user_id, datetime.utcnow()
                 capture(session, req, "update", t)

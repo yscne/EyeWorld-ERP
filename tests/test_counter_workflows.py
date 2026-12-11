@@ -109,9 +109,17 @@ def test_order_form_markup():
     r = _admin().get("/orders/new")
     assert 'type="date" name="expected_date" value="20' in r.text
     assert "HSN" not in r.text
+    # the lines are a grid in the paper invoice's column order
+    head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
+    cols = ["Del", "Barcode", "Category", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
+            "+Add", "Pd", "Qty", "Rate", "Gross Value", "Disc%", "Disc.Value", "Net Value"]
+    import re
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols
     tpl = r.text[r.text.index('id="lineTpl"'):]
-    assert tpl.index('data-f="barcode"') < tpl.index('data-f="product"') < tpl.index('data-f="brand"')
-    assert tpl.index("<legend>Lens details") < tpl.index('data-f="sph"')
+    order = [tpl.index(f'data-f="{k}"') for k in
+             ("barcode", "product", "eye", "sph", "cyl", "axis", "add", "pd", "qty", "price", "pct", "disc")]
+    assert order == sorted(order)
+    assert 'data-f="brand"' not in tpl and "so-ord" in tpl
 
 
 def test_camera_is_allowed_only_on_the_order_screen():
@@ -592,7 +600,9 @@ def test_pos_split_payment_cash_and_digital_wallet():
             .where(JournalLine.entry_id == entry, JournalLine.debit > 0,
                    Account.code.in_(["1100", "1110", "1200"]))).all()}
         assert debits == {"1100": 50, "1110": 50}
-    assert "Digital wallet 50" in client.get(f"/pos/receipt/{sale.id}").text.replace("₹", "").replace(".00", "")
+    import re
+    receipt = re.sub(r"<[^>]+>", " ", client.get(f"/pos/receipt/{sale.id}").text)
+    assert re.search(r"Digital wallet\s+50\.00", receipt)
 
 
 def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
@@ -625,7 +635,8 @@ def test_pos_sale_is_listed_as_a_delivered_sales_order():
         assert (order.status, order.delivery_status) == ("completed", "delivered")
         assert order.note == f"POS sale {sale.number}" and order.shop_id == sale.shop_id
         assert order.total == order.amount_paid == sale.total
-        assert order.discount == 10 and order.subtotal == 200
+        # the bill discount comes off before GST: subtotal is the taxable value
+        assert order.discount == 10 and order.subtotal == 190
         assert [(l.product_id, l.qty, l.delivered_qty) for l in lines] == [(pid, 2, 2)]
         # the order books nothing: one stock move and one journal entry, both the sale's
         assert len(db.execute(select(StockMove).where(StockMove.product_id == pid,

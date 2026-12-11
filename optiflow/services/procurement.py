@@ -62,7 +62,8 @@ def short_lines(session: Session, order: SalesOrder) -> list[dict]:
         if outstanding <= 0:
             continue
         on_order = already_ordered(session, ln.id)
-        stock = max(0.0, stock_on_hand(session, ln.product_id, order.shop_id))
+        # a line marked "order from head office" is bought in whatever the shelf holds
+        stock = 0.0 if ln.force_order else max(0.0, stock_on_hand(session, ln.product_id, order.shop_id))
         to_buy = max(0.0, outstanding - on_order - stock)
         if to_buy <= 0:
             continue

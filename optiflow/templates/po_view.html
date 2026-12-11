@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ po.number }}
-  <span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span>
+  <span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else ('warn' if po.status == 'draft' else 'muted')) }}">{{ po.status }}</span>
 </h1>
 <div class="card">
-  <p><b>{{ supplier.name if supplier else '—' }}</b> · ordered {{ po.order_date.strftime('%d/%m/%Y') }} {% if po.shop_id in shops %}· deliver to {{ shops[po.shop_id].name }} {% endif %}· total {{ po.total|money }}</p>
+  {% if po.status == 'draft' %}<div class="alert info">Draft from a sales order's back orders. Head office picks the supplier and sends it from the <a href="/head-office">Head Office</a> page.</div>{% endif %}
+  <p><b>{{ supplier.name if supplier else '— supplier not chosen yet' }}</b> · ordered {{ po.order_date.strftime('%d/%m/%Y') }}{% if po.expected_date %} · expected {{ po.expected_date.strftime('%d/%m/%Y') }}{% endif %}{% if po.tracking_no %} · tracking <span class="mono">{{ po.tracking_no }}</span>{% endif %} {% if po.shop_id in shops %}· deliver to {{ shops[po.shop_id].name }} {% endif %}· total {{ po.total|money }}</p>
   <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Unit cost</th><th class="num">Line total</th></tr></thead><tbody>
   {% for l in lines %}
   {% set p = products.get(l.product_id) %}

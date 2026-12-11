@@ -14,7 +14,7 @@
   <td class="nowrap"><a href="/purchasing/{{ po.id }}">{{ po.number }}</a>
     <div class="muted small">Ordered {{ po.order_date|dmy }}</div>
     {% if po.expected_date %}<div class="muted small">Expected {{ po.expected_date|dmy }}</div>{% endif %}</td>
-  <td>{{ s.name if s else '#%s' % po.supplier_id }}{% if s and s.phone %}<div class="muted small nowrap">{{ s.phone }}</div>{% endif %}</td>
+  <td>{{ s.name if s else ('— not chosen yet' if not po.supplier_id else '#%s' % po.supplier_id) }}{% if s and s.phone %}<div class="muted small nowrap">{{ s.phone }}</div>{% endif %}</td>
   <td class="po-items">
     {% for l in lines[:4] %}{% set p = products.get(l.product_id) %}
     <div><b>{{ p.name if p else 'Deleted product #%s' % l.product_id }}</b> <span class="nowrap">× {{ '%g'|format(l.qty) }} @ {{ l.unit_cost|money }}</span>
@@ -28,7 +28,7 @@
   <td class="num">{{ '%g'|format([ordered - received, 0]|max) }}</td>
   <td>{{ shops[po.shop_id].name if po.shop_id in shops else '—' }}</td>
   <td class="num">{{ po.total|money }}</td>
-  <td class="po-status"><span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else 'muted') }}">{{ po.status }}</span>
+  <td class="po-status"><span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else ('warn' if po.status == 'draft' else 'muted')) }}">{{ po.status }}</span>{% if po.status == 'draft' %}<div class="muted small">back order · head office sends it</div>{% endif %}{% if po.tracking_no %}<div class="muted small mono">{{ po.tracking_no }}</div>{% endif %}
     {% if po.status in ('submitted', 'partial') and may_use_shop(user, po.shop_id) %}<a class="btn sm" href="/purchasing/grn/{{ po.id }}">Receive</a>{% endif %}</td>
 </tr>
 {% else %}

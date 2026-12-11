@@ -17,6 +17,19 @@
   </div>
   <div class="dh-art" aria-hidden="true"></div>
 </div>
+{% if shop_notices %}
+<div class="card notices">
+  <h3>From head office</h3>
+  {% for n in shop_notices %}
+  <div class="notice-row">
+    <div><b>{{ n.title }}</b>{% if user.shop_id is none and n.shop_id in notice_shops %} <span class="muted small">· {{ notice_shops[n.shop_id].name }}</span>{% endif %}
+      <div class="small">{{ n.body }}</div>
+      <div class="muted small">{{ n.created_at.strftime('%d/%m/%Y %H:%M') }}{% if n.link %} · <a href="{{ n.link }}">Open</a>{% endif %}</div></div>
+    <form method="post" action="/notices/{{ n.id }}/read"><button class="btn sm secondary">Got it</button></form>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 <!-- ============ Business KPIs (merged KPI Dashboard) ============ -->
 <div id="kpi" class="card mt no-print" style="padding:10px 14px; display:flex; align-items:center; gap:10px">

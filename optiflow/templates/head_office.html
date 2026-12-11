@@ -34,9 +34,11 @@
         {% if not suppliers %}<option value="">No suppliers yet</option>{% endif %}
         {% for s in suppliers %}<option value="{{ s.id }}"{% if s.id == x.supplier_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
       </select>
-      <input type="date" name="expected" aria-label="Expected delivery" title="Expected delivery">
+      <input type="date" name="expected" aria-label="Expected delivery" title="Expected delivery"
+             value="{{ x.po.expected_date.strftime('%Y-%m-%d') if x.po and x.po.expected_date else '' }}">
+      <input name="tracking" maxlength="80" placeholder="Tracking no. (optional)" aria-label="Tracking number">
       {% for l in x.lines %}<input type="hidden" name="cost_{{ l.line.id }}" value="{{ '%.2f' % (l.cost or 0) }}" data-cost-for="{{ l.line.id }}">{% endfor %}
-      <button class="btn secondary sm" formaction="/head-office/requests/{{ r.id }}/order"{% if not suppliers %} disabled{% endif %}>Order</button>
+      <button class="btn secondary sm" formaction="/head-office/requests/{{ r.id }}/order"{% if not suppliers %} disabled{% endif %}>{{ 'Send PO' if x.po and x.po.status == 'draft' else 'Order' }}</button>
     </div>
     <div class="req-do-row">
       <input name="reply" maxlength="300" placeholder="Note to the shop (needed to reject)" aria-label="Note to the shop">
@@ -52,7 +54,23 @@
 <section id="on-the-way">
 <h2 class="ho-h">On the way to the shops</h2>
 <p class="muted small">The shop receives the goods when they arrive; the request is then done.</p>
-{% for x in way_rows %}{{ req_card(x, all_shops, labels) }}{% endfor %}
+{% for x in way_rows %}
+{% call(x) req_card(x, all_shops, labels) %}
+  {% if x.po and x.po.status in ('submitted', 'partial') %}
+  <form method="post" action="/head-office/po/{{ x.po.id }}/tracking" class="req-do" autocomplete="off">
+    <div class="req-do-row">
+      <span class="req-do-what">Delivery details</span>
+      <input type="date" name="expected" aria-label="Expected delivery" title="Expected delivery"
+             value="{{ x.po.expected_date.strftime('%Y-%m-%d') if x.po.expected_date else '' }}">
+      <input name="tracking" maxlength="80" placeholder="Tracking no." aria-label="Tracking number" value="{{ x.po.tracking_no or '' }}">
+      <button class="btn secondary sm">Update and tell the shop</button>
+      {% if x.wa %}<a class="btn secondary sm" href="{{ x.wa }}" target="_blank" rel="noopener">WhatsApp the shop</a>
+      {% else %}<span class="muted small">Add the shop's phone under Shops to WhatsApp it.</span>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+{% endcall %}
+{% endfor %}
 {% set loose = moving | rejectattr('id', 'in', way_rows | map(attribute='req.transfer_id') | list) | list %}
 {% if loose %}
 <div class="card">
