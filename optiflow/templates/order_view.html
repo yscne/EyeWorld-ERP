@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 {% set can_change = order.status in ('open', 'partial') and may_use_shop(user, order.shop_id) %}
+{% set can_pay = order.status != 'cancelled' and may_use_shop(user, order.shop_id) %}
+{% set can_refund = may_use_shop(user, order.shop_id) %}
 <script>
 function deliverGuard(form) {
   const inputs = form.querySelectorAll('input[name^="deliver_"]');
@@ -10,7 +12,15 @@ function deliverGuard(form) {
     alert('Enter a delivery quantity greater than zero on at least one line (or use Cancel order).');
     return false;
   }
-  return true;
+  // things worth knowing before the goods leave the shop
+  const warn = [];
+  inputs.forEach(i => {
+    if (+i.value > 0 && i.dataset.stock !== undefined && +i.value > +i.dataset.stock)
+      warn.push(`Only ${Math.max(+i.dataset.stock, 0)} of "${i.dataset.item}" is in this shop.`);
+  });
+  if (form.dataset.lab) warn.push(`The lab job is still at "${form.dataset.lab}", not ready.`);
+  if (+form.dataset.due > 0.009) warn.push(`${form.dataset.due} is still to be collected.`);
+  return !warn.length || confirm(warn.join('\n') + '\n\nDeliver anyway?');
 }
 </script>
 <div class="page-head">
@@ -42,10 +52,9 @@ function deliverGuard(form) {
 {% if order.status in ('open', 'partial') and not can_change %}<div class="alert info">This order belongs to {{ shop.name if shop else 'another shop' }}, so your account can only view it.</div>{% endif %}
 <div class="stat-row">
   <div class="stat"><span class="stat-label">Order Value</span><span class="stat-value">{{ order.total|inr_plain }}</span></div>
+  <div class="stat"><span class="stat-label">Paid</span><span class="stat-value {{ 'ok' if money.paid > 0 else '' }}">{{ money.paid|inr_plain }}</span></div>
+  <div class="stat"><span class="stat-label">Balance Due</span><span class="stat-value {{ 'warn' if money.due > 0.009 else 'ok' }}">{{ money.due|inr_plain }}</span></div>
   <div class="stat"><span class="stat-label">Invoiced</span><span class="stat-value">{{ order.amount_paid|inr_plain }}</span></div>
-  <div class="stat"><span class="stat-label">Balance to Invoice</span><span class="stat-value {{ 'warn' if remaining > 0.01 else 'ok' }}">{{ remaining|inr_plain }}</span></div>
-  <div class="stat"><span class="stat-label">Collected (advances)</span><span class="stat-value {{ 'ok' if collected > 0 else '' }}">{{ collected|inr_plain }}</span></div>
-  <div class="stat"><span class="stat-label">Customer Advance Balance</span><span class="stat-value {{ 'ok' if adv_balance > 0 else '' }}">{{ adv_balance|inr_plain }}</span></div>
 </div>
 
 {% if requests or stock_needs %}
@@ -111,38 +120,55 @@ function deliverGuard(form) {
   {% endif %}
 </div>
 
-{% if can_change %}
-<div class="card no-print">
-  <h3>Collect part payment (advance)</h3>
-  <p class="muted small">Money taken now is booked as a customer advance (dr cash/bank, cr customer deposits) and consumed first when the order is delivered and invoiced.</p>
-  <form method="post" action="/orders/{{ order.id }}/collect" class="form-row">
-    <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" min="0.01" required placeholder="e.g. 500"></div>
-    <div class="field"><label>Method</label>
-      <select name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI</option><option value="bank">Bank</option></select></div>
-    <div class="field grow"><label>Note</label><input name="note" placeholder="optional"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn primary">Collect</button></div>
+{% set part_paid = money.paid > 0.009 or money.owed > 0.009 %}
+{% if payments or can_pay or money.held > 0.009 %}
+<div class="card no-print" id="payment">
+  {% if order.status == 'cancelled' %}
+  <h3>Payment</h3>
+  {% if money.held > 0.009 %}<p class="muted">This order is cancelled and {{ money.held|inr }} paid on it is still held. Refund it below, or leave it as credit for the customer's next order.</p>{% endif %}
+  {% elif money.due <= 0.009 %}
+  <h3>Payment <span class="badge ok">fully paid</span></h3>
+  {% elif can_pay and not order.customer_id and money.owed <= 0.009 %}
+  <h3>Payment</h3>
+  <p class="muted mb0">This order has no customer, so an advance can't be taken. Collect the payment here after it is delivered.</p>
+  {% elif can_pay %}
+  {% set most = money.due if order.customer_id else money.owed %}
+  <h3>{{ 'Collect the balance' if part_paid else 'Take an advance' }}</h3>
+  <p class="muted">{% if part_paid %}{{ money.paid|inr }} of {{ order.total|inr }} is paid. <b>{{ money.due|inr }}</b> is still due.
+    {%- else %}Take part of the {{ money.due|inr }} now, or all of it.{% endif %}
+    {% if money.credit > 0.009 and can_change %}<br>The customer also has {{ money.credit|inr }} in credit, which is used automatically on delivery.{% endif %}</p>
+  <form method="post" action="/orders/{{ order.id }}/collect" class="pay-form">
+    <div class="field"><label for="payAmt">Amount</label><input id="payAmt" name="amount" type="number" step="0.01" min="0.01" max="{{ '%.2f'|format(most) }}" required
+      {% if part_paid and money.ask > 0.009 %}value="{{ '%.2f'|format([money.ask, most]|min) }}"{% else %}placeholder="up to {{ '%.2f'|format(most) }}"{% endif %}></div>
+    <div class="field"><label for="payHow">Method</label>
+      <select id="payHow" name="method">{% for m in pay_methods %}<option value="{{ m }}">{{ m|pay_method }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="payNote">Note</label><input id="payNote" name="note" placeholder="optional" maxlength="120"></div>
+    <button class="btn primary">{{ 'Collect balance' if part_paid else 'Take advance' }}</button>
   </form>
-</div>
-{% endif %}
+  {% else %}
+  <h3>Payment</h3><p class="muted">{{ money.due|inr }} is still due.</p>
+  {% endif %}
 
-{% if advances %}
-<div class="card">
-  <h3>Part payments on this order</h3>
-  <table class="grid">
-    <thead><tr><th>#</th><th>Date</th><th class="num">Amount</th><th class="num">Applied</th><th class="num">Refunded</th><th>Method / note</th></tr></thead>
+  {% if payments %}
+  <table class="grid mt">
+    <thead><tr><th>Date</th><th>Method</th><th>Note</th><th class="num">Amount</th><th></th></tr></thead>
     <tbody>
-      {% for a in advances %}
+      {% for p in payments %}
       <tr>
-        <td>{{ a.id }}</td>
-        <td>{{ a.created_at.strftime('%d/%m/%Y') if a.created_at else '' }}</td>
-        <td class="num">{{ "%.2f"|format(a.amount) }}</td>
-        <td class="num">{{ "%.2f"|format(a.applied) }}</td>
-        <td class="num">{{ "%.2f"|format(a.refunded) }}</td>
-        <td class="muted">{{ a.note }}</td>
+        <td>{{ p.at.strftime('%d/%m/%Y') if p.at else '' }}</td>
+        <td>{{ p.method|pay_method if p.method else '—' }}</td>
+        <td class="muted">{{ p.note }}</td>
+        <td class="num">{{ p.amount|inr }}{% if p.refunded > 0.009 %}<div class="muted small">{{ p.refunded|inr }} refunded</div>{% endif %}</td>
+        <td class="num">{% if p.free > 0.009 and can_refund %}
+          <form method="post" action="/advances/{{ p.adv_id }}/refund" class="inline-form" data-confirm="Refund {{ p.free|inr }} to the customer?">
+            <input type="hidden" name="from_order" value="1">
+            <select name="method" class="pay-refund" aria-label="Refund by">{% for m in pay_methods %}<option value="{{ m }}" {{ 'selected' if m == p.method }}>{{ m|pay_method }}</option>{% endfor %}</select>
+            <button class="btn sm secondary">Refund</button></form>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 </div>
 {% endif %}
 
@@ -174,6 +200,8 @@ function deliverGuard(form) {
   <h3>Lines</h3>
   {% if can_change %}
   <form method="post" action="/orders/{{ order.id }}/deliver"
+        data-due="{{ '%.2f'|format(money.ask) }}"
+        {% if lab_job and lab_job.status not in ('ready', 'delivered', 'cancelled') %}data-lab="{{ lab_job.status }}"{% endif %}
         onsubmit="return deliverGuard(this)">
   {% endif %}
   <table class="grid">
@@ -205,7 +233,9 @@ function deliverGuard(form) {
         <td class="num">
           {% set pend = l.qty - l.delivered_qty %}
           {% if pend > 0 %}
-          <input type="number" name="deliver_{{ l.id }}" min="0" max="{{ pend }}" value="0" style="width:80px">
+          <input type="number" name="deliver_{{ l.id }}" min="0" max="{{ pend }}" value="0" style="width:80px"
+            {% if l.id in in_shop %}data-stock="{{ in_shop[l.id] }}" data-item="{{ l.description }}"{% endif %}>
+          {% if l.id in in_shop and in_shop[l.id] < pend %}<div class="small pay-short">{{ '%g'|format([in_shop[l.id], 0]|max) }} in this shop</div>{% endif %}
           {% else %}<span class="muted">done</span>{% endif %}
         </td>
         {% endif %}
@@ -216,7 +246,7 @@ function deliverGuard(form) {
   {% if can_change %}
     <div class="actions mt">
       <button class="btn primary">Deliver &amp; Invoice</button>
-      <span class="muted">Each delivery creates a tax invoice and applies any customer advance automatically.</span>
+      <span class="muted">Each delivery creates a tax invoice and uses the money already paid.</span>
     </div>
   </form>
   {% endif %}
@@ -229,12 +259,12 @@ function deliverGuard(form) {
   <table class="grid">
     <thead><tr><th>Invoice</th><th>Date</th><th class="num">Total</th><th>Payment</th><th></th></tr></thead>
     <tbody>
-      {% for s in deliveries %}
+      {% for s in deliveries %}{% set owes = money.dues.get(s.id, 0) %}
       <tr>
         <td><b>{{ s.number }}</b></td>
         <td>{{ s.created_at.strftime('%d/%m/%Y') }}</td>
         <td class="num">{{ "%.2f"|format(s.total) }}</td>
-        <td><span class="badge">{{ s.payment_method }}</span></td>
+        <td>{% if s.status == 'refunded' %}<span class="badge muted">refunded</span>{% elif owes > 0.009 %}<span class="badge warn">{{ owes|inr }} due</span>{% else %}<span class="badge ok">paid</span>{% endif %}</td>
         <td><a class="btn sm" href="/pos/receipt/{{ s.id }}">Receipt</a> <a class="btn sm" href="/pos/invoice/{{ s.id }}">Tax Invoice</a> <a class="btn sm" href="/payments/{{ s.id }}">Payment</a></td>
       </tr>
       {% endfor %}
@@ -243,26 +273,10 @@ function deliverGuard(form) {
 </div>
 {% endif %}
 
-{% if can_change and cust %}
-<div class="card">
-  <h3>Take an advance on this order</h3>
-  <form method="post" action="/advances/add" class="form-row">
-    <input type="hidden" name="customer_id" value="{{ cust.id }}">
-    <input type="hidden" name="order_id" value="{{ order.id }}">
-    <input type="hidden" name="back" value="/orders/{{ order.id }}">
-    <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" min="1" required></div>
-    <div class="field"><label>Method</label>
-      <select name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI</option><option value="bank">Bank</option></select></div>
-    <div class="field grow"><label>Note</label><input name="note" value="Advance on {{ order.number }}"></div>
-    <div class="field"><label>&nbsp;</label><button class="btn primary">Receive Advance</button></div>
-  </form>
-</div>
-{% endif %}
-
-{% if can_change %}
+{% if can_change and order.status == 'open' %}
 <div class="card">
   <form method="post" action="/orders/{{ order.id }}/cancel"
-        data-confirm="Cancel this order? Nothing has been booked to the ledger.">
+        data-confirm="Cancel this order?{% if money.held > 0.009 %} {{ money.held|inr }} already paid stays held for the customer until you refund it.{% endif %}">
     <button class="btn secondary">Cancel Order</button>
   </form>
 </div>

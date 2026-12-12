@@ -116,6 +116,7 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("prescriptions", "patient_id", "INTEGER", "NULL"),
     # a stock request the head office ordered from a supplier
     ("stock_requests", "po_id", "INTEGER", "NULL"),
+    ("customer_advances", "method", "VARCHAR(20)", "''"),
 ]
 
 

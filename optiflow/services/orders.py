@@ -28,14 +28,106 @@ def _fnum(v):
         return None
 
 
-def order_balance(session: Session, order: SalesOrder) -> float:
-    """Ordered value minus what has already been invoiced (by delivered qty)."""
-    invoiced = 0.0
-    for ln in session.execute(select(SalesOrderLine)
-                              .where(SalesOrderLine.order_id == order.id)).scalars():
-        if ln.qty:
-            invoiced += ln.line_total * (min(ln.delivered_qty, ln.qty) / ln.qty)
-    return round(order.total - invoiced, 2)
+# how money is taken from a customer: (stored value, ledger account)
+PAY_ACC = {"cash": "1100", "card": "1110", "wallet": "1110", "upi": "1110",
+           "transfer": "1110", "bank": "1120"}
+COLLECT_METHODS = ("cash", "card", "wallet", "bank")
+
+
+def sale_due(session: Session, sale: Sale) -> float:
+    """What the customer still owes on an invoice, after payments and advances."""
+    from ..models import Payment
+    if sale.ref_sale_id or sale.status == "refunded":
+        return 0.0
+    rec = session.execute(select(Receivable).where(
+        Receivable.sale_id == sale.id).limit(1)).scalar_one_or_none()
+    if rec:
+        return 0.0 if rec.status == "paid" else round(max(rec.amount - rec.paid, 0.0), 2)
+    paid = sum(p.amount for p in session.execute(select(Payment).where(
+        Payment.sale_id == sale.id, Payment.method != "credit")).scalars())
+    return round(max(sale.total - paid, 0.0), 2)
+
+
+def _free(adv: CustomerAdvance) -> float:
+    return round(adv.amount - adv.applied - adv.refunded, 2)
+
+
+def _usable_advances(session: Session, customer_id: int,
+                     order_id: int | None) -> list[CustomerAdvance]:
+    """Unspent advances an order may use: its own first, then the customer's
+    others, oldest first. Money taken on another order that is still open is
+    kept for that order."""
+    rows = session.execute(
+        select(CustomerAdvance).where(CustomerAdvance.customer_id == customer_id)
+        .order_by(CustomerAdvance.created_at, CustomerAdvance.id)).scalars().all()
+    others = {a.order_id for a in rows if a.order_id and a.order_id != order_id}
+    held = set(session.execute(select(SalesOrder.id).where(
+        SalesOrder.id.in_(others), SalesOrder.status.in_(("open", "partial")))).scalars()) if others else set()
+    rows = [a for a in rows if _free(a) > 0.009 and a.order_id not in held]
+    return sorted(rows, key=lambda a: not (order_id and a.order_id == order_id))
+
+
+def order_money(session: Session, order: SalesOrder) -> dict:
+    """Where an order stands: what is paid, what is still due, what is held.
+
+    owed   - unpaid part of invoices already raised
+    held   - money taken on this order that no invoice has used yet
+    due    - everything the customer still has to pay for this order
+    credit - the customer's other unspent advances, used when it is delivered
+    ask    - what to collect now: the due less that credit
+    """
+    sales = session.execute(select(Sale).where(
+        Sale.order_id == order.id, Sale.ref_sale_id.is_(None),
+        Sale.status != "refunded").order_by(Sale.id)).scalars().all()
+    dues = {s.id: sale_due(session, s) for s in sales}
+    owed = round(sum(dues.values()), 2)
+    to_invoice = (round(max(order.total - (order.amount_paid or 0.0), 0.0), 2)
+                  if order.status in ("open", "partial") else 0.0)
+    held = round(sum(_free(a) for a in session.execute(select(CustomerAdvance).where(
+        CustomerAdvance.order_id == order.id)).scalars()), 2)
+    credit = 0.0
+    if order.customer_id and order.status != "cancelled":
+        credit = round(sum(_free(a) for a in _usable_advances(session, order.customer_id, order.id)
+                           if a.order_id != order.id), 2)
+    to_come = max(to_invoice - held, 0.0)
+    due = round(owed + to_come, 2)
+    return {"owed": owed, "to_invoice": to_invoice, "held": held, "due": due,
+            "paid": round(sum(s.total - dues[s.id] for s in sales) + held, 2),
+            "credit": credit, "ask": round(due - min(credit, to_come), 2), "dues": dues}
+
+
+def collect_on_order(session: Session, order: SalesOrder, *, amount: float,
+                     method: str = "cash", note: str = "",
+                     user_id: int | None = None) -> None:
+    """Take money on a sales order. It pays invoices already raised first; the
+    rest is kept as an advance until the goods are delivered."""
+    if order.status == "cancelled":
+        raise ValueError("this order is cancelled — no payment can be taken on it")
+    if method not in COLLECT_METHODS and method != "upi":
+        raise ValueError("choose how the customer paid")
+    amount = round(float(amount), 2)
+    if not amount > 0:
+        raise ValueError("enter an amount greater than zero")
+    money = order_money(session, order)
+    if money["due"] <= 0.009:
+        raise ValueError("this order is already fully paid")
+    if amount > money["due"] + 0.009:
+        raise ValueError(f"only {money['due']:.2f} is still due on this order")
+    if amount > money["owed"] + 0.009 and not order.customer_id:
+        raise ValueError("order has no customer — cannot take an advance")
+    left = amount
+    with txn():
+        for sale_id, owed in money["dues"].items():
+            part = round(min(left, owed), 2)
+            if part > 0.009:
+                settle_receivable(session, sale_id=sale_id, amount=part,
+                                  method=method, reference=note, user_id=user_id)
+                left = round(left - part, 2)
+        if left > 0.009:
+            add_advance(session, shop_id=order.shop_id, customer_id=order.customer_id,
+                        amount=left, method=method,
+                        note=note or f"Part payment on {order.number}",
+                        user_id=user_id, order_id=order.id)
 
 
 LAB_STAGES = ["ordered", "surfaced", "edged", "fitted", "ready", "delivered"]
@@ -302,11 +394,11 @@ def add_advance(session: Session, *, shop_id: int, customer_id: int,
         adv = CustomerAdvance(
             customer_id=customer_id, shop_id=shop_id, order_id=order_id,
             amount=amount, note=note or f"Advance ({method})", created_at=when,
+            method=method,
         )
         session.add(adv)
         session.flush()
-        acc = {"cash": "1100", "card": "1110", "upi": "1110", "wallet": "1110",
-               "bank": "1120"}.get(method, "1100")
+        acc = PAY_ACC.get(method, "1100")
         accounting.post(
             session,
             f"Customer advance {adv.id} ({note})" if note else f"Customer advance {adv.id}",
@@ -358,8 +450,7 @@ def settle_receivable(session: Session, *, sale_id: int, amount: float,
     session.flush()
     methods = sorted({p.method for p in pays} | {pay.method})
     sale.payment_method = "mixed" if len(methods) > 1 else methods[0]
-    acc = {"cash": "1100", "card": "1110", "upi": "1110", "wallet": "1110",
-           "transfer": "1110", "bank": "1120"}.get(method, "1100")
+    acc = PAY_ACC.get(method, "1100")
     accounting.post(
         session, f"Payment received on {sale.number or sale.id} ({method})",
         [(acc, amount, 0), ("1200", 0, amount)],
@@ -373,7 +464,9 @@ def settle_receivable(session: Session, *, sale_id: int, amount: float,
     return pay
 
 
-def refund_advance(session: Session, adv_id: int, user_id: int | None = None) -> CustomerAdvance:
+def refund_advance(session: Session, adv_id: int, user_id: int | None = None,
+                   method: str = "cash") -> CustomerAdvance:
+    """Give back what is left of an advance, in cash unless said otherwise."""
     adv = session.get(CustomerAdvance, adv_id)
     if not adv:
         raise ValueError("advance not found")
@@ -385,7 +478,7 @@ def refund_advance(session: Session, adv_id: int, user_id: int | None = None) ->
         adv.refunded = round(adv.refunded + bal, 2)
         accounting.post(
             session, f"Advance refund {adv.id}",
-            [("2140", bal, 0), ("1100", 0, bal)],
+            [("2140", bal, 0), (PAY_ACC.get(method, "1100"), 0, bal)],
             source="advance_refund", ref_type="customer_advance",
             ref_id=adv.id, ref_uuid=adv.uuid, shop_id=adv.shop_id,
             date=when, user_id=user_id or 0,
@@ -399,36 +492,19 @@ def _apply_advances(session: Session, sale: Sale, shop_id: int,
     """Consume the customer's advance balance against this invoice's AR.
 
     Advances scoped to the invoice's sales order are consumed first
-    (oldest first), then the customer's other open deposits (oldest first).
+    (oldest first), then the customer's other open deposits (oldest first),
+    but never money held for another order that is still open.
     JE: dr 2140 (deposit) / cr 1200 (AR). The open Receivable row is
     reduced by the applied amount so AR ageing shows the true balance.
     Returns the amount applied.
     """
     if not sale.customer_id:
         return 0.0
-    bal = advance_balance(session, sale.customer_id)
-    if bal <= 0:
+    open_rows = _usable_advances(session, sale.customer_id, sale.order_id)
+    use = round(min(sum(_free(a) for a in open_rows), sale.total), 2)
+    if use <= 0.009:
         return 0.0
     when = datetime.utcnow()
-    # Order deliveries consume that order's deposits first, then the
-    # customer's other open credit (oldest first). Walk-in sales (no
-    # order) apply the whole open balance oldest-first.
-    base = (select(CustomerAdvance)
-            .where(CustomerAdvance.customer_id == sale.customer_id,
-                   CustomerAdvance.refunded == 0.0))
-    order_rows = []
-    if sale.order_id:
-        order_rows = session.execute(
-            base.where(CustomerAdvance.order_id == sale.order_id)
-            .order_by(CustomerAdvance.created_at, CustomerAdvance.id)).scalars().all()
-    generic_rows = session.execute(
-        base.order_by(CustomerAdvance.created_at, CustomerAdvance.id)).scalars().all()
-    seen, open_rows = set(), []
-    for adv in list(order_rows) + list(generic_rows):
-        if adv.id not in seen:
-            seen.add(adv.id)
-            open_rows.append(adv)
-    use = round(min(bal, sale.total), 2)
     left = use
     for adv in open_rows:
         if left <= 0.009:

@@ -5,6 +5,11 @@
   {% include "_shop_pick.html" %}
 </h1>
 
+{% if closed %}
+<div class="alert {{ 'ok' if cash_diff == 0 else 'error' }}">Shift #{{ closed.id }} closed. Expected cash {{ closed.expected_cash|inr }}, counted {{ closed.counted_cash|inr }}:
+  <b>{% if cash_diff == 0 %}it matches{% elif cash_diff > 0 %}{{ cash_diff|inr }} over{% else %}{{ (-cash_diff)|inr }} short{% endif %}</b>.
+  <span class="muted small">Expected includes the opening float, till sales, cash taken on sales orders, and cash refunds.</span></div>
+{% endif %}
 <script>const META = {};   // product id -> {barcode, brand} for the cart</script>
 <div class="pos-layout">
   <div class="pos-main">

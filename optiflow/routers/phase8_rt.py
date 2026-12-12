@@ -243,9 +243,10 @@ def payments_page(sale_id: int, request: Request, user=Depends(auth.require_user
         raise HTTPException(404)
     pays = db.execute(select(Payment).where(
         Payment.sale_id == sale_id)).scalars().all()
+    from ..services import orders as order_svc
     return render(request, "payments.html", {
-        "user": user, "sale": sale, "pays": pays,
-        "methods": ["cash", "card", "wallet", "upi", "transfer", "credit"],
+        "user": user, "sale": sale, "pays": pays, "due": order_svc.sale_due(db, sale),
+        "methods": ["cash", "card", "wallet", "upi", "transfer"],
         "page_title": f"Payments · {sale.number or sale.id}"})
 
 

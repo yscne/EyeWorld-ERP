@@ -29,11 +29,14 @@ def _open_shift(db: Session, shop_id: int) -> Shift | None:
 
 @router.get("/pos")
 def pos_home(request: Request, user=Depends(auth.require_user),
-             db: Session = Depends(get_main_session), customer_id: int = 0):
+             db: Session = Depends(get_main_session), customer_id: int = 0, closed: int = 0):
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403, "no POS permission")
     shops = selling_shops(db, user)
     shifts = {s.id: _open_shift(db, s.id) for s in shops}
+    done = db.get(Shift, closed) if closed else None      # the shift just closed
+    if done is not None and (done.status != "closed" or done.shop_id not in shifts):
+        done = None
     # Only the quick-add tiles are sent with the page; everything else is
     # found by typing (products) or by the customer box (customers), so the
     # till opens fast however big the catalogue and customer list get.
@@ -62,6 +65,8 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         "stock": stock,
         "services": [p.id for p in products if p.kind == "service"],
         "shifts": {sid: {"id": sh.id, "float": sh.opening_float} for sid, sh in shifts.items() if sh},
+        "closed": done,
+        "cash_diff": round((done.counted_cash or 0) - (done.expected_cash or 0), 2) if done else 0,
         "page_title": "Point of Sale",
     })
 
@@ -182,10 +187,11 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
                      "category": ((p.category.name if p and p.category else '') or '')})
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     from ..services.india import words_inr as number_to_words
+    from ..services.orders import sale_due
     return render(request, "sale_invoice_print.html", {
         "user": user, "sale": sale, "rows": rows, "payments": pays,
         "customer": customer,
-        "paid_amount": round(sum(p.amount for p in pays if p.method != "credit"), 2),
+        "paid_amount": round(sale.total - sale_due(db, sale), 2),
         "total_words": "Rupees " + number_to_words(sale.total) + " Only",
         "page_title": f"Tax Invoice {sale.number}",
     })
@@ -225,6 +231,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
     if sh:
         sales_svc.close_shift(db, sh.id, float(form.get("counted", 0) or 0))
         db.commit()
+        return redirect(f"/pos?closed={sh.id}")
     return redirect("/pos")
 
 
