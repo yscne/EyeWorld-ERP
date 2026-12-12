@@ -109,9 +109,17 @@ def test_order_form_markup():
     r = _admin().get("/orders/new")
     assert 'type="date" name="expected_date" value="20' in r.text
     assert "HSN" not in r.text
+    # the lines are a grid in the paper invoice's column order
+    head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
+    cols = ["Del", "Barcode", "Category", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
+            "+Add", "Pd", "Qty", "Rate", "Gross Value", "Disc%", "Disc.Value", "Net Value"]
+    import re
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols
     tpl = r.text[r.text.index('id="lineTpl"'):]
-    assert tpl.index('data-f="barcode"') < tpl.index('data-f="product"') < tpl.index('data-f="brand"')
-    assert tpl.index("<legend>Lens details") < tpl.index('data-f="sph"')
+    order = [tpl.index(f'data-f="{k}"') for k in
+             ("barcode", "product", "eye", "sph", "cyl", "axis", "add", "pd", "qty", "price", "pct", "disc")]
+    assert order == sorted(order)
+    assert 'data-f="brand"' not in tpl and "so-ord" in tpl
 
 
 def test_camera_is_allowed_only_on_the_order_screen():
@@ -592,7 +600,9 @@ def test_pos_split_payment_cash_and_digital_wallet():
             .where(JournalLine.entry_id == entry, JournalLine.debit > 0,
                    Account.code.in_(["1100", "1110", "1200"]))).all()}
         assert debits == {"1100": 50, "1110": 50}
-    assert "Digital wallet 50" in client.get(f"/pos/receipt/{sale.id}").text.replace("₹", "").replace(".00", "")
+    import re
+    receipt = re.sub(r"<[^>]+>", " ", client.get(f"/pos/receipt/{sale.id}").text)
+    assert re.search(r"Digital wallet\s+50\.00", receipt)
 
 
 def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
@@ -625,7 +635,8 @@ def test_pos_sale_is_listed_as_a_delivered_sales_order():
         assert (order.status, order.delivery_status) == ("completed", "delivered")
         assert order.note == f"POS sale {sale.number}" and order.shop_id == sale.shop_id
         assert order.total == order.amount_paid == sale.total
-        assert order.discount == 10 and order.subtotal == 200
+        # the bill discount comes off before GST: subtotal is the taxable value
+        assert order.discount == 10 and order.subtotal == 190
         assert [(l.product_id, l.qty, l.delivered_qty) for l in lines] == [(pid, 2, 2)]
         # the order books nothing: one stock move and one journal entry, both the sale's
         assert len(db.execute(select(StockMove).where(StockMove.product_id == pid,
@@ -774,3 +785,25 @@ def test_shift_close_counts_cash_taken_on_orders_and_refunds():
     with get_sessionmaker("main")() as db:
         shift = db.execute(select(Shift).where(Shift.shop_id == 1).order_by(Shift.id.desc()).limit(1)).scalar_one()
         assert (shift.expected_cash, shift.counted_cash) == (50 + 40 + 50 + 100, 235)
+
+
+def test_editing_an_order_keeps_its_advance_safe():
+    client = _admin()
+    order, line = _paid_order(client, "9000055520", qty=2)
+    client.post(f"/orders/{order.id}/collect", data={"amount": "60"})
+    with get_sessionmaker("main")() as db:
+        pid = db.get(SalesOrderLine, line).product_id
+    form = {"lines": json.dumps([{"product_id": pid, "qty": 1, "unit_price": 100, "tax_rate": 0}])}
+    # someone else's order now? not while the first customer's money is on it
+    moved = client.post(f"/orders/{order.id}/edit", follow_redirects=False,
+                        data={**form, "customer_name": "Someone Else", "customer_phone": "9000055521"})
+    assert moved.status_code == 409
+    assert client.post(f"/orders/{order.id}/edit", follow_redirects=False,
+                       data={**form, "customer_id": str(order.customer_id)}).status_code == 303
+    assert (_money(order.id)["paid"], _money(order.id)["due"]) == (60, 40)
+    new_line = _rows_one(select(SalesOrderLine.id).where(SalesOrderLine.order_id == order.id))
+    client.post(f"/orders/{order.id}/deliver", data={f"deliver_{new_line}": "1"})
+    sale_id = _rows_one(select(Sale.id).where(Sale.order_id == order.id))
+    import re
+    receipt = re.sub(r"<[^>]+>|\s+", " ", client.get(f"/pos/receipt/{sale_id}").text)
+    assert re.search(r"Advance used\s+60\.00", receipt) and re.search(r"Balance due\s+40\.00", receipt)

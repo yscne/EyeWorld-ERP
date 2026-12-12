@@ -42,6 +42,25 @@ def already_ordered(session: Session, so_line_id: int) -> float:
     return float(q or 0.0)
 
 
+def brought_in(session: Session, so_line_id: int) -> float:
+    """Qty ordered (sent POs, received or not) or sent from another shop for
+    this SO line. Drafts and cancelled POs do not count."""
+    from ..models import StockRequest, StockRequestLine
+    po_qty = session.execute(
+        select(func.coalesce(func.sum(POLine.qty), 0.0))
+        .join(PurchaseOrder, PurchaseOrder.id == POLine.po_id)
+        .where(POLine.source_so_line_id == so_line_id,
+               PurchaseOrder.status.in_(("submitted", "partial", "received", "closed")))
+    ).scalar() or 0.0
+    sent_qty = session.execute(
+        select(func.coalesce(func.sum(StockRequestLine.qty), 0.0))
+        .join(StockRequest, StockRequest.id == StockRequestLine.request_id)
+        .where(StockRequestLine.so_line_id == so_line_id,
+               StockRequest.status.in_(("sent", "received")), StockRequest.transfer_id.is_not(None))
+    ).scalar() or 0.0
+    return float(po_qty) + float(sent_qty)
+
+
 def short_lines(session: Session, order: SalesOrder) -> list[dict]:
     """SO lines that still need buying, with procurement status.
 
@@ -62,8 +81,14 @@ def short_lines(session: Session, order: SalesOrder) -> list[dict]:
         if outstanding <= 0:
             continue
         on_order = already_ordered(session, ln.id)
-        stock = max(0.0, stock_on_hand(session, ln.product_id, order.shop_id))
-        to_buy = max(0.0, outstanding - on_order - stock)
+        if ln.force_order:
+            # bought in for this line whatever the shelf holds: only what was
+            # already ordered or sent for the line itself counts, received too
+            stock = 0.0
+            to_buy = max(0.0, min(outstanding, float(ln.qty) - brought_in(session, ln.id)))
+        else:
+            stock = max(0.0, stock_on_hand(session, ln.product_id, order.shop_id))
+            to_buy = max(0.0, outstanding - on_order - stock)
         if to_buy <= 0:
             continue
         out.append({

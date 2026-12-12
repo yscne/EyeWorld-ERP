@@ -69,8 +69,11 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
                 raise HTTPException(400, "line quantity must be greater than zero")
         except (TypeError, ValueError):
             raise HTTPException(400, "line quantity must be numeric — please re-enter it")
+    raw_sup = str(form.get("supplier_id") or "")
+    if not raw_sup.isdigit() or not db.get(Supplier, int(raw_sup)):
+        raise HTTPException(400, "pick the supplier to order from")
     po = purch_svc.create_po(
-        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")), supplier_id=int(form.get("supplier_id", 0)),
+        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")), supplier_id=int(raw_sup),
         user_id=user.id, lines=lines, note=form.get("note", ""),
     )
     db.commit()
@@ -94,6 +97,8 @@ def grn_form(po_id: int, request: Request,
     if not po:
         raise HTTPException(404)
     require_shop(user, po.shop_id or 1)
+    if po.status in ("draft", "cancelled"):
+        raise HTTPException(409, f"This purchase order is {po.status}: nothing is due on it.")
     # One row per product: a PO raised from a sales order can list the same
     # product on several lines (e.g. a left and a right lens).
     lines: dict[int, dict] = {}

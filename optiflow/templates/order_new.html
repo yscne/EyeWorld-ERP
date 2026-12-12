@@ -3,11 +3,11 @@
 <h1 class="page-title">{{ page_title }}
   {% include "_shop_pick.html" %}
 </h1>
-<div class="so-number">Order ID <b class="mono" id="orderNo" title="The number this order gets when you create it">{{ next_no }}</b></div>
+<div class="so-number">Order ID <b class="mono" id="orderNo" title="{{ 'This order' if edit_order else 'The number this order gets when you create it' }}">{{ edit_order.number if edit_order else next_no }}</b></div>
 {% if quote %}
 <div class="callout info">Creating from quotation <b>{{ quote.number }}</b> — lines prefilled; adjust quantities or prices if the order differs.</div>
 {% endif %}
-<form method="post" action="/orders/new" id="orderForm" autocomplete="off">
+<form method="post" action="{{ '/orders/%d/edit' % edit_order.id if edit_order else '/orders/new' }}" id="orderForm" autocomplete="off">
   <input type="hidden" name="quotation_id" value="{{ quote.id if quote else 0 }}">
   <input type="hidden" name="customer_id" id="custId" value="{{ cust.id if cust else 0 }}">
   <input type="hidden" name="lines" id="linesField">
@@ -30,13 +30,13 @@
       </div>
       <div class="field"><label for="patientAge">Age</label>
         <input id="patientAge" readonly tabindex="-1" placeholder="—"></div>
-      <div class="field"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ today }}" max="{{ today }}"></div>
-      <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ today }}"></div>
+      <div class="field"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ ord_date or today }}" max="{{ today }}"></div>
+      <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ exp_date if exp_date is defined and exp_date is not none else today }}"></div>
       <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New ↗</a></span></label>
         <select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">None</option></select>
         <div class="so-rx-sum muted small" id="rxSum"></div></div>
     </div>
-    <div class="so-lab">
+    <div class="so-lab"{% if edit_order %} hidden{% endif %}>
       <label class="check"><input type="checkbox" id="labJob" name="lab_job" value="1"> Send to lab</label>
       <div class="so-lab-row" id="labRow" hidden>
         <input id="labName" name="lab_name" maxlength="80" value="in-store" aria-label="Lab name" placeholder="Lab name">
@@ -48,50 +48,59 @@
   <div class="card">
     <div class="lbl-row so-title"><h3>Lines</h3><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></div>
     {% if not prods %}<div class="callout info">There are no products yet. <a href="/products">Add your products</a> first, then come back to take the order.</div>{% endif %}
-    <div id="lines"></div>
+    <div class="so-grid-wrap">
+    <table class="so-table" id="linesTable">
+      <thead><tr>
+        <th class="c-del">Del</th><th class="c-code">Barcode</th><th class="c-cat">Category</th>
+        <th class="c-prod">Particulars</th><th class="c-eye">Left/Right</th>
+        <th class="c-rx">Sph</th><th class="c-rx">Cyl</th><th class="c-rx">Axis</th><th class="c-rx">+Add</th><th class="c-rx">Pd</th>
+        <th class="c-qty">Qty</th><th class="c-money">Rate</th><th class="c-money">Gross Value</th>
+        <th class="c-pct">Disc%</th><th class="c-money">Disc.Value</th><th class="c-money">Net Value</th>
+      </tr></thead>
+    </table>
+    </div>
     <button type="button" class="btn secondary" id="addLine">+ Add line</button>
+    <p class="muted small so-legend"><span class="so-ord-ico">⇪</span> marks a line for head office to order even when the shop has stock (e.g. lenses made to order). Lines the shop has no stock for are ordered anyway.</p>
     <div class="so-foot">
       <div class="so-err" id="formErr" role="alert" hidden></div>
       <div class="totals so-totals">
-        <div class="row"><span>Subtotal</span><span class="mono" id="tSub">0.00</span></div>
-        <div class="row"><span>GST</span><span class="mono" id="tTax">0.00</span></div>
+        <div class="row"><span>Gross</span><span class="mono" id="tGross">0.00</span></div>
+        <div class="row"><span>Discount</span><span class="mono" id="tDisc">0.00</span></div>
+        <div class="row"><span>Taxable value</span><span class="mono" id="tSub">0.00</span></div>
+        <div class="row"><span>CGST</span><span class="mono" id="tCgst">0.00</span></div>
+        <div class="row"><span>SGST</span><span class="mono" id="tSgst">0.00</span></div>
         <div class="row grand"><span>Total</span><span class="mono" id="tTotal">0.00</span></div>
-        <button class="btn primary block" id="createBtn">Create Order</button>
+        <button class="btn primary block" id="createBtn">{{ 'Save changes' if edit_order else 'Create Order' }}</button>
       </div>
     </div>
   </div>
 </form>
 
 <template id="lineTpl">
-  <section class="so-line">
-    <header><b class="so-no"></b><span class="so-stock"></span><span class="so-total mono"></span>
-      <button type="button" class="btn sm secondary so-del" title="Remove line" aria-label="Remove line">&times;</button></header>
-    <div class="so-body">
-      <div class="so-item">
-        <div class="field f-code"><label>Barcode</label>
-          <div class="so-scan"><input data-f="barcode" maxlength="40" placeholder="Scan or type, then Enter"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera">Scan</button></div></div>
-        <div class="field f-prod"><label>Product</label>
-          <div class="ss-wrap"><input data-f="product" placeholder="Search name, SKU, model…"></div></div>
-        <div class="field f-brand"><label>Manufacturer</label><select data-f="brand"></select></div>
-        <div class="field"><label>Model</label><input data-f="model" maxlength="60"></div>
-        <div class="field"><label>Colour</label><input data-f="colour" maxlength="40"></div>
-        <div class="field"><label>Size</label><input data-f="size" maxlength="20"></div>
-        <div class="field"><label>Qty</label><input data-f="qty" type="number" min="1" step="1" value="1"></div>
-        <div class="field"><label>Price</label><input data-f="price" type="number" min="0" step="0.01"></div>
-        <div class="field"><label>Line discount</label><input data-f="disc" type="number" min="0" step="0.01" value="0"></div>
-        <div class="so-err" role="alert" hidden></div>
-      </div>
-      <fieldset class="so-lens"><legend>Lens details</legend>
-        <div class="field f-eye"><label>Eye</label><select data-f="eye"><option value="">—</option><option value="od">Right</option><option value="os">Left</option><option value="ou">Both</option></select></div>
-        <div class="field"><label>SPH</label><input data-f="sph" type="number" step="0.25"></div>
-        <div class="field"><label>CYL</label><input data-f="cyl" type="number" step="0.25"></div>
-        <div class="field"><label>Axis</label><input data-f="axis" type="number" step="1" min="0" max="180"></div>
-        <div class="field"><label>Add</label><input data-f="add" type="number" step="0.25"></div>
-      </fieldset>
-    </div>
-  </section>
+  <tbody class="so-line">
+    <tr>
+      <td class="c-del"><button type="button" class="btn sm danger so-del" title="Remove line" aria-label="Remove line">&times;</button><button type="button" class="btn sm secondary so-ord" title="Ask head office to order this line" aria-label="Order from head office" aria-pressed="false">⇪</button></td>
+      <td class="c-code"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan / type"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
+      <td class="c-cat so-cat"></td>
+      <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Search name, SKU, model…"></div><span class="so-stock"></span></td>
+      <td class="c-eye"><select data-f="eye" aria-label="Left or right"><option value="">NA</option><option value="od">RIGHT</option><option value="os">LEFT</option><option value="ou">BOTH</option></select></td>
+      <td class="c-rx"><input data-f="sph" aria-label="Sph" type="number" step="0.25"></td>
+      <td class="c-rx"><input data-f="cyl" aria-label="Cyl" type="number" step="0.25"></td>
+      <td class="c-rx"><input data-f="axis" aria-label="Axis" type="number" step="1" min="0" max="180"></td>
+      <td class="c-rx"><input data-f="add" aria-label="Add" type="number" step="0.25"></td>
+      <td class="c-rx"><input data-f="pd" aria-label="PD" maxlength="12"></td>
+      <td class="c-qty"><input data-f="qty" aria-label="Quantity" type="number" min="1" step="1" value="1"></td>
+      <td class="c-money"><input data-f="price" aria-label="Rate" type="number" min="0" step="0.01"></td>
+      <td class="c-money num mono so-gross"></td>
+      <td class="c-pct"><input data-f="pct" aria-label="Discount percent" type="number" min="0" max="100" step="0.01" value="0"></td>
+      <td class="c-money"><input data-f="disc" aria-label="Discount value" type="number" min="0" step="0.01" value="0"></td>
+      <td class="c-money num mono so-net"></td>
+    </tr>
+    <tr class="so-err-row" hidden><td colspan="16"><div class="so-err" role="alert"></div></td></tr>
+  </tbody>
 </template>
 
+<script src="/static/pricing.js?v=1"></script>
 <script>
 (function () {
   const PRODS = {{ prods | tojson }};
@@ -365,6 +374,7 @@
       l.f.eye.value = eye;
       const v = eye === 'os' ? rx.os : rx.od;
       ['sph', 'cyl', 'axis', 'add'].forEach(k => { l.f[k].value = v[k] === null || v[k] === undefined ? '' : v[k]; });
+      if (rx.pd !== null && rx.pd !== undefined && !l.f.pd.value) l.f.pd.value = rx.pd;
     });
   });
   const custRow = c => [c.name, [c.phone, c.place].filter(Boolean).join(' · ')];
@@ -384,7 +394,6 @@
   const lines = [];
   const label = p => p ? p.name : '';
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-  const BRANDS = [...new Set(PRODS.map(p => p.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
   function byCode(raw) {
     const c = raw.trim();
@@ -407,40 +416,29 @@
   function addLine(pre) {
     const node = $('lineTpl').content.firstElementChild.cloneNode(true);
     const f = {};
-    node.querySelectorAll('[data-f]').forEach((i, n) => {
-      f[i.dataset.f] = i;
-      i.id = 'ln' + Date.now() + '_' + lines.length + '_' + n;
-      i.closest('.field').querySelector('label').htmlFor = i.id;
-    });
-    const line = {node, f, p: null, brand: '', tax: null, desc: ''};
-    const err = node.querySelector('.so-err');
-    line.err = msg => showErr(err, msg);
+    node.querySelectorAll('[data-f]').forEach(i => { f[i.dataset.f] = i; });
+    const line = {node, f, p: null, tax: null, desc: '', force: false, keep: null};
+    const err = node.querySelector('.so-err'), errRow = node.querySelector('.so-err-row');
+    line.err = msg => { showErr(err, msg); errRow.hidden = !msg; };
+    const ordBtn = node.querySelector('.so-ord');
+    line.setForce = on => {
+      line.force = !!on;
+      ordBtn.classList.toggle('on', line.force);
+      ordBtn.setAttribute('aria-pressed', line.force ? 'true' : 'false');
+      ordBtn.title = line.force ? 'Head office will order this line (click to undo)' : 'Ask head office to order this line';
+    };
+    ordBtn.addEventListener('click', () => line.setForce(!line.force));
 
-    function fillBrands() {
-      const opt = (v, t) => f.brand.add(new Option(t, v));
-      f.brand.textContent = '';
-      if (line.p) {
-        // only manufacturers that really supply this product
-        [...new Set(PRODS.filter(p => same(p.name, line.p.name)).map(p => p.brand))]
-          .forEach(b => opt('b:' + b, b || 'No manufacturer set'));
-        opt('clear', 'Choose another…');
-        f.brand.value = 'b:' + line.p.brand;
-      } else {
-        opt('', 'All manufacturers');
-        BRANDS.forEach(b => opt('b:' + b, b));
-        f.brand.value = line.brand ? 'b:' + line.brand : '';
-      }
-    }
     line.set = p => {
-      line.p = p; line.tax = null; line.desc = ''; line.brand = '';
+      line.p = p; line.tax = null; line.desc = ''; line.keep = null;
       line.err('');
       f.product.value = label(p);
-      ['barcode', 'model', 'colour', 'size'].forEach(k => {
-        // keep a typed barcode when the product has none on file
-        f[k].value = p ? (p[k] || (k === 'barcode' ? f.barcode.value.trim() : '')) : '';
-      });
+      // keep a typed barcode when the product has none on file
+      f.barcode.value = p ? (p.barcode || f.barcode.value.trim()) : '';
+      node.querySelector('.so-cat').textContent = p ? (p.cat || p.kind || '').toUpperCase() : '';
       f.price.value = p ? money(p.price) : '';
-      line.showStock(); fillBrands(); totals();
+      if (line.recalc) line.recalc();   // a typed Disc% follows the new rate
+      line.showStock(); totals();
     };
     line.showStock = () => {
       const st = node.querySelector('.so-stock'), p = line.p;
@@ -448,7 +446,7 @@
       if (!p || p.kind === 'service') return;
       const n = (STOCK[$('shopSel').value] || {})[p.id] || 0;
       st.appendChild(el('span', 'stock-pill ' + (n <= 0 ? 'stock-out' : n <= 2 ? 'stock-low' : 'stock-in'),
-        n <= 0 ? 'out of stock in this shop' : 'stock ' + n));
+        n <= 0 ? 'no stock: head office orders it' : 'stock ' + n));
     };
     /* returns true when the code identified a product */
     line.code = raw => {
@@ -476,7 +474,7 @@
       if (line.code(code)) nextScan(); else f.barcode.focus();
     }));
 
-    typeahead(f.product, q => matches(line.p && q === label(line.p) ? '' : q, line.p ? '' : line.brand).slice(0, 60),
+    typeahead(f.product, q => matches(line.p && q === label(line.p) ? '' : q).slice(0, 60),
       p => [p.name, [p.brand, p.sku, p.model, p.colour, p.size, '₹' + money(p.price)].filter(Boolean).join(' · ')],
       p => { line.set(p); f.qty.focus(); f.qty.select(); }, true);
     f.product.addEventListener('focus', () => f.product.select());
@@ -484,18 +482,20 @@
       const q = f.product.value.trim();
       if (q === label(line.p)) return;
       if (!q) return line.set(null);
-      const hit = matches(q, line.p ? '' : line.brand);
+      const hit = matches(q);
       if (hit.length === 1) return line.set(hit[0]);
       f.product.value = label(line.p);
       if (!line.p) line.err(hit.length ? 'Several products match “' + q + '”. Pick one from the list.' : 'No product matches “' + q + '”.');
     });
-    f.brand.addEventListener('change', () => {
-      const v = f.brand.value;
-      if (!line.p) { line.brand = v.slice(2); f.product.focus(); return; }
-      if (v === 'clear') { line.set(null); f.brand.focus(); return; }
-      line.set(PRODS.find(p => same(p.name, line.p.name) && p.brand === v.slice(2)));
-    });
-    ['qty', 'price', 'disc'].forEach(k => f[k].addEventListener('input', totals));
+    /* Disc% and Disc.Value are linked: typing one fills the other */
+    line.gross = () => line.p ? (+f.qty.value || 0) * (+f.price.value || 0) : 0;
+    const fromPct = () => { f.disc.value = money(Pricing.lineDiscount(line.gross(), +f.pct.value || 0, 0)); };
+    const fromDisc = () => { const g = line.gross(); f.pct.value = g > 0 ? +((+f.disc.value || 0) * 100 / g).toFixed(2) : 0; };
+    line.pctMode = false;
+    line.recalc = () => (line.pctMode ? fromPct() : fromDisc());
+    f.pct.addEventListener('input', () => { line.pctMode = true; fromPct(); totals(); });
+    f.disc.addEventListener('input', () => { line.pctMode = false; fromDisc(); totals(); });
+    ['qty', 'price'].forEach(k => f[k].addEventListener('input', () => { line.recalc(); totals(); }));
     node.querySelector('.so-del').addEventListener('click', () => {
       lines.splice(lines.indexOf(line), 1); node.remove();
       if (!lines.length) addLine();
@@ -503,8 +503,7 @@
     });
 
     lines.push(line);
-    $('lines').appendChild(node);
-    fillBrands();
+    $('linesTable').appendChild(node);
     if (pre) {
       const p = PRODS.find(x => x.id === pre.product_id);
       if (p) {
@@ -512,32 +511,41 @@
         line.desc = pre.description || '';
         f.price.value = pre.unit_price;
         line.tax = pre.tax_rate;
+        if (pre.barcode) f.barcode.value = pre.barcode;
+        // an edited order keeps the brand/model/colour/size it was saved with
+        if (pre.keep) line.keep = pre.keep;
       } else line.err('Quotation line “' + (pre.description || 'without a product') + '” — pick the product for it, or remove the line.');
       f.qty.value = pre.qty;
       f.eye.value = pre.rx_eye || '';
-      ['sph', 'cyl', 'axis', 'add'].forEach(k => { const v = pre['rx_' + k]; f[k].value = v === null || v === undefined ? '' : v; });
+      ['sph', 'cyl', 'axis', 'add', 'pd'].forEach(k => { const v = pre['rx_' + k]; f[k].value = v === null || v === undefined ? '' : v; });
+      if (pre.disc_pct) { f.pct.value = pre.disc_pct; line.pctMode = true; fromPct(); }
+      else if (pre.discount) { f.disc.value = money(+pre.discount); fromDisc(); }
+      line.setForce(pre.force_order);
       line.needsProduct = !p;
     }
     totals();
     return line;
   }
   const isBlank = l => !l.p && !l.needsProduct && !l.f.barcode.value.trim() && !l.f.product.value.trim()
-    && !['eye', 'sph', 'cyl', 'axis', 'add'].some(k => l.f[k].value);
+    && !['eye', 'sph', 'cyl', 'axis', 'add', 'pd'].some(k => l.f[k].value);
   /* keep scanning: move to an empty line's barcode, adding one if needed */
   function nextScan() { (lines.find(isBlank) || addLine()).f.barcode.focus(); }
 
   function totals() {
-    let sub = 0, tax = 0;
-    lines.forEach((l, i) => {
-      l.node.querySelector('.so-no').textContent = 'Line ' + (i + 1);
-      const price = l.p ? (+l.f.price.value || l.p.price) : 0;
-      const net = l.p ? (+l.f.qty.value || 0) * price - (+l.f.disc.value || 0) : 0;
+    let gross = 0, disc = 0, sub = 0, tax = 0;
+    lines.forEach(l => {
       const rate = l.p ? (l.tax === null || l.tax === undefined ? l.p.tax : l.tax) : 0;
-      l.node.querySelector('.so-total').textContent = l.p ? '₹' + money(net) : '';
-      sub += net; tax += net * rate;
+      const a = Pricing.amounts(l.gross(), +l.f.disc.value || 0, rate);
+      l.node.querySelector('.so-gross').textContent = l.p ? money(a.gross) : '';
+      l.node.querySelector('.so-net').textContent = l.p ? money(a.net) : '';
+      gross += a.gross; disc += a.disc; sub += a.net; tax += a.tax;
     });
+    const cg = Math.round(tax * 50) / 100;
+    $('tGross').textContent = money(gross);
+    $('tDisc').textContent = money(disc);
     $('tSub').textContent = money(sub);
-    $('tTax').textContent = money(tax);
+    $('tCgst').textContent = money(cg);
+    $('tSgst').textContent = money(tax - cg);
     $('tTotal').textContent = money(sub + tax);
   }
   $('shopSel').addEventListener('change', () => lines.forEach(l => l.showStock()));
@@ -547,7 +555,7 @@
     const used = lines.filter(l => !isBlank(l));
     const bad = used.find(l => !l.p);
     const stop = (msg, focus) => { e.preventDefault(); showErr($('formErr'), msg); focus.focus(); };
-    if (!used.length) return stop('Add at least one product before creating the order.', lines[0].f.barcode);
+    if (!used.length) return stop('Add at least one product before saving the order.', lines[0].f.barcode);
     if (bad) return stop('Line ' + (lines.indexOf(bad) + 1) + ' has no product. Pick one, or remove the line.', bad.f.product);
     if ($('labJob').checked && !+custId.value && !phone.value.trim() && !cname.value.trim())
       return stop('A lab job needs a customer. Enter the customer\'s phone or name, or untick “Send to lab”.', phone);
@@ -555,10 +563,11 @@
     const num = i => i.value === '' ? null : +i.value;
     $('linesField').value = JSON.stringify(used.map(l => {
       const f = l.f;
-      const row = {product_id: l.p.id, description: l.desc, qty: +f.qty.value,
-        unit_price: +f.price.value, discount: +f.disc.value,
-        model: f.model.value, colour: f.colour.value, size: f.size.value, barcode: f.barcode.value.trim(),
-        rx_eye: f.eye.value, rx_sph: num(f.sph), rx_cyl: num(f.cyl), rx_axis: num(f.axis), rx_add: num(f.add)};
+      const row = Object.assign({}, l.keep || {}, {product_id: l.p.id, description: l.desc, qty: +f.qty.value,
+        unit_price: +f.price.value, discount: +f.disc.value, disc_pct: l.pctMode ? +f.pct.value || 0 : 0,
+        barcode: f.barcode.value.trim(), force_order: l.force,
+        rx_eye: f.eye.value, rx_sph: num(f.sph), rx_cyl: num(f.cyl), rx_axis: num(f.axis), rx_add: num(f.add),
+        rx_pd: f.pd.value.trim()});
       if (l.tax !== null && l.tax !== undefined) row.tax_rate = l.tax;
       return row;
     }));

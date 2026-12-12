@@ -10,6 +10,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import (Customer, Patient, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                       StockRequest, Supplier, Transfer, TransferLine, User)
+from ..services import notices
 from ..services import stock_requests as req_svc
 from ..services.common import stock_by_shop
 from ..web import (parse_date, parse_lines_json, posted_shop_id, redirect, render, require_shop,
@@ -68,9 +69,12 @@ def _rows(db: Session, reqs: list[StockRequest], with_buying: bool = False) -> l
         order = db.get(SalesOrder, r.order_id) if r.order_id else None
         cust = db.get(Customer, order.customer_id) if order and order.customer_id else None
         patient = db.get(Patient, order.patient_id) if order and order.patient_id else None
+        po = db.get(PurchaseOrder, r.po_id) if r.po_id else None
+        sup = db.get(Supplier, po.supplier_id) if po and po.supplier_id else None
         x = {"req": r, "lines": lines, "can_send": can_send, "order": order,
              "customer": cust, "patient": patient,
-             "po": db.get(PurchaseOrder, r.po_id) if r.po_id else None,
+             "po": po, "po_supplier": sup.name if sup else "",
+             "wa": notices.whatsapp_link(db, po, r) if po and po.status != "draft" else "",
              "transfer": db.get(Transfer, r.transfer_id) if r.transfer_id else None,
              "by": users.get(r.created_by, ""), "handled": users.get(r.handled_by, "")}
         if with_buying and lines:
@@ -145,8 +149,48 @@ async def request_order(rid: int, request: Request, user=Depends(auth.require_pe
             raise ValueError("enter the expected date as dd/mm/yyyy")
         req_svc.order_from_supplier(db, req, supplier_id=int(raw) if raw.isdigit() else 0,
                                     user_id=user.id, costs=costs, expected=expected,
-                                    reply=form.get("reply", ""))
+                                    reply=form.get("reply", ""),
+                                    tracking=form.get("tracking", ""))
     return await _ho_action(request, rid, user, db, act)
+
+
+@router.post("/head-office/po/{po_id}/tracking")
+async def po_tracking(po_id: int, request: Request, user=Depends(auth.require_perm("purchasing")),
+                      db: Session = Depends(get_main_session)):
+    """Head office sets or changes a sent PO's expected date and tracking number;
+    the shop gets a notice each time."""
+    _ho_or_403(user)
+    po = db.get(PurchaseOrder, po_id)
+    if not po:
+        raise HTTPException(404, "purchase order not found")
+    form = await request.form()
+    try:
+        try:
+            expected = parse_date(form.get("expected"))
+        except ValueError:
+            raise ValueError("enter the expected date as dd/mm/yyyy")
+        req_svc.update_tracking(db, po, expected=expected, tracking=form.get("tracking", ""),
+                                user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#on-the-way")
+
+
+@router.post("/notices/{nid}/read")
+def notice_read(nid: int, request: Request, user=Depends(auth.require_user),
+                db: Session = Depends(get_main_session)):
+    from ..models import ShopNotice
+    n = db.get(ShopNotice, nid)
+    if not n:
+        raise HTTPException(404)
+    require_shop(user, n.shop_id)
+    notices.mark_read(db, n, user.id)
+    db.commit()
+    # back to the page the notice was read on, only within this app
+    base, back = str(request.base_url), request.headers.get("referer") or ""
+    return redirect("/" + back[len(base):] if back.startswith(base) else "/")
 
 
 @router.post("/head-office/requests/{rid}/reject")

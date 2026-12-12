@@ -669,6 +669,11 @@ class PurchaseOrder(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # a draft PO raised from a sales order's back orders (supplier_id 0 until
+    # head office picks one); tracking/sent_at are shared with the shop
+    sales_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    tracking_no: Mapped[str] = mapped_column(String(80), default="")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class POLine(Base):
@@ -968,6 +973,10 @@ class SalesOrderLine(Base):
     rx_cyl: Mapped[float | None] = mapped_column(Float, nullable=True)
     rx_axis: Mapped[float | None] = mapped_column(Float, nullable=True)
     rx_add: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rx_pd: Mapped[str] = mapped_column(String(12), default="")
+    disc_pct: Mapped[float] = mapped_column(Float, default=0.0)   # as typed; discount holds the amount
+    # staff asked head office to order this line even if the shop has stock
+    force_order: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class AdvanceAllocation(Base):
@@ -1260,6 +1269,23 @@ class CommunicationLog(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     staff_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ShopNotice(Base):
+    """A message from head office to a shop's staff (e.g. a purchase order
+    was sent, with its expected date and tracking number)."""
+    __tablename__ = "shop_notices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(30), default="info")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    read_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class MessageTemplate(Base):

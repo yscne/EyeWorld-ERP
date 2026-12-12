@@ -3,8 +3,8 @@
 {% set print_period = (customer.name if customer else 'Walk-in') ~ ' · ' ~ (sale.created_at.strftime('%d/%m/%Y') if sale.created_at else '') %}
 {% block content %}
 <div class="pi-sheet">
-  <div class="pi-co">{{ identity.name }}</div>
-  <div class="pi-addr">{{ identity.tagline }}</div>
+  <div class="pi-co">{{ identity.name }}{% if shop %} — {{ shop.name }}{% endif %}</div>
+  <div class="pi-addr">{% if shop and (shop.address or shop.phone) %}{{ shop.address }}{% if shop.address and shop.phone %} · {% endif %}{% if shop.phone %}Ph {{ shop.phone }}{% endif %}{% else %}{{ identity.tagline }}{% endif %}{% if shop and shop.gstin %} · GSTIN {{ shop.gstin }}{% endif %}</div>
   <div class="pi-rule"></div>
 
   <div class="pi-meta">
@@ -40,7 +40,7 @@
       <tr>
         <td class="num">{{ r.no }}</td>
         <td>
-          <div>{{ r.l.note or (r.product.name if r.product else '—') }}</div>
+          <div>{{ r.l.note or r.label or '—' }}</div>
           {% if r.l.barcode %}<div class="pi-sub">BARCODE: {{ r.l.barcode }}</div>{% endif %}
           {% if r.category %}<div class="pi-sub">{{ r.category }}</div>{% endif %}
         </td>
@@ -63,8 +63,9 @@
   <div class="pi-totals">
     <table class="pi-kv pi-sum">
         <tr><td class="pi-label">Total Units</td><td class="num">{{ '%g'|format(rows|sum(attribute='l.qty')) }}</td></tr>
-        <tr><td class="pi-label">Gross Value</td><td class="num">{{ (sale.subtotal + sale.discount) | money }}</td></tr>
-        <tr><td class="pi-label">Discount Value</td><td class="num">{{ (sale.discount) | money }}</td></tr>
+        <tr><td class="pi-label">Gross Value</td><td class="num">{{ gross | money }}</td></tr>
+        <tr><td class="pi-label">Discount Value</td><td class="num">{{ ([gross - sale.subtotal, 0]|max) | money }}</td></tr>
+        <tr><td class="pi-label">Taxable Value</td><td class="num">{{ (sale.subtotal) | money }}</td></tr>
         <tr><td class="pi-label">Tax Total</td><td class="num">{{ (sale.tax) | money }}</td></tr>
         <tr class="pi-grand"><td class="pi-label">Grand Total</td><td class="num">{{ (sale.total) | money }}</td></tr>
         <tr><td class="pi-label">Paid</td><td class="num">{{ (paid_amount) | money }}</td></tr>

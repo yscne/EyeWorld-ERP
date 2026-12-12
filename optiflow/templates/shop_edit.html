@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }} <span class="sub mono">{{ shop.code }}</span></h1>
+<div class="card">
+  <p class="muted">These details print at the top of this branch's receipts and invoices.</p>
+  <form method="post" action="/shops/{{ shop.id }}/edit" autocomplete="off">
+    <div class="form-row">
+      <div class="field"><label for="sName">Branch name</label>
+        <input id="sName" name="name" required maxlength="120" value="{{ shop.name }}" placeholder="e.g. Perinthalmanna"></div>
+      <div class="field"><label for="sPhone">Phone</label>
+        <input id="sPhone" name="phone" type="tel" maxlength="40" value="{{ shop.phone or '' }}"></div>
+    </div>
+    <div class="field"><label for="sAddr">Address / place</label>
+      <input id="sAddr" name="address" maxlength="200" value="{{ shop.address or '' }}" placeholder="Building, road, town, PIN"></div>
+    <div class="form-row">
+      <div class="field"><label for="sGst">GSTIN</label>
+        <input id="sGst" name="gstin" maxlength="15" class="mono" value="{{ shop.gstin or '' }}" placeholder="15 characters, or leave blank"></div>
+      <div class="field"><label for="sState">State (GST place of supply)</label>
+        <input id="sState" name="state" maxlength="40" value="{{ shop.state or 'Kerala' }}"></div>
+    </div>
+    <div class="actions mt"><button class="btn primary">Save</button>
+      <a class="btn secondary" href="/shops">Cancel</a></div>
+  </form>
+</div>
+{% endblock %}

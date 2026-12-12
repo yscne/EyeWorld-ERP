@@ -177,16 +177,69 @@ def order_needs(session: Session, order: SalesOrder) -> list[dict]:
 
 def request_for_order(session: Session, order: SalesOrder, user_id: int | None,
                       note: str = "") -> StockRequest | None:
-    """Ask the head office for what the order's shop is short of. None when
-    nothing is short."""
+    """Ask the head office for what the order's shop is short of (and the lines
+    marked to be ordered), with a draft purchase order for head office to
+    finish. None when nothing is needed."""
     if order.status in ("completed", "cancelled"):
         return None
     session.flush()   # the order's own lines may not be written yet
     needs = order_needs(session, order)
     if not needs:
         return None
-    return create_request(session, shop_id=order.shop_id, lines=needs, user_id=user_id,
-                          order_id=order.id, note=note or f"For sales order {order.number}")
+    req = create_request(session, shop_id=order.shop_id, lines=needs, user_id=user_id,
+                         order_id=order.id, note=note or f"For sales order {order.number}")
+    draft_po(session, req, user_id)
+    return req
+
+
+# ------------------------------------------------------------- draft POs
+def draft_po(session: Session, req: StockRequest, user_id: int | None) -> PurchaseOrder | None:
+    """The back orders of a sales order as a draft purchase order at head office:
+    no supplier yet (supplier_id 0). Head office picks the supplier and sends it,
+    or sends the stock from another shop instead (the draft is then cancelled)."""
+    if not req.order_id or req.po_id:
+        return None
+    order = session.get(SalesOrder, req.order_id)
+    lines = lines_of(session, req.id)
+    if not order or not lines or not all(ln.so_line_id for ln in lines):
+        return None
+    from ..models import SOPurchaseLink
+    from .procurement import last_cost
+    from .purchasing import create_po
+
+    def cost(pid):
+        c = last_cost(session, pid)
+        if c is None:
+            p = session.get(Product, pid)
+            c = float(p.cost or 0.0) if p else 0.0
+        return c
+    po = create_po(session, shop_id=req.shop_id, supplier_id=0, user_id=user_id or 0,
+                   lines=[{"product_id": ln.product_id, "qty": ln.qty, "unit_cost": cost(ln.product_id),
+                           "source_so_line_id": ln.so_line_id} for ln in lines],
+                   note=f"Back order for {order.number} ({req.number})",
+                   expected=order.expected_date, status="draft", sales_order_id=order.id)
+    with txn() as t:
+        link = SOPurchaseLink(sales_order_id=order.id, po_id=po.id, created_by=user_id,
+                              note=f"Draft from {req.number}")
+        session.add(link)
+        session.flush()
+        capture(session, link, "insert", t)
+        req.po_id = po.id
+        capture(session, req, "update", t)
+    return po
+
+
+def draft_of(session: Session, req: StockRequest) -> PurchaseOrder | None:
+    po = session.get(PurchaseOrder, req.po_id) if req.po_id else None
+    return po if po and po.status == "draft" else None
+
+
+def _drop_draft(session: Session, req: StockRequest, t) -> None:
+    """The request was answered another way (or withdrawn): its draft PO is void."""
+    po = draft_of(session, req)
+    if po:
+        po.status = "cancelled"
+        capture(session, po, "update", t)
 
 
 def _handled(req: StockRequest, user_id: int | None, reply: str) -> None:
@@ -230,6 +283,7 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
             session.add(TransferLine(transfer_id=tr.id, product_id=ln.product_id,
                                      qty=ln.qty, unit_cost=p.cost if p else 0.0))
         capture(session, tr, "insert", t)
+        _drop_draft(session, req, t)
         req.status, req.transfer_id, req.from_shop = "sent", tr.id, src.id
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
@@ -238,7 +292,8 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
 
 def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int,
                         user_id: int | None, costs: dict | None = None,
-                        expected: datetime | None = None, reply: str = "") -> PurchaseOrder:
+                        expected: datetime | None = None, reply: str = "",
+                        tracking: str = "") -> PurchaseOrder:
     """Buy the request in: one purchase order, delivered to the asking shop.
     A request for a sales order is linked to it, so the order shows the
     purchase and its expected date."""
@@ -265,7 +320,26 @@ def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int
         return float(p.cost or 0.0) if p else 0.0
 
     order = session.get(SalesOrder, req.order_id) if req.order_id else None
-    if order and all(ln.so_line_id for ln in lines):
+    draft = draft_of(session, req)
+    if draft:
+        # the back-order draft becomes the real purchase order
+        by_line = {ln.so_line_id: ln for ln in lines}
+        total = 0.0
+        with txn() as t:
+            for pl in session.execute(select(POLine).where(POLine.po_id == draft.id)).scalars():
+                rl = by_line.get(pl.source_so_line_id)
+                if rl is not None:
+                    pl.unit_cost = cost_of(rl)
+                total += pl.qty * pl.unit_cost
+                capture(session, pl, "update", t)
+            draft.supplier_id, draft.total = sup.id, round(total, 2)
+            draft.expected_date = expected or draft.expected_date
+            draft.tracking_no = str(tracking or "").strip()[:80]
+            draft.status, draft.sent_at = "submitted", datetime.utcnow()
+            draft.created_by = user_id or draft.created_by
+            capture(session, draft, "update", t)
+        po = draft
+    elif order and all(ln.so_line_id for ln in lines):
         from .procurement import create_purchases_for_order
         pos = create_purchases_for_order(session, order=order, user_id=user_id or 0, selections=[
             {"so_line_id": ln.so_line_id, "supplier_id": sup.id, "qty": ln.qty,
@@ -283,7 +357,29 @@ def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int
         req.status, req.po_id = "ordered", po.id
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
+    if not draft:
+        po.tracking_no = str(tracking or "").strip()[:80]
+        po.sent_at = datetime.utcnow()
+    from . import notices
+    notices.po_sent(session, po, req, user_id)
     return po
+
+
+def update_tracking(session: Session, po: PurchaseOrder, *, expected: datetime | None,
+                    tracking: str, user_id: int | None) -> None:
+    """Head office changes a sent PO's expected date or tracking number; the
+    shop is told each time."""
+    if po.status not in ("submitted", "partial"):
+        raise ValueError("only a purchase order still on the way can be updated")
+    tracking = str(tracking or "").strip()[:80]
+    if expected == po.expected_date and tracking == (po.tracking_no or ""):
+        return
+    with txn() as t:
+        po.expected_date, po.tracking_no = expected, tracking
+        capture(session, po, "update", t)
+    req = session.execute(select(StockRequest).where(StockRequest.po_id == po.id)).scalars().first()
+    from . import notices
+    notices.po_sent(session, po, req, user_id, update=True)
 
 
 def reject(session: Session, req: StockRequest, *, user_id: int | None, reply: str) -> None:
@@ -291,6 +387,7 @@ def reject(session: Session, req: StockRequest, *, user_id: int | None, reply: s
     if not str(reply or "").strip():
         raise ValueError("say why the request is rejected, so the shop knows")
     with txn() as t:
+        _drop_draft(session, req, t)
         req.status = "rejected"
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
@@ -301,6 +398,7 @@ def cancel(session: Session, req: StockRequest, *, user_id: int | None) -> None:
     if req.status not in ("pending", "ordering"):
         raise ValueError("only a request the head office has not acted on can be cancelled")
     with txn() as t:
+        _drop_draft(session, req, t)
         req.status = "cancelled"
         req.handled_by, req.handled_at = user_id, datetime.utcnow()
         capture(session, req, "update", t)

@@ -11,6 +11,7 @@ from ..db import get_main_session
 from ..models import (Customer, Product, Quotation, QuotationLine, SalesOrder,
                       SalesOrderLine, Sale, CustomerAdvance, Payment, POLine, Shop, Supplier)
 from ..services import customers as cust_svc
+from ..services import notices as notices_svc
 from ..services import orders as order_svc
 from ..services.common import stock_map
 from ..web import (render, redirect, parse_date, selling_shops,
@@ -159,17 +160,7 @@ def orders_list(request: Request, user=Depends(auth.require_user),
 def order_new(request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session),
               quotation_id: int = 0, customer_id: int = 0, prescription_id: int = 0):
-    from ..models import QuotationLine
-    from ..services.common import stock_by_shop
-    products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
-                          .order_by(Product.name)).scalars().all()
     shops = selling_shops(db, user)
-    prods = [{"id": p.id, "name": p.name, "sku": p.sku, "kind": p.kind,
-              "price": round(p.price or 0.0, 2), "tax": p.tax_rate or 0.0,
-              "brand": p.brand.name if p.brand else "", "model": p.model or "",
-              "colour": p.colour or "", "size": p.size or "",
-              "barcode": p.barcode or ""}
-             for p in products]
     prefill, quote = [], None
     if quotation_id:
         quote = db.get(Quotation, quotation_id)
@@ -194,6 +185,25 @@ def order_new(request: Request, user=Depends(auth.require_user),
     cust = db.get(Customer, cid) if cid else None
     shop_id = quote.shop_id if quote and quote.shop_id in [s.id for s in shops] \
         else current_shop_id(request, shops)
+    return _order_form(request, user, db, shops=shops, quote=quote, prefill=prefill,
+                       cust=cust, shop_id=shop_id, rx_pick=prescription_id,
+                       rx_patient=rx_patient)
+
+
+def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, cust,
+                shop_id, rx_pick, rx_patient, edit_order=None):
+    """The order form, new or editing a saved order."""
+    from ..services.common import stock_by_shop
+    products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
+                          .order_by(Product.name)).scalars().all()
+    prods = [{"id": p.id, "name": p.name, "sku": p.sku, "kind": p.kind,
+              "price": round(p.price or 0.0, 2), "tax": p.tax_rate or 0.0,
+              "brand": p.brand.name if p.brand else "", "model": p.model or "",
+              "colour": p.colour or "", "size": p.size or "",
+              "barcode": p.barcode or "",
+              "cat": p.category.name if p.category else ""}
+             for p in products]
+    fmt = lambda d: d.strftime("%Y-%m-%d") if d else ""  # noqa: E731
     return render(request, "order_new.html",
                   {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
                    "shops": shops, "shop_id": shop_id, "shop_form": "orderForm",
@@ -204,8 +214,81 @@ def order_new(request: Request, user=Depends(auth.require_user),
                                  "patients": cust_svc.patient_list(db, cust)} if cust else None,
                    "next_no": order_svc.next_order_number(db),
                    "today": datetime.now().strftime("%Y-%m-%d"),
-                   "rx_pick": prescription_id, "rx_patient": rx_patient,
-                   "page_title": "New Sales Order"})
+                   "rx_pick": rx_pick, "rx_patient": rx_patient,
+                   "edit_order": edit_order,
+                   "ord_date": fmt(edit_order.order_date) if edit_order else "",
+                   "exp_date": fmt(edit_order.expected_date) if edit_order else None,
+                   "page_title": "Edit " + edit_order.number if edit_order else "New Sales Order"})
+
+
+@router.get("/orders/{order_id}/edit")
+def order_edit(order_id: int, request: Request, user=Depends(auth.require_user),
+               db: Session = Depends(get_main_session)):
+    order = _order_to_change(db, user, order_id)
+    why = order_svc.edit_block(db, order)
+    if why:
+        raise HTTPException(409, f"This order cannot be edited: {why}.")
+    lines = db.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == order.id)
+                       .order_by(SalesOrderLine.id)).scalars().all()
+    prefill = [{"product_id": l.product_id, "description": l.description, "qty": l.qty,
+                "unit_price": l.unit_price, "tax_rate": l.tax_rate, "discount": l.discount,
+                "disc_pct": l.disc_pct or 0, "barcode": l.barcode, "force_order": bool(l.force_order),
+                "rx_eye": l.rx_eye, "rx_sph": l.rx_sph, "rx_cyl": l.rx_cyl, "rx_axis": l.rx_axis,
+                "rx_add": l.rx_add, "rx_pd": l.rx_pd,
+                "keep": {"brand": l.brand, "model": l.model, "colour": l.colour, "size": l.size}}
+               for l in lines]
+    cust = db.get(Customer, order.customer_id) if order.customer_id else None
+    shops = [s for s in selling_shops(db, user) if s.id == order.shop_id] or selling_shops(db, user)
+    return _order_form(request, user, db, shops=shops, quote=None, prefill=prefill, cust=cust,
+                       shop_id=order.shop_id, rx_pick=order.prescription_id or 0,
+                       rx_patient=order.patient_id, edit_order=order)
+
+
+@router.post("/orders/{order_id}/edit")
+async def order_update(order_id: int, request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    try:
+        lines = json.loads(form.get("lines") or "[]")
+    except json.JSONDecodeError:
+        lines = []
+    if not isinstance(lines, list):
+        lines = []
+    try:
+        exp_raw = str(form.get("expected_date") or "").strip()
+        ord_raw = str(form.get("order_date") or "").strip()
+        exp_dt = parse_date(exp_raw) if exp_raw else None
+        ord_dt = parse_date(ord_raw) if ord_raw else None
+    except ValueError:
+        raise HTTPException(400, "enter the dates as dd/mm/yyyy")
+    customer_id = int(form.get("customer_id", 0) or 0) or None
+    try:
+        rx_id = int(form.get("prescription_id", 0) or 0) or None
+    except ValueError:
+        rx_id = None
+    try:
+        if not customer_id:
+            cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
+                                           phone=form.get("customer_phone", ""),
+                                           place=form.get("customer_place", ""))
+            customer_id = cust.id if cust else None
+        cust = db.get(Customer, customer_id) if customer_id else None
+        if customer_id and not cust:
+            raise ValueError("that customer is no longer on file — pick them again")
+        cust_svc.set_place(db, cust, form.get("customer_place", ""))
+        patient = cust_svc.resolve_patient(db, cust, form.get("patient_id"))
+        order_svc.update_sales_order(
+            db, order, lines=lines, user_id=user.id, customer_id=customer_id,
+            expected_date=exp_dt, order_date=ord_dt, prescription_id=rx_id,
+            patient_id=patient.id if patient else None)
+        from ..services import stock_requests as req_svc
+        req_svc.request_for_order(db, order, user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order.id}")
 
 
 @router.post("/orders/new")
@@ -308,6 +391,8 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..services import procurement
     po_links = []
     for po in procurement.linked_pos(db, order):
+        if po.status == "cancelled" and not po.supplier_id:
+            continue   # a withdrawn back-order draft
         pls = db.execute(select(POLine).where(POLine.po_id == po.id)).scalars().all()
         sup = db.get(Supplier, po.supplier_id)
         po_links.append({
@@ -336,6 +421,9 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "patient": patient,
                    "patient_age": cust_svc.age_years(patient.birth_date) if patient else None,
                    "requests": req_svc.for_order(db, order.id),
+                   "edit_block": order_svc.edit_block(db, order),
+                   "notices": [n for n in notices_svc.unread(db, [order.shop_id], 50)
+                               if n.link == f"/orders/{order.id}"],
                    "req_labels": req_svc.STATUS_LABEL,
                    "stock_needs": bool(order.status in ("open", "partial")
                                        and req_svc.order_needs(db, order)),
@@ -358,7 +446,8 @@ def customer_prescriptions(cid: int, user=Depends(auth.require_user),
              "date": (r.issued_on or r.created_at).strftime("%d/%m/%Y") if (r.issued_on or r.created_at) else "",
              "by": r.optometrist or "", "summary": order_svc.rx_summary(r),
              "od": {"sph": r.right_sphere, "cyl": r.right_cylinder, "axis": r.right_axis, "add": r.right_add},
-             "os": {"sph": r.left_sphere, "cyl": r.left_cylinder, "axis": r.left_axis, "add": r.left_add}}
+             "os": {"sph": r.left_sphere, "cyl": r.left_cylinder, "axis": r.left_axis, "add": r.left_add},
+             "pd": r.pd}
             for r in rows]
 
 

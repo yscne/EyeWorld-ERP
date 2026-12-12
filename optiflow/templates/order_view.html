@@ -42,6 +42,7 @@ function deliverGuard(form) {
     </p>
   </div>
   <a class="btn secondary" href="/orders">← All orders</a>
+  {% if can_change and not edit_block %}<a class="btn primary" href="/orders/{{ order.id }}/edit">✎ Edit</a>{% endif %}
   <a class="btn secondary" href="/orders/{{ order.id }}/print" target="_blank">🖨 Print</a>
   <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel</a>
   {% if can_procure and shorts and can_change %}
@@ -57,6 +58,10 @@ function deliverGuard(form) {
   <div class="stat"><span class="stat-label">Invoiced</span><span class="stat-value">{{ order.amount_paid|inr_plain }}</span></div>
 </div>
 
+{% for n in notices %}
+<div class="alert info notice"><b>{{ n.title }}</b> — {{ n.body }}
+  <form method="post" action="/notices/{{ n.id }}/read" class="inline-form"><button class="btn sm secondary">Got it</button></form></div>
+{% endfor %}
 {% if requests or stock_needs %}
 <div class="card">
   <div class="lbl-row"><h3 class="mb0">Stock from head office</h3><a class="lbl-link" href="/stock-requests">All stock requests →</a></div>
@@ -178,14 +183,15 @@ function deliverGuard(form) {
   <p class="muted small">Created from this sales order — one purchase order per supplier.
   Goods received on these POs go into shop stock and make the lines deliverable.</p>
   <table class="grid">
-    <thead><tr><th>PO</th><th>Supplier</th><th>Status</th><th>Expected</th><th class="num">Total</th><th class="num">Qty</th><th class="num">Received</th></tr></thead>
+    <thead><tr><th>PO</th><th>Supplier</th><th>Status</th><th>Expected</th><th>Tracking no.</th><th class="num">Total</th><th class="num">Qty</th><th class="num">Received</th></tr></thead>
     <tbody>
       {% for l in po_links %}
       <tr>
         <td><a href="/purchasing/{{ l.po.id }}">{{ l.po.number }}</a></td>
         <td>{{ l.supplier }}</td>
-        <td><span class="badge {{ 'ok' if l.po.status == 'received' else ('info' if l.po.status in ('submitted','partial') else 'muted') }}">{{ l.po.status }}</span></td>
-        <td>{{ l.po.expected_date.strftime('%d/%m/%Y') if l.po.expected_date else '—' }}</td>
+        <td><span class="badge {{ 'ok' if l.po.status == 'received' else ('info' if l.po.status in ('submitted','partial') else ('warn' if l.po.status == 'draft' else 'muted')) }}">{{ 'waiting at head office' if l.po.status == 'draft' else ('sent' if l.po.status == 'submitted' else l.po.status) }}</span></td>
+        <td>{{ l.po.expected_date.strftime('%d/%m/%Y') if l.po.expected_date and l.po.status != 'draft' else '—' }}</td>
+        <td class="mono">{{ l.po.tracking_no or '—' }}</td>
         <td class="num">{{ "%.2f"|format(l.po.total) }}</td>
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.0f"|format(l.received) }}</td>
@@ -206,7 +212,7 @@ function deliverGuard(form) {
   {% endif %}
   <table class="grid">
     <thead><tr><th>Item</th><th class="num">Ordered</th><th class="num">Delivered</th>
-      <th class="num">Price</th><th class="num">Tax %</th><th class="num">Line Total</th>
+      <th class="num">Rate</th><th class="num">Disc%</th><th class="num">Disc.Value</th><th class="num">Tax %</th><th class="num">Line Total</th>
       {% if can_change %}<th class="num">Deliver Now</th>{% endif %}</tr></thead>
     <tbody>
       {% for l in lines %}
@@ -221,12 +227,16 @@ function deliverGuard(form) {
           {% if l.hsn_code %}{% set _ = det.append('HSN: ' ~ l.hsn_code) %}{% endif %}
           {% if det %}<div class="muted small">{{ det | join(' · ') }}</div>{% endif %}
           {% if l.rx_eye or l.rx_sph is not none %}
-            <div class="muted small">Rx {{ l.rx_eye or '—' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}</div>
+            <div class="muted small">Rx {{ l.rx_eye or '—' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>
           {% endif %}
+          {% if l.force_order %}<div class="small"><span class="badge warn">order from head office</span></div>{% endif %}
         </td>
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.0f"|format(l.delivered_qty) }}</td>
         <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
+        {% set gross = l.qty * l.unit_price %}
+        <td class="num">{{ '%g'|format(l.disc_pct) if l.disc_pct else ('%g'|format(((l.discount or 0) * 100 / gross) | round(2)) if gross and l.discount else '0') }}</td>
+        <td class="num">{{ "%.2f"|format(l.discount or 0) }}</td>
         <td class="num">{{ '%g'|format((l.tax_rate or 0) * 100) }}</td>
         <td class="num">{{ "%.2f"|format(l.line_total) }}</td>
         {% if can_change %}

@@ -139,6 +139,47 @@ async def shop_create(request: Request, user=Depends(auth.require_user), db: Ses
     return redirect("/shops")
 
 
+@router.get("/shops/{shop_id}/edit")
+def shop_edit(shop_id: int, request: Request, user=Depends(auth.require_user),
+              db: Session = Depends(get_main_session)):
+    if user.role != "admin":
+        raise HTTPException(403, "Only admin can change a shop's details")
+    shop = db.get(Shop, shop_id)
+    if not shop:
+        raise HTTPException(404)
+    return render(request, "shop_edit.html", {"user": user, "shop": shop,
+                                              "page_title": f"Edit {shop.name}"})
+
+
+@router.post("/shops/{shop_id}/edit")
+async def shop_update(shop_id: int, request: Request, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    """Name, address, phone, GSTIN and state of a branch: printed on its
+    receipts and invoices."""
+    if user.role != "admin":
+        raise HTTPException(403, "Only admin can change a shop's details")
+    from ..services.sync_capture import capture, txn
+    shop = db.get(Shop, shop_id)
+    if not shop:
+        raise HTTPException(404)
+    form = await request.form()
+    name = " ".join(str(form.get("name") or "").split())
+    if not name:
+        raise HTTPException(400, "the shop needs a name")
+    gstin = str(form.get("gstin") or "").strip().upper()
+    if gstin and len(gstin) != 15:
+        raise HTTPException(400, "a GSTIN has 15 characters — check it or leave it blank")
+    with txn() as t:
+        shop.name = name[:120]
+        shop.address = str(form.get("address") or "").strip()[:200]
+        shop.phone = str(form.get("phone") or "").strip()[:40]
+        shop.gstin = gstin[:20]
+        shop.state = str(form.get("state") or "").strip()[:40] or shop.state
+        capture(db, shop, "update", t)
+    db.commit()
+    return redirect("/shops")
+
+
 def _brand_for(db: Session, name: str) -> int | None:
     """Manufacturer id for a typed name; an unknown one is registered."""
     from ..services.sync_capture import capture, txn
