@@ -19,10 +19,10 @@
         <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div></div>
       <div class="field"><label for="custName">Account name</label>
         <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Search or enter name" value="{{ cust.name if cust else '' }}"></div></div>
-      <div class="field"><label for="custPlace">Place</label>
-        <input id="custPlace" name="customer_place" maxlength="80" placeholder="Town or area" value="{{ cust.place if cust else '' }}"></div>
       <div class="field"><label for="patientSel"><span class="lbl-row"><span>Patient</span><a class="lbl-link" id="addPatient" href="#" hidden>+ Add</a></span></label>
         <select id="patientSel" name="patient_id" data-pick="{{ rx_patient if rx_patient is not none else '' }}"><option value="0">Account holder</option></select></div>
+      <div class="field"><label for="custPlace">Place</label>
+        <input id="custPlace" name="customer_place" maxlength="80" placeholder="Town or area" value="{{ cust.place if cust else '' }}"></div>
       <div class="so-newpop" id="newPop" role="status" hidden>
         <span><b>New number.</b> No customer has <span class="mono" id="newPopNo"></span>.</span>
         <span class="so-newpop-btns"><button type="button" class="btn sm primary" id="newPopBtn">+ Add new customer</button>
