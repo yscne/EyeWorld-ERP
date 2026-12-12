@@ -111,7 +111,7 @@ def test_order_form_markup():
     assert "HSN" not in r.text[r.text.index('id="orderForm"'):]
     # the lines are a grid in the paper invoice's column order
     head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
-    cols = ["Del", "Barcode", "Category", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
+    cols = ["Del", "Barcode", "Category", "Brand", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
             "+Add", "Pd", "Qty", "Rate", "Gross Value", "Disc%", "Disc. Value", "Net Value"]
     import re
     assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols

@@ -57,7 +57,7 @@
     <div class="so-grid-wrap">
     <table class="so-table" id="linesTable">
       <thead><tr>
-        <th class="c-del">Del</th><th class="c-code">Barcode</th><th class="c-cat">Category</th>
+        <th class="c-del">Del</th><th class="c-code">Barcode</th><th class="c-cat">Category</th><th class="c-brand">Brand</th>
         <th class="c-prod">Particulars</th><th class="c-eye">Left/Right</th>
         <th class="c-rx">Sph</th><th class="c-rx">Cyl</th><th class="c-rx">Axis</th><th class="c-rx">+Add</th><th class="c-rx">Pd</th>
         <th class="c-qty">Qty</th><th class="c-money">Rate</th><th class="c-money">Gross Value</th>
@@ -93,6 +93,7 @@
       <td class="c-del"><button type="button" class="btn sm danger so-del" title="Remove line" aria-label="Remove line">&times;</button><button type="button" class="btn sm secondary so-ord" title="Ask head office to order this line" aria-label="Order from head office" aria-pressed="false">⇪</button></td>
       <td class="c-code"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
       <td class="c-cat"><select data-f="type" aria-label="Category"><option value="">Choose…</option>{% for t in types %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></td>
+      <td class="c-brand so-brand"></td>
       <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Name or SKU…"></div><span class="so-stock"></span></td>
       <td class="c-eye"><select data-f="eye" aria-label="Left or right"><option value="">NA</option><option value="od">RIGHT</option><option value="os">LEFT</option><option value="ou">BOTH</option></select></td>
       <td class="c-rx"><input data-f="sph" aria-label="Sph" type="number" step="0.25"></td>
@@ -107,7 +108,7 @@
       <td class="c-money"><input data-f="disc" aria-label="Discount value" type="number" min="0" step="0.01" value="0"></td>
       <td class="c-money num mono so-net"></td>
     </tr>
-    <tr class="so-err-row" hidden><td colspan="16"><div class="so-err" role="alert"></div></td></tr>
+    <tr class="so-err-row" hidden><td colspan="17"><div class="so-err" role="alert"></div></td></tr>
   </tbody>
 </template>
 
@@ -458,10 +459,16 @@
     };
     ordBtn.addEventListener('click', () => line.setForce(!line.force));
 
+    /* the product's brand; an edited order shows the one it was saved with */
+    line.showBrand = () => {
+      const b = line.p ? (line.keep && line.keep.brand) || line.p.brand || '—' : '', cell = node.querySelector('.so-brand');
+      cell.textContent = cell.title = b;
+    };
     line.set = p => {
       line.p = p; line.tax = null; line.desc = ''; line.keep = null;
+      line.showBrand();
       line.err('');
-      f.product.value = label(p);
+      f.product.value = f.product.title = label(p);
       // keep a typed barcode when the product has none on file
       f.barcode.value = p ? (p.barcode || f.barcode.value.trim()) : '';
       if (p) f.type.value = TYPES.some(t => t.id === p.cat) ? p.cat : '';
@@ -546,7 +553,7 @@
         line.tax = pre.tax_rate;
         if (pre.barcode) f.barcode.value = pre.barcode;
         // an edited order keeps the brand/model/colour/size it was saved with
-        if (pre.keep) line.keep = pre.keep;
+        if (pre.keep) { line.keep = pre.keep; line.showBrand(); }
       } else line.err('Quotation line “' + (pre.description || 'without a product') + '” — pick the product for it, or remove the line.');
       f.qty.value = pre.qty;
       if (line.power() || !p) f.eye.value = pre.rx_eye || '';

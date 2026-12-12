@@ -1555,7 +1555,7 @@ table.t-format tr.grp td { background: var(--brand-soft); font-weight: 700; bord
 table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 
 /* ---- sales order line grid (one row per line, like the paper invoice) ---- */
-.so-grid-wrap { overflow-x: auto; margin-bottom: 12px; border: 1px solid var(--line-strong); border-radius: 10px; }
+.so-grid-wrap { overflow-x: auto; margin: 0 -12px 12px; border: 1px solid var(--line-strong); border-radius: 10px; }
 /* fixed column widths, so the whole line (to Net Value) fits a 1366px screen; the product takes the rest */
 .so-table { width: 100%; min-width: 1012px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
 .so-table th { position: sticky; top: 0; background: var(--panel-2, #f6f4f0); font-size: 11.5px; font-weight: 700; line-height: 1.2; text-align: left; vertical-align: bottom; padding: 7px 3px; border-bottom: 1px solid var(--line-strong); }
@@ -1563,17 +1563,19 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 .so-table tbody.so-line { border: 0; border-radius: 0; margin: 0; background: transparent; }
 .so-table tbody.so-line:nth-of-type(even) td { background: #fbfaf7; }
 .so-table input, .so-table select { height: 32px; padding: 4px 5px; font-size: 12.5px; border-radius: 8px; width: 100%; box-sizing: border-box; min-width: 0; }
-.so-table .c-del { width: 55px; white-space: nowrap; }
+.so-table .c-del { width: 31px; }
 .so-table td.c-del { padding-top: 6px; }
-.so-table .c-del .btn { width: 25px; height: 28px; padding: 0; min-height: 0; margin-right: 2px; }
-.so-table .c-code { width: 88px; }
-.so-table .c-cat { width: 92px; }
-.so-table .c-eye { width: 66px; }
+.so-table .c-del .btn { width: 25px; height: 28px; padding: 0; min-height: 0; margin: 0 0 3px 1px; }
+.so-table .c-code { width: 84px; }
+.so-table .c-cat { width: 80px; }
+.so-table .c-brand { width: 66px; }
+.so-table td.c-brand { padding: 12px 2px 4px 4px; font-size: 12.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.so-table .c-eye { width: 62px; }
 .so-table .c-rx { width: 48px; }
-.so-table .c-rx input[type="number"], .so-table .c-money input[type="number"] { padding: 4px 2px 4px 4px; }
+.so-table .c-rx input[type="number"], .so-table .c-money input[type="number"] { padding: 4px 1px 4px 3px; }
 .so-table .c-qty { width: 38px; }
 .so-table .c-pct { width: 44px; }
-.so-table .c-money { width: 69px; }
+.so-table .c-money { width: 67px; }
 .so-table td.num { text-align: right; padding-top: 11px; }
 .so-table .so-stock { display: block; margin-top: 3px; }
 .so-table .so-stock .stock-pill { font-size: 10.5px; }
