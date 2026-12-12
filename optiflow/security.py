@@ -26,15 +26,6 @@ except ImportError:  # pragma: no cover
 PBKDF2_ITERS = 600_000
 
 # ---------------------------------------------------------------- passwords
-_COMMON = {
-    "password", "password1", "password12", "password123", "123456", "12345678",
-    "123456789", "1234567890", "qwerty", "qwerty123", "abc123", "letmein",
-    "welcome", "welcome1", "iloveyou", "admin123", "admin@123", "admin", "root",
-    "passw0rd", "p@ssword", "p@ssw0rd", "optiflow", "monkey", "dragon", "sunshine",
-    "princess", "football", "baseball", "superman", "trustno1", "changeme",
-}
-
-
 class PasswordPolicyError(ValueError):
     pass
 
@@ -50,38 +41,13 @@ def prehash(password: str) -> str:
     return "sha256:" + hashlib.sha256(("optiflow$1:" + password).encode()).hexdigest()
 
 
-def validate_password(password: str, username: str = "", full_name: str = "") -> None:
-    """Raise PasswordPolicyError unless the password meets the policy.
-
-    Applies to the *pre-hashed* credential's source: when the client pre-hashes,
-    we cannot inspect the original text, so the browser enforces complexity on
-    the raw password (mirrored in secutil.js) and the server enforces length of
-    the raw value transmitted in a parallel field when present.
-    """
+def validate_password(password: str) -> None:
+    """Any password is allowed, as the owner asked; it only cannot be empty."""
     raw = (password or "").strip()
-    if raw.startswith("sha256:"):
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", raw):
-            raise PasswordPolicyError("Invalid pre-hashed credential format")
-        if raw == prehash(""):
-            raise PasswordPolicyError("Password cannot be empty")
-        if any(raw == prehash(c) for c in _COMMON):
-            raise PasswordPolicyError("This password is too common — choose a stronger one")
-        if username and raw == prehash(username):
-            raise PasswordPolicyError("Password must not match the username")
-        return
-    if len(raw) < 10:
-        raise PasswordPolicyError("Password must be at least 10 characters long")
-    if raw.lower() in _COMMON:
-        raise PasswordPolicyError("This password is too common — choose a stronger one")
-    if username and raw.lower() == username.lower():
-        raise PasswordPolicyError("Password must not match the username")
-    name_parts = (full_name or "").lower().split()
-    if name_parts and name_parts[0] in raw.lower():
-        raise PasswordPolicyError("Password must not contain your name")
-    if not (re.search(r"[A-Z]", raw) and re.search(r"[a-z]", raw) and re.search(r"\d", raw)):
-        raise PasswordPolicyError("Use upper case, lower case and a digit")
-    if " " in raw:
-        raise PasswordPolicyError("Password must not contain spaces")
+    if not raw or raw == prehash(""):
+        raise PasswordPolicyError("Type a password")
+    if raw.startswith("sha256:") and prehash(raw) != raw:
+        raise PasswordPolicyError("Invalid pre-hashed credential format")
 
 
 def hash_password(password: str) -> str:

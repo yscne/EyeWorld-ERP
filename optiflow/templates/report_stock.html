@@ -31,7 +31,7 @@
         {% for b in brands %}<option value="{{ b.id }}" {{ 'selected' if b.id == f_brand }}>{{ b.name }}</option>{% endfor %}
       </select></div>
     <div class="field"><label>Bar Code Search</label>
-      <input name="barcode" value="{{ f_barcode }}" placeholder="scan or type barcode / SKU"></div>
+      <input name="barcode" value="{{ f_barcode }}" placeholder="barcode or SKU"></div>
     {% if shops|length > 1 %}
     <div class="field"><label>Shop</label>
       <select name="shop_id">
@@ -69,7 +69,7 @@
 </div>
 
 <div class="card">
-<table class="tbl" id="stockTbl">
+<div class="tbl-wrap"><table class="tbl" id="stockTbl">
   <thead><tr>
     <th>Category</th><th>Sub Category</th><th>BarCode</th><th>Product</th><th>Manufacturer</th>
     <th class="num">Opening</th><th class="num">Purch. Rtn</th><th class="num">Purchase</th>
@@ -82,7 +82,7 @@
     <tr>
       <td>{{ r.category }}</td><td>{{ r.sub_category }}</td>
       <td class="mono small">{{ r.barcode }}</td>
-      <td><a href="/products/{{ r.product.id }}/edit">{{ r.product.sku }} — {{ r.product.name }}</a></td>
+      <td>{% if can_open(user, '/products') %}<a href="/products/{{ r.product.id }}/edit">{{ r.product.sku }} — {{ r.product.name }}</a>{% else %}{{ r.product.sku }} — {{ r.product.name }}{% endif %}</td>
       <td>{{ r.brand }}</td>
       <td class="num">{{ r.opening|money }}</td>
       <td class="num">{{ r.purchase_rtn|money }}</td>
@@ -113,7 +113,7 @@
     <th class="num">{{ totals.sales_value|money }}</th>
   </tr></tfoot>
   {% endif %}
-</table>
+</table></div>
 </div>
 
 <div class="callout info no-print">

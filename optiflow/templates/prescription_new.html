@@ -55,7 +55,7 @@
     tr.innerHTML =
       '<td><input name="item_name" list="med-names" required placeholder="' +
         (kind === "test" ? "e.g. OCT macula" : "e.g. Timolol 0.5%") + '"></td>' +
-      '<td><select name="item_kind"><option value="medicine"' + (kind === "medicine" ? " selected" : "") + '>medicine</option>' +
+      '<td><select name="item_kind" style="min-width:112px"><option value="medicine"' + (kind === "medicine" ? " selected" : "") + '>medicine</option>' +
         '<option value="test"' + (kind === "test" ? " selected" : "") + '>test</option></select></td>' +
       '<td><input name="dosage" placeholder="1 drop"></td>' +
       '<td><input name="frequency" placeholder="2x daily"></td>' +

@@ -353,6 +353,8 @@ async def credit_note_create(request: Request, user=Depends(auth.require_user),
     if not sale:
         raise HTTPException(400, "sale required")
     require_shop(user, sale.shop_id)
+    if sale.ref_sale_id or sale.status == "refunded":
+        raise HTTPException(409, "This sale has already been refunded in full.")
     reason = str(form.get("reason", "") or "").strip()
     err = validate_narration(reason, "Return reason")
     if err:
@@ -417,6 +419,8 @@ def approvals_page(request: Request, status: str = "pending",
 async def approval_rule_save(request: Request, user=Depends(auth.require_user),
                              db: Session = Depends(get_main_session)):
     from ..models import ApprovalRule
+    if user.role != "admin":
+        raise HTTPException(403, "Only an administrator can change the approval rules.")
     form = await request.form()
     rule = ApprovalRule(name=str(form.get("name", "") or "Rule"),
                         trigger=str(form.get("trigger", "discount_pct")),

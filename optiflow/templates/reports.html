@@ -9,13 +9,13 @@
   </form>
   <a class="btn" href="/reports/export/sales.xlsx">Sales Excel</a>
   <a class="btn" href="/reports/export/inventory.xlsx">Inventory Excel</a>
-  <a class="btn secondary" href="/accounting/pnl">Profit &amp; Loss</a>
-  <a class="btn secondary" href="/accounting/balance-sheet">Balance Sheet</a>
+  {% if can_open(user, '/accounting') %}<a class="btn secondary" href="/accounting/pnl">Profit &amp; Loss</a>
+  <a class="btn secondary" href="/accounting/balance-sheet">Balance Sheet</a>{% endif %}
 </h1>
 
 <div class="card">
   <h3>Performance by shop</h3>
-  <table class="tbl"><thead><tr><th>Shop</th><th class="num">Sales count</th><th class="num">Revenue</th><th class="num">COGS</th><th class="num">Margin</th><th class="num">Margin %</th><th class="num">VAT collected</th></tr></thead><tbody>
+  <table class="tbl"><thead><tr><th>Shop</th><th class="num">Sales count</th><th class="num">Revenue</th><th class="num">COGS</th><th class="num">Margin</th><th class="num">Margin %</th><th class="num">GST collected</th></tr></thead><tbody>
   {% for sid, r in by_shop.items() %}
   <tr><td>{{ shops[sid].name if sid in shops else sid }}</td>
       <td class="num">{{ r.count }}</td>

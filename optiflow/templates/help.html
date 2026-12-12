@@ -26,7 +26,7 @@ background needed — every term is explained the first time it appears.</p>
   <a href="#stock-report">9h. Date-wise stock report</a>
   <a href="#section-hubs">9i. Section hubs (overview pages)</a>
   <a href="#glossary">10. Glossary</a>
-  <a href="#sample-users">11. Sample test users</a>
+  <a href="#sample-users">11. Starting accounts</a>
   <a href="#topbar">12. Top bar &amp; your account</a>
   <a href="#sync-help">13. How sync works</a>
   <a href="/help/training">★ Guided Training (full course)</a>
@@ -296,7 +296,7 @@ which is what makes the audit trail trustworthy.</div>
 <h2 id="demo">9. Data Reset — clear transactions, or load a sample history</h2>
 <p>The sample loader appears only on a training node started with <code>OPTIFLOW_SEED=demo</code>; a normal install has no sample products.</p>
 <p>Want to see all of the above with real numbers? Go to
-<b>System → Administration → Data Reset</b> (admin/manager only). Press
+<b>Others → Data Reset</b> (admin only). Press
 <b>Load trading history</b> (tick <b>Reset ledger first</b> to wipe existing
 sales/journals and start fresh — your customers, products and settings are kept).
 Use the <b>Reset data</b> card on the same page any time you want to clear all
@@ -579,34 +579,34 @@ document number (DMG-…), so a stock count never surprises you twice.</p>
   </tbody>
 </table>
 
-<p class="muted mt">Login accounts: <span class="kbd">admin / OptiFlow#Admin1</span>
-(sees everything), <span class="kbd">manager / OptiBoss#22x</span>, <span class="kbd">cashier / Counter#Sale7</span> (POS only).</p>
+<p class="muted mt">Login accounts: <span class="kbd">admin</span>
+(sees everything), <span class="kbd">manager</span>, <span class="kbd">cashier</span> (POS only).</p>
 
 <!-- ==================================================== 11. SAMPLE USERS -->
-<h2 id="sample-users">11. Sample test users</h2>
+<h2 id="sample-users">11. Starting accounts</h2>
 <p>These accounts are created automatically on a fresh database. Every non-admin user is
-asked to set a new password at first login (the sample password only unlocks the door once).</p>
+asked to set a new password at first login (the starting password only works once).</p>
 <table class="tbl">
-  <thead><tr><th>Username</th><th>Sample password</th><th>Role</th><th>Sees</th></tr></thead>
+  <thead><tr><th>Username</th><th>Role</th><th>Sees</th></tr></thead>
   <tbody>
-    <tr><td class="kbd">admin</td><td class="kbd">OptiFlow#Admin1</td><td>Admin / owner</td>
+    <tr><td class="kbd">admin</td><td>Admin / owner</td>
         <td>Everything: users, sync console, audit trail, all modules, data reset</td></tr>
-    <tr><td class="kbd">manager</td><td class="kbd">OptiBoss#22x</td><td>Branch manager</td>
-        <td>POS, purchasing, stock, transfers, staff, reports, appointments, tasks, data reset</td></tr>
-    <tr><td class="kbd">accountant</td><td class="kbd">Ledger#Pro55</td><td>Accountant</td>
+    <tr><td class="kbd">manager</td><td>Branch manager</td>
+        <td>POS, purchasing, stock, transfers, staff, reports, appointments, tasks</td></tr>
+    <tr><td class="kbd">accountant</td><td>Accountant</td>
         <td>General ledger, journals, AR/AP, statements, budgets, cost control, taxes, payroll, assets</td></tr>
-    <tr><td class="kbd">cashier</td><td class="kbd">Counter#Sale7</td><td>Cashier</td>
+    <tr><td class="kbd">cashier</td><td>Cashier</td>
         <td>POS, own sales, customer lookup &amp; creation</td></tr>
-    <tr><td class="kbd">optometrist</td><td class="kbd">EyeExam#2026</td><td>Optometrist</td>
+    <tr><td class="kbd">optometrist</td><td>Optometrist</td>
         <td>Eye exams, prescriptions, quick readings, recalls, appointments, POS</td></tr>
-    <tr><td class="kbd">technician</td><td class="kbd">LensCraft#9z</td><td>Lab technician</td>
+    <tr><td class="kbd">technician</td><td>Lab technician</td>
         <td>Quick reading entry, exams, prescriptions, stock levels</td></tr>
-    <tr><td class="kbd">hr</td><td class="kbd">People#First9</td><td>HR officer</td>
+    <tr><td class="kbd">hr</td><td>HR officer</td>
         <td>HR management, leave &amp; attendance, staff files, loans, compliance register</td></tr>
   </tbody>
 </table>
-<div class="note mt">These are <b>sample bootstrap passwords for evaluation</b> — change them
-before real use (System → User Accounts). Too many failed logins lock the source out for
+<div class="note mt">Forgot a password? An administrator can set a new one under
+Admin → User Accounts. Too many failed logins lock the source out for
 five minutes; wait and try again rather than hammering the form.</div>
 
 <!-- ==================================================== 12. TOPBAR & NAVIGATION -->

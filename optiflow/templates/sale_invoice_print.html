@@ -44,7 +44,8 @@
       <tr>
         <td class="num">{{ r.no }}</td>
         <td>
-          <div>{{ r.l.note or r.label or '—' }}</div>
+          <div>{{ r.label or r.l.note or '—' }}</div>
+          {% if r.label and r.l.note and r.l.note|lower not in r.label|lower %}<div class="pi-sub">{{ r.l.note }}</div>{% endif %}
           {% if r.l.barcode %}<div class="pi-sub">BARCODE: {{ r.l.barcode }}</div>{% endif %}
           {% if r.category %}<div class="pi-sub">{{ r.category }}</div>{% endif %}
         </td>
@@ -94,7 +95,7 @@
   <div class="pi-actions no-print">
     <a class="btn" href="javascript:window.print()">⎙ Print / PDF</a>
     <a class="btn" href="/pos/receipt/{{ sale.id }}">🧾 POS Receipt</a>
-    <a class="btn secondary" href="/orders/{{ sale.order_id }}" {% if not sale.order_id %}hidden{% endif %}>← Sales order</a>
+    {% if sale.order_id %}<a class="btn secondary" href="/orders/{{ sale.order_id }}">← Sales order</a>{% endif %}
   </div>
 </div>
 {% endblock %}

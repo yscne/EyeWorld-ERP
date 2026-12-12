@@ -208,16 +208,16 @@ def _data_reset_page(request: Request, user, db: Session, **ctx):
 @router.get("/reports/training")
 def training_page(request: Request, user=Depends(auth.require_user),
                   db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can open Data Reset")
+    if user.role != "admin":
+        raise HTTPException(403, "Only an administrator can open Data Reset")
     return _data_reset_page(request, user, db)
 
 
 @router.post("/reports/training/load")
 async def training_load(request: Request, user=Depends(auth.require_user),
                         db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can load sample data")
+    if user.role != "admin":
+        raise HTTPException(403, "Only an administrator can load sample data")
     from ..services import demo_data
     form = await request.form()
     months = int(form.get("months", 3) or 3)
@@ -233,8 +233,8 @@ async def training_load(request: Request, user=Depends(auth.require_user),
 @router.post("/reports/training/reset")
 async def training_reset(request: Request, user=Depends(auth.require_user),
                          db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can reset data")
+    if user.role != "admin":
+        raise HTTPException(403, "Only an administrator can reset data")
     from ..services import demo_data
     confirm = (await request.form()).get("confirm", "")
     if confirm.strip().upper() != "RESET":

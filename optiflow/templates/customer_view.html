@@ -6,7 +6,7 @@
   <a class="btn sm primary" href="/orders/new?customer_id={{ cust.id }}">+ New Order</a>
   <a class="btn sm secondary" href="/visits?customer_id={{ cust.id }}">+ Visit</a>
   <a class="btn sm secondary" href="/exams/new?customer_id={{ cust.id }}">+ Eye Exam</a>
-  <a class="btn sm secondary" href="/prescriptions/new?customer_id={{ cust.id }}">+ Prescription</a>
+  {% if can_open(user, '/prescriptions/new') %}<a class="btn sm secondary" href="/prescriptions/new?customer_id={{ cust.id }}">+ Prescription</a>{% endif %}
   <a class="btn sm secondary" href="/quotations/new?customer_id={{ cust.id }}">+ Quotation</a>
 </h1>
 <div class="card">
@@ -25,13 +25,13 @@
 <div class="card" id="patients">
   <h3>Patients on this account</h3>
   <p class="muted small">Everyone who books with this phone number — children, parents and others.</p>
-  <table class="tbl"><thead><tr><th>MRD number</th><th>Name</th><th>Relation</th><th>Age</th><th>DOB</th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>MRD number</th><th>Name</th><th>Relation</th><th>Age</th><th>DOB</th></tr></thead><tbody>
   {% for pt in patients %}
   <tr><td class="mono"><b>{{ pt.mrd or "—" }}</b></td><td><b>{{ pt.name }}</b></td><td>{{ pt.relation_label }}</td>
       <td>{{ (pt.age ~ ' yrs') if pt.age is not none else '—' }}</td>
       <td class="muted">{{ pt.dob[8:10] ~ '/' ~ pt.dob[5:7] ~ '/' ~ pt.dob[:4] if pt.dob else '—' }}</td></tr>
   {% endfor %}
-  </tbody></table>
+  </tbody></table></div>
   <details class="mt" id="add-patient"><summary class="muted">+ Add patient</summary>
     <form method="post" action="/customers/{{ cust.id }}/patients" class="mt">
       <div class="form-row">
@@ -48,7 +48,7 @@
   <div class="card">
     <h3>Prescriptions</h3>
     {% if rx %}
-    <table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Patient</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Patient</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
     {% for p in rx %}
     <tr><td class="mono">{{ p.number or "—" }}</td><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}
       <br><a class="small" href="/orders/new?customer_id={{ cust.id }}&amp;prescription_id={{ p.id }}" title="New sales order made to this prescription">+ Order</a></td>
@@ -57,7 +57,7 @@
       <td class="mono">{{ p.left_sphere }} / {{ p.left_cylinder }} / {{ p.left_axis }}</td>
       <td class="num">{{ p.pd }}</td></tr>
     {% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% else %}<div class="empty">No prescriptions on file.</div>{% endif %}
     <details class="mt" id="add-rx"><summary class="muted">Add prescription</summary>
       <form method="post" action="/customers/{{ cust.id }}/prescription" class="mt">
@@ -91,13 +91,13 @@
   <div class="card">
     <h3>Purchase history</h3>
     {% if sales %}
-    <table class="tbl"><thead><tr><th>Number</th><th>Date</th><th class="num">Total</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Number</th><th>Date</th><th class="num">Total</th></tr></thead><tbody>
     {% for s in sales %}
     <tr><td><a href="/pos/receipt/{{ s.id }}">{{ s.number }}</a></td>
         <td class="muted">{{ s.created_at.strftime('%d/%m/%Y') }}</td>
         <td class="num">{{ s.total|money }}</td></tr>
     {% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% else %}<div class="empty">No purchases yet.</div>{% endif %}
   </div>
 </div>
@@ -106,7 +106,7 @@
   <div class="card">
     <h3>Eye exams <span class="sub muted">clinical history</span></h3>
     {% if exams %}
-    <table class="tbl"><thead><tr><th>Date</th><th>Doctor</th><th>OD</th><th>OS</th><th>Recall</th><th></th></tr></thead><tbody>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Doctor</th><th>OD</th><th>OS</th><th>Recall</th><th></th></tr></thead><tbody>
     {% for e in exams %}
     <tr>
       <td class="muted">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
@@ -117,13 +117,13 @@
       <td><a class="btn sm secondary" href="/exams/{{ e.id }}">Open</a> <a class="btn sm secondary" href="/exams/{{ e.id }}/print" target="_blank">Rx</a></td>
     </tr>
     {% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% else %}<div class="empty">No eye exams recorded. <a href="/exams/new">Record one</a>.</div>{% endif %}
   </div>
   <div class="card">
     <h3>Contact-lens Rx <span class="sub muted">validity-tracked</span></h3>
     {% if clrx %}
-    <table class="tbl"><thead><tr><th>Issued</th><th>Brand</th><th>Power</th><th>BC/DIA</th><th>Expires</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Issued</th><th>Brand</th><th>Power</th><th>BC/DIA</th><th>Expires</th></tr></thead><tbody>
     {% for r in clrx %}
     <tr>
       <td class="muted">{{ r.issued_on.strftime('%d/%m/%Y') if r.issued_on }}</td>
@@ -133,7 +133,7 @@
       <td class="{{ 'danger' if r.expires_on and r.expires_on < now }}">{{ r.expires_on.strftime('%d/%m/%Y') if r.expires_on else '—' }}</td>
     </tr>
     {% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% else %}<div class="empty">No contact-lens fits.</div>{% endif %}
     <details class="mt"><summary class="muted">Add contact-lens fit</summary>
       <form method="post" action="/customers/{{ cust.id }}/clrx" class="mt">
@@ -177,12 +177,12 @@
   <div class="card">
     <h3>Service &amp; warranty</h3>
     {% if tickets %}
-    <table class="tbl"><tbody>
+    <div class="tbl-wrap"><table class="tbl"><tbody>
       {% for t in tickets %}
       <tr><td class="mono">{{ t.number }}</td><td>{{ t.ticket_type }}</td>
           <td><span class="badge info">{{ t.status }}</span></td></tr>
       {% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% else %}<div class="muted">No repair tickets.</div>{% endif %}
     {% if warranties %}
     <table class="tbl mt"><tbody>
@@ -196,13 +196,13 @@
   <div class="card">
     <h3>Insurance &amp; appointments</h3>
     {% if claims %}
-    <table class="tbl"><tbody>
+    <div class="tbl-wrap"><table class="tbl"><tbody>
       {% for c in claims %}
       <tr><td class="mono">{{ c.number }}</td><td>{{ ins_names.get(c.provider_id, '—') }}</td>
           <td class="num">{{ c.billed|money }}</td>
           <td><span class="badge info">{{ c.status }}</span></td></tr>
       {% endfor %}
-    </tbody></table>
+    </tbody></table></div>
     {% else %}<div class="muted">No insurance claims.</div>{% endif %}
     {% if appointments %}
     <table class="tbl mt"><tbody>

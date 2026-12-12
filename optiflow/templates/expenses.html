@@ -15,13 +15,17 @@
             {% for val, label in categories %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
           </select>
         </div>
-        <div class="field"><label>Amount (incl. VAT)</label>
-          <input name="amount" type="number" step="0.01" min="0.01" required style="width:130px">
+        <div class="field"><label>Amount (incl. GST)</label>
+          <input name="amount" type="number" step="0.01" min="0.01" required>
         </div>
-        <div class="field"><label>Input VAT</label>
+        <div class="field"><label>GST on the bill</label>
           <select name="vat_rate">
-            <option value="0.15">15% (VAT invoice)</option>
-            <option value="0">None</option>
+            <option value="0">No GST on the bill</option>
+            <option value="0.05">5%</option>
+            <option value="0.18">18%</option>
+            <option value="0.40">40%</option>
+            <option value="0.12">12% (older bills)</option>
+            <option value="0.28">28% (older bills)</option>
           </select>
         </div>
       </div>
@@ -34,7 +38,7 @@
             <option value="credit">On account (supplier)</option>
           </select>
         </div>
-        <div class="field"><label>Vendor / payee</label><input name="vendor" placeholder="e.g. Saudi Electricity Co."></div>
+        <div class="field"><label>Vendor / payee</label><input name="vendor" placeholder="e.g. KSEB"></div>
         <div class="field"><label>Date</label><input name="spent_on" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}"></div>
       </div>
       <div class="field"><label>Description</label>
@@ -51,7 +55,7 @@
       <input type="hidden" name="shop_id" class="shop-field" value="{{ shop_id }}">
       <div class="form-row">
         <div class="field"><label>Top-up from bank</label>
-          <input name="amount" type="number" step="0.01" min="0.01" placeholder="1000.00" required style="width:120px">
+          <input name="amount" type="number" step="0.01" min="0.01" placeholder="1000.00" required>
         </div>
         <div class="field"><label>Note</label><input name="note" placeholder="monthly float"></div>
         <div class="field"><label>By</label><input name="handled_by" placeholder="custodian"></div>
@@ -68,7 +72,7 @@
           </select>
         </div>
         <div class="field"><label>Amount</label>
-          <input name="amount" type="number" step="0.01" min="0.01" placeholder="25.00" required style="width:110px">
+          <input name="amount" type="number" step="0.01" min="0.01" placeholder="25.00" required>
         </div>
       </div>
       <div class="form-row">
@@ -105,7 +109,7 @@ document.getElementById('shopSel').addEventListener('change', e => {
     <button class="btn secondary">Filter</button>
   </form>
   <table class="tbl">
-    <thead><tr><th>Voucher</th><th>Date</th><th>Shop</th><th>Category</th><th>Vendor</th><th>Description</th><th>Paid by</th><th class="num">VAT</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th>Voucher</th><th>Date</th><th>Shop</th><th>Category</th><th>Vendor</th><th>Description</th><th>Paid by</th><th class="num">GST</th><th class="num">Amount</th></tr></thead>
     <tbody>
       {% for e in rows %}
       <tr>

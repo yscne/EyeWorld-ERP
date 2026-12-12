@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">VAT Return <span class="sub">monthly filing summary — output minus input VAT</span></h1>
+<h1 class="page-title">GST Return <span class="sub">monthly filing summary — output minus input GST</span></h1>
 
 <div class="card">
   <table class="tbl">
-    <thead><tr><th>Period</th><th class="num">Output VAT (sales)</th><th class="num">Input VAT (purchases + expenses)</th><th class="num">Net</th><th>Status</th></tr></thead>
+    <thead><tr><th>Period</th><th class="num">Output GST (sales)</th><th class="num">Input GST (purchases + expenses)</th><th class="num">Net</th><th>Status</th></tr></thead>
     <tbody>
       {% for p in periods %}
       <tr>
@@ -17,6 +17,6 @@
       {% endfor %}
     </tbody>
   </table>
-  <p class="muted small">Output VAT accrues in <span class="mono">2200 VAT Payable</span> at the point of sale; input VAT is captured in <span class="mono">1450 Input VAT Recoverable</span> from supplier invoices (GRN) and expense vouchers. Net payable = output − input for the calendar month.</p>
+  <p class="muted small">Output GST accrues in <span class="mono">2200 VAT Payable</span> at the point of sale; input GST is captured in <span class="mono">1450 Input GST Recoverable</span> from supplier invoices (GRN) and expense vouchers. Net payable = output − input for the calendar month.</p>
 </div>
 {% endblock %}

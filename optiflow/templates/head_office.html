@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_stock_request.html" import req_card %}
+{% from "_stock_request.html" import req_card with context %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
   <a class="btn sm secondary" href="/transfers/new">Move stock between shops</a>

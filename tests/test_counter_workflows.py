@@ -112,7 +112,7 @@ def test_order_form_markup():
     # the lines are a grid in the paper invoice's column order
     head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
     cols = ["Del", "Barcode", "Category", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
-            "+Add", "Pd", "Qty", "Rate", "Gross Value", "Disc%", "Disc.Value", "Net Value"]
+            "+Add", "Pd", "Qty", "Rate", "Gross Value", "Disc%", "Disc. Value", "Net Value"]
     import re
     assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols
     tpl = r.text[r.text.index('id="lineTpl"'):]
@@ -428,12 +428,12 @@ def test_new_manufacturer_can_be_typed_on_a_product():
     assert '"Titan Eye"' in client.get("/orders/new").text
 
 
-def test_data_reset_sits_under_administration():
+def test_data_reset_sits_under_others():
     from optiflow.templates_ctx import SIDEBAR
-    for role in ("admin", "manager"):
+    for role, where in (("admin", [("Others", "Data Reset")]), ("manager", [])):
         hits = [(g["title"], i["label"]) for g in SIDEBAR[role]
                 for i in g["items"] if i["path"] == "/reports/training"]
-        assert hits == [("Admin", "Data Reset")]
+        assert hits == where
     assert "Data Reset" in _admin().get("/reports/training").text
 
 

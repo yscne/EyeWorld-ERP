@@ -18,7 +18,7 @@
       <div class="field"><label for="custPhone">Phone number</label>
         <div class="ss-wrap"><input id="custPhone" name="customer_phone" type="tel" inputmode="tel" maxlength="40" placeholder="Search or enter phone" value="{{ cust.phone if cust else '' }}"></div></div>
       <div class="field"><label for="custName">Account name</label>
-        <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Search or enter name, or MRD number" value="{{ cust.name if cust else '' }}"></div></div>
+        <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Name, phone or MRD number" value="{{ cust.name if cust else '' }}"></div></div>
       <div class="field"><label for="custPlace">Place</label>
         <input id="custPlace" name="customer_place" maxlength="80" placeholder="Town or area" value="{{ cust.place if cust else '' }}"></div>
       <div class="field"><label for="patientSel"><span class="lbl-row"><span>Patient <span class="mono muted" id="patientMrd"></span></span><a class="lbl-link" id="addPatient" href="#" hidden>+ Add</a></span></label>
@@ -52,8 +52,8 @@
   </div>
 
   <div class="card">
-    <div class="lbl-row so-title"><h3>Lines</h3><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></div>
-    {% if not prods %}<div class="callout info">There are no products yet. <a href="/products">Add your products</a> first, then come back to take the order.</div>{% endif %}
+    <div class="lbl-row so-title"><h3>Lines</h3>{% if can_open(user, '/products') %}<a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a>{% endif %}</div>
+    {% if not prods %}<div class="callout info">There are no products yet. {% if can_open(user, '/products') %}<a href="/products">Add your products</a> first, then come back to take the order.{% else %}Ask your administrator to add them first.{% endif %}</div>{% endif %}
     <div class="so-grid-wrap">
     <table class="so-table" id="linesTable">
       <thead><tr>
@@ -61,7 +61,7 @@
         <th class="c-prod">Particulars</th><th class="c-eye">Left/Right</th>
         <th class="c-rx">Sph</th><th class="c-rx">Cyl</th><th class="c-rx">Axis</th><th class="c-rx">+Add</th><th class="c-rx">Pd</th>
         <th class="c-qty">Qty</th><th class="c-money">Rate</th><th class="c-money">Gross Value</th>
-        <th class="c-pct">Disc%</th><th class="c-money">Disc.Value</th><th class="c-money">Net Value</th>
+        <th class="c-pct">Disc%</th><th class="c-money">Disc. Value</th><th class="c-money">Net Value</th>
       </tr></thead>
     </table>
     </div>
@@ -91,9 +91,9 @@
   <tbody class="so-line">
     <tr>
       <td class="c-del"><button type="button" class="btn sm danger so-del" title="Remove line" aria-label="Remove line">&times;</button><button type="button" class="btn sm secondary so-ord" title="Ask head office to order this line" aria-label="Order from head office" aria-pressed="false">⇪</button></td>
-      <td class="c-code"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan / type"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
+      <td class="c-code"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
       <td class="c-cat"><select data-f="type" aria-label="Category"><option value="">Choose…</option>{% for t in types %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></td>
-      <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Search name, SKU, model…"></div><span class="so-stock"></span></td>
+      <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Name or SKU…"></div><span class="so-stock"></span></td>
       <td class="c-eye"><select data-f="eye" aria-label="Left or right"><option value="">NA</option><option value="od">RIGHT</option><option value="os">LEFT</option><option value="ou">BOTH</option></select></td>
       <td class="c-rx"><input data-f="sph" aria-label="Sph" type="number" step="0.25"></td>
       <td class="c-rx"><input data-f="cyl" aria-label="Cyl" type="number" step="0.25"></td>
@@ -442,7 +442,7 @@
       const on = line.power();
       EYE.forEach(k => { f[k].disabled = !on; if (!on) f[k].value = ''; });
       node.classList.toggle('no-power', !on);
-      f.product.placeholder = line.type() ? 'Search ' + line.type().name.toLowerCase() + '…' : 'Search name, SKU, model…';
+      f.product.placeholder = line.type() ? 'Search ' + line.type().name.toLowerCase() + '…' : 'Name or SKU…';
     };
     f.type.addEventListener('change', () => {
       if (line.p && line.p.cat !== +f.type.value) { const t = f.type.value; line.set(null); f.type.value = t; }

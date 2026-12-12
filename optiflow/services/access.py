@@ -78,7 +78,7 @@ def default_allowed(role: str, path: str) -> bool:
 
 # Admin-only screens (route guards also enforce this; the baseline keeps the
 # links out of non-admin sidebars and the matrix defaults honest).
-_ADMIN_ONLY_PATHS: set[str] = {"/settings", "/tax-categories", "/access", "/portability", "/audit", "/backup"}
+_ADMIN_ONLY_PATHS: set[str] = {"/settings", "/tax-categories", "/access", "/portability", "/audit", "/backup", "/users", "/reports/training", "/reports/demo"}
 
 # Screens whose route guard accepts ANY of several permissions (mirrors the
 # router's own has_perm checks) — e.g. the damage register is open to
@@ -86,6 +86,10 @@ _ADMIN_ONLY_PATHS: set[str] = {"/settings", "/tax-categories", "/access", "/port
 _MULTI_PERM_PATHS: dict[str, tuple[str, ...]] = {
     "/inventory/damages": ("inventory", "accounting"),
     "/returns": ("pos", "transfers"),
+    "/backorders": ("reports", "transfers"),
+    "/gst": ("accounting", "reports"),
+    "/petty": ("accounting", "reports"),
+    "/lab/jobs": ("crm", "inventory"),
 }
 
 
@@ -94,13 +98,25 @@ _PERM_HINTS: list[tuple[str, str]] = [
     ("/credit-notes", "pos"), ("/advances", "pos"), ("/inventory", "inventory"),
     ("/products", "inventory"), ("/counts", "inventory"), ("/reorder", "inventory"), ("/purchasing", "purchasing"),
     ("/suppliers", "purchasing"), ("/procurement", "purchasing"),
-    ("/transfers/new", "transfers"), ("/transfers", "inventory"), ("/head-office", "transfers"), ("/stock-requests", "pos"), ("/customers", "crm"), ("/visits", "crm"), ("/clinic", "crm"),
+    ("/transfers/new", "transfers"), ("/transfers", "inventory"), ("/head-office", "transfers"), ("/stock-requests", "pos"), ("/customers", "crm"), ("/visits", "crm"), ("/clinic", "clinic"), ("/prescriptions/new", "clinic"),
     ("/exams", "crm"), ("/crm", "crm"), ("/accounting", "accounting"),
     ("/expenses", "accounting"), ("/payroll", "hr"), ("/staff", "hr"),
     ("/hr", "hr"), ("/freelancers", "hr"), ("/assets", "assets"),
     ("/reports", "reports"), ("/audit", "reports"), ("/backup", "reports"),
     ("/sync", "reports"), ("/shops", "reports"), ("/settings", "reports"),
     ("/access", "reports"), ("/selftest", "reports"),
+    # the books and the tax set-up
+    ("/coa", "accounting"), ("/recurring", "accounting"), ("/recon", "accounting"),
+    ("/taxes", "accounting"), ("/tax-settings", "accounting"), ("/pnl-detail", "accounting"),
+    ("/vouchers", "accounting"), ("/franchise", "accounting"),
+    ("/asset-types", "assets"), ("/calibrations", "assets"),
+    ("/funnel", "reports"), ("/promotions", "reports"), ("/compliance", "reports"),
+    # patients and customers
+    ("/prescriptions", "crm"), ("/appointments", "crm"), ("/doctors", "crm"),
+    ("/customers-duplicates", "crm"), ("/corporate", "crm"), ("/camps", "crm"),
+    ("/messages", "crm"), ("/feedback", "crm"), ("/referrals", "crm"),
+    ("/birthdays", "crm"), ("/subscriptions", "crm"), ("/recommendations", "crm"),
+    ("/insurance", "crm"), ("/warranty", "crm"), ("/service", "crm"),
 ]
 
 

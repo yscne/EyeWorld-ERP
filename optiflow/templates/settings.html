@@ -46,7 +46,7 @@
   header/footer elements configured here. A report can be printed for a different audience
   with <code>?for=customer|manager|director|vendor|auditor</code> — try it: each audience
   gets its own header note, signature line and toggles.</p>
-  <table class="tbl">
+  <div class="tbl-wrap"><table class="tbl">
     <thead><tr>
       <th>Audience</th><th>Header note</th><th>Footer note</th><th>Signature line</th>
       {% for b in layout_bools %}<th class="num">{{ b.replace('show_', '').replace('_', ' ') }}</th>{% endfor %}
@@ -56,16 +56,16 @@
     {% set lay = layouts[aud] %}
     <tr>
       <td><b>{{ aud }}</b></td>
-      <td><input name="lay_{{ aud }}_note" value="{{ lay.header_note }}" style="min-width:220px"></td>
-      <td><input name="lay_{{ aud }}_footer" value="{{ lay.footer_note }}"></td>
-      <td><input name="lay_{{ aud }}_sign" value="{{ lay.signature_line }}"></td>
+      <td><input name="lay_{{ aud }}_note" value="{{ lay.header_note }}" style="min-width:330px"></td>
+      <td><input name="lay_{{ aud }}_footer" value="{{ lay.footer_note }}" style="min-width:220px"></td>
+      <td><input name="lay_{{ aud }}_sign" value="{{ lay.signature_line }}" style="min-width:170px"></td>
       {% for b in layout_bools %}
       <td class="num"><input type="checkbox" name="lay_{{ aud }}_{{ b }}" {% if lay.get(b) %}checked{% endif %}></td>
       {% endfor %}
     </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   <h3>Default audience per report</h3>
   <p class="hint">Which layout a report uses when printed without an explicit
   <code>?for=</code> choice.</p>

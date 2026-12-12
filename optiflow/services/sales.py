@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..models import (Customer, Payment, Product, Receivable, Sale, SaleLine,
+from ..models import (CreditNote, Customer, Payment, Product, Receivable, Sale, SaleLine,
                       Serial, Shift, StockMove)
 from . import accounting, pricing
 from .common import next_number, stock_on_hand
@@ -355,14 +355,46 @@ def bill_disc_in_lines(session: Session, sale: Sale) -> bool:
     return abs(round(nets, 2) - round(sale.subtotal or 0, 2)) < 0.05
 
 
+def refund_tenders(session: Session, sale: Sale, total: float) -> tuple[float, dict[str, float]]:
+    """How a refund goes back: first off whatever the customer still owes on
+    the sale, then by the ways the sale was paid, advances included.
+    Returns (taken off the debt, {method: amount})."""
+    from ..models import CustomerAdvance
+    from .orders import sale_due
+    off_debt = round(min(sale_due(session, sale), total), 2)
+    left = round(total - off_debt, 2)
+    paid: dict[str, float] = {}
+    for p in session.execute(select(Payment).where(
+            Payment.sale_id == sale.id, Payment.method != "credit").order_by(Payment.id)).scalars():
+        paid[p.method or "cash"] = paid.get(p.method or "cash", 0.0) + (p.amount or 0.0)
+    for a in session.execute(select(CustomerAdvance).where(
+            CustomerAdvance.sale_id == sale.id).order_by(CustomerAdvance.id)).scalars():
+        paid[a.method or "cash"] = paid.get(a.method or "cash", 0.0) + (a.applied or 0.0)
+    back: dict[str, float] = {}
+    for method, amount in paid.items():
+        take = round(min(amount, left), 2)
+        if take > 0.004:
+            back[method] = take
+            left = round(left - take, 2)
+    if left > 0.004:
+        back["cash"] = round(back.get("cash", 0.0) + left, 2)
+    return off_debt, back
+
+
 def refund_sale(session: Session, sale_id: int, cashier_id: int,
                 items: list[dict] | None = None) -> Sale:
-    """Full or partial refund: reverses revenue, GST, COGS, stock, serials, and cash."""
+    """Full or partial refund: reverses revenue, GST, COGS, stock, serials, and
+    the money, the way it was paid (see refund_tenders)."""
     orig = session.get(Sale, sale_id)
     if not orig:
         raise ValueError("sale not found")
     if orig.status == "refunded":
-        raise ValueError("sale already refunded")
+        raise ValueError("This sale has already been refunded.")
+    if orig.ref_sale_id:
+        raise ValueError("This is itself a refund, so there is nothing to give back.")
+    if session.execute(select(CreditNote.id).where(CreditNote.sale_id == orig.id).limit(1)).first():
+        raise ValueError("A credit note has already been given on this sale. "
+                         "Give back the rest from Credit Notes / Returns.")
     if items is None:
         items = [
             {"product_id": l.product_id, "qty": l.qty, "unit_price": l.unit_price,
@@ -425,17 +457,36 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
         refund.tax = round(tax_total, 2)
         refund.total = round(refund.subtotal + refund.tax, 2)
         refund.cost_total = round(cost_total, 2)
+        off_debt, back = refund_tenders(session, orig, refund.total)
         orig.status = "refunded"
 
         if refund.total > 0.009:
-            session.add(Payment(sale_id=refund.id, method="cash", amount=refund.total))
+            for method, amount in back.items():
+                session.add(Payment(sale_id=refund.id, method=method, amount=amount))
+            refund.payment_method = ("credit" if not back else
+                                     next(iter(back)) if len(back) == 1 and not off_debt else "mixed")
+            if off_debt:
+                rec = session.execute(select(Receivable).where(
+                    Receivable.sale_id == orig.id).limit(1)).scalar_one_or_none()
+                if rec:
+                    # the goods came back, so this part is no longer owed
+                    rec.amount = round(rec.amount - off_debt, 2)
+                    if rec.paid >= rec.amount - 0.009:
+                        rec.status = "paid"
+                    session.flush()
+                    capture(session, rec, "update", t)
             from ..models import CostCenter
             cc_map = {c.code: c.id for c in session.execute(select(CostCenter)).scalars()}
             shop_cc = cc_map.get(f"CC-SH{orig.shop_id}")
             je_lines = [("4050", refund.subtotal, 0, shop_cc, None)]
             if refund.tax > 0.009:
                 je_lines.append(("2200", refund.tax, 0))
-            je_lines.append(("1100", 0, refund.total))
+            from .orders import PAY_ACC
+            by_acc: dict[str, float] = {"1200": off_debt} if off_debt else {}
+            for method, amount in back.items():
+                acc = PAY_ACC.get(method, "1100")
+                by_acc[acc] = round(by_acc.get(acc, 0.0) + amount, 2)
+            je_lines += [(acc, 0, amount) for acc, amount in by_acc.items()]
             if refund.cost_total > 0.009:
                 je_lines.append(("1300", refund.cost_total, 0))
                 je_lines.append(("5000", 0, refund.cost_total, shop_cc, None))

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">GST Summary (GSTR-1 view)
-  <a class="btn sm secondary" href="/taxes" style="float:right">Manage Tax &amp; GST Rates</a>
+  {% if can_open(user, '/taxes') %}<a class="btn sm secondary" href="/taxes" style="float:right">Manage Tax &amp; GST Rates</a>{% endif %}
 </h1>
 <div class="card form">
   <form method="get" action="/gst" class="actions">

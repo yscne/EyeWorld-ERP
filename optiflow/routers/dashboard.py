@@ -255,8 +255,18 @@ def hub(key: str, request: Request, user=Depends(auth.require_user),
     group = _hub_group(user, key)
     if not group:
         raise HTTPException(404, "section not found")
-    flow = hub_svc.FLOWS.get(key, [])
+    from ..web import can_open
+
+    def opens(path) -> bool:
+        return not str(path or "").startswith("/") or can_open(user, str(path).split("?")[0])
+    # only show a role the screens it may open
+    group = {**group, "subs": [{**s, "items": items} for s in group["subs"]
+                               if (items := [i for i in s["items"] if opens(i["path"])])]}
+    flow = [f for f in hub_svc.FLOWS.get(key, []) if opens(f["path"])]
     data = hub_svc.intel(db, key)
+    data = {"kpis": [k for k in data.get("kpis", []) if opens(k.get("href"))],
+            "panels": [{**p, "rows": [r for r in p["rows"] if len(r) < 3 or opens(r[2])]}
+                       for p in data.get("panels", []) if opens(p["path"])]}
     return render(request, "hub.html", {
         "user": user, "group": group, "key": key, "flow": flow,
         "kpis": data.get("kpis", []), "panels": data.get("panels", []),

@@ -355,10 +355,12 @@ async def budget_create(request: Request, user=Depends(auth.require_user),
 
 
 @router.get("/pnl-detail")
-def pnl_detail(request: Request, account: str, month: str = "",
+def pnl_detail(request: Request, account: str = "", month: str = "",
                user=Depends(auth.require_user),
                db: Session = Depends(get_main_session)):
     """P&L drill-down: every journal line touching an account in a month."""
+    if not account:
+        return redirect("/accounting/pnl")  # pick the account there
     month = month or datetime.utcnow().strftime("%Y-%m")
     start = _month_start(month)
     end = datetime(start.year + (start.month == 12), (start.month % 12) + 1, 1)

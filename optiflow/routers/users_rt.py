@@ -120,7 +120,7 @@ async def user_create(request: Request, user=Depends(_require_admin),
         error = "The head office works for every shop: leave the shop as all shops"
     else:
         try:
-            validate_password(password, username=username, full_name=full_name)
+            validate_password(password)
         except PasswordPolicyError as e:
             error = str(e)
     if error:
@@ -132,7 +132,7 @@ async def user_create(request: Request, user=Depends(_require_admin),
     u = User(username=username, full_name=full_name, role=role,
              shop_id=shop_id,
              password_hash=hash_password(password), active=True,
-             must_change_password=True)
+             must_change_password=False)
     db.add(u)
     db.commit()
     return redirect("/users")
@@ -185,12 +185,12 @@ async def user_reset_password(uid: int, request: Request,
         raise HTTPException(404, "user not found")
     pw = str(form.get("password", ""))
     try:
-        validate_password(pw, username=target.username, full_name=target.full_name)
+        validate_password(pw)
     except PasswordPolicyError as e:
         raise HTTPException(400, str(e))
     target.password_hash = hash_password(pw)
     target.active = True
-    target.must_change_password = True  # temp password must be replaced
+    target.must_change_password = False  # the password the admin set stays
     auth.store.drop_user(target.id)  # force re-login everywhere
     db.commit()
     return redirect("/users")
@@ -217,7 +217,7 @@ async def password_change(request: Request, user=Depends(auth.require_user),
         error = "Current password is incorrect"
     else:
         try:
-            validate_password(new, username=user.username, full_name=user.full_name)
+            validate_password(new)
         except PasswordPolicyError as e:
             error = str(e)
     if not error:

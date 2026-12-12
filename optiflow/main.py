@@ -137,7 +137,8 @@ def create_app() -> FastAPI:
         if not origin_ok(request):
             return HTMLResponse("<h1>403 Forbidden</h1>", status_code=403)
         ip = client_ip(request)
-        if not api_limiter.allow(ip):
+        # a whole shop shares one address, so only pages and saves are counted
+        if not request.url.path.startswith("/static/") and not api_limiter.allow(ip):
             return HTMLResponse("<h1>429 Too Many Requests</h1>", status_code=429)
         # ---- access matrix enforcement (page screens, non-admin roles)
         actor_tok = None

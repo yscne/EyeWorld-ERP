@@ -3,7 +3,7 @@
 <h1 class="page-title">Exam — {{ patient.name if patient else (cust.name if cust else 'Unknown') }}
   <span class="sub mono">{% if patient %}{{ patient.mrd_no }}{% endif %}{% if rx %} · {{ rx.number }}{% endif %}</span>
   <a class="btn sm" href="/exams/{{ exam.id }}/print" target="_blank" style="float:right">🖨 Print Rx</a>
-  <a class="btn sm secondary" href="/prescriptions/new?exam_id={{ exam.id }}&customer_id={{ exam.customer_id }}" style="float:right;margin-right:6px">℞ Medical prescription</a>
+  {% if can_open(user, '/prescriptions/new') %}<a class="btn sm secondary" href="/prescriptions/new?exam_id={{ exam.id }}&customer_id={{ exam.customer_id }}" style="float:right;margin-right:6px">℞ Medical prescription</a>{% endif %}
 </h1>
 <div class="card">
   <div class="form-row">

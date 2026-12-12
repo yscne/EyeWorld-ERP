@@ -607,21 +607,6 @@ input:focus, select:focus, textarea:focus {
 .login-card .logo { height: 48px; margin-bottom: 8px; filter: none; }
 .login-card h1 { font-size: 21px; font-weight: 700; margin: 0 0 4px; color: var(--ink); letter-spacing: -.02em; }
 .login-card .tag { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
-.login-card .cred-box {
-  margin-top: 20px; padding: 12px 14px; border-radius: 12px;
-  background: #faf8f4; border: 1px solid var(--line); text-align: left;
-}
-.login-card .cred-title {
-  font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em;
-  color: var(--muted); font-weight: 700; margin-bottom: 6px;
-}
-.login-card .cred-row {
-  display: flex; justify-content: space-between; gap: 12px;
-  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px;
-}
-.login-card .cred-user { font-weight: 700; color: var(--ink); }
-.login-card .cred-pass { font-weight: 600; color: #545049; }
-.login-card .cred-sub { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
 .login-card .btn.block {
   background: var(--brand); color: #ffffff;
   padding: 11px 16px; font-size: 14.5px; letter-spacing: .01em;
@@ -1571,26 +1556,29 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 
 /* ---- sales order line grid (one row per line, like the paper invoice) ---- */
 .so-grid-wrap { overflow-x: auto; margin-bottom: 12px; border: 1px solid var(--line-strong); border-radius: 10px; }
-.so-table { width: 100%; min-width: 1180px; border-collapse: collapse; font-size: 13px; }
-.so-table th { position: sticky; top: 0; background: var(--panel-2, #f6f4f0); font-size: 11.5px; font-weight: 700; text-align: left; padding: 7px 5px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
-.so-table td { padding: 4px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+/* fixed column widths, so the whole line (to Net Value) fits a 1366px screen; the product takes the rest */
+.so-table { width: 100%; min-width: 1012px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.so-table th { position: sticky; top: 0; background: var(--panel-2, #f6f4f0); font-size: 11.5px; font-weight: 700; line-height: 1.2; text-align: left; vertical-align: bottom; padding: 7px 3px; border-bottom: 1px solid var(--line-strong); }
+.so-table td { padding: 4px 2px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .so-table tbody.so-line { border: 0; border-radius: 0; margin: 0; background: transparent; }
 .so-table tbody.so-line:nth-of-type(even) td { background: #fbfaf7; }
-.so-table input, .so-table select { height: 32px; padding: 4px 6px; font-size: 13px; width: 100%; box-sizing: border-box; min-width: 0; }
-.so-table .c-del { width: 62px; white-space: nowrap; }
-.so-table .c-del .btn { padding: 3px 7px; min-height: 0; }
-.so-table .c-code { width: 130px; }
-.so-table .c-prod { min-width: 190px; }
-.so-table .c-eye { width: 82px; min-width: 82px; }
-.so-table .c-rx { width: 56px; min-width: 54px; }
-.so-table .c-qty { width: 54px; }
-.so-table .c-pct { width: 60px; }
-.so-table .c-money { width: 84px; min-width: 70px; }
+.so-table input, .so-table select { height: 32px; padding: 4px 5px; font-size: 12.5px; border-radius: 8px; width: 100%; box-sizing: border-box; min-width: 0; }
+.so-table .c-del { width: 55px; white-space: nowrap; }
+.so-table td.c-del { padding-top: 6px; }
+.so-table .c-del .btn { width: 25px; height: 28px; padding: 0; min-height: 0; margin-right: 2px; }
+.so-table .c-code { width: 88px; }
+.so-table .c-cat { width: 92px; }
+.so-table .c-eye { width: 66px; }
+.so-table .c-rx { width: 48px; }
+.so-table .c-rx input[type="number"], .so-table .c-money input[type="number"] { padding: 4px 2px 4px 4px; }
+.so-table .c-qty { width: 38px; }
+.so-table .c-pct { width: 44px; }
+.so-table .c-money { width: 69px; }
 .so-table td.num { text-align: right; padding-top: 11px; }
 .so-table .so-stock { display: block; margin-top: 3px; }
 .so-table .so-stock .stock-pill { font-size: 10.5px; }
 .so-table .so-scan { display: flex; gap: 3px; }
-.so-table .so-scan .btn { padding: 3px 6px; }
+.so-table .so-scan .btn { flex: 0 0 24px; padding: 0; min-height: 32px; }
 .so-ord.on { background: #9c5617; border-color: #9c5617; color: #fff; }
 .so-ord-ico { display: inline-block; padding: 0 5px; border-radius: 4px; background: #9c5617; color: #fff; font-weight: 700; }
 .so-err-row td { background: #fff4f2 !important; }
@@ -1627,7 +1615,6 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 .so-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .so-add-lbl { font-size: 13px; font-weight: 600; margin-right: 4px; }
 .so-table .no-power td.c-eye > *, .so-table .no-power td.c-rx > * { visibility: hidden; }
-.so-table .c-cat { width: 108px; min-width: 108px; }
 .so-limit, .pos-limit { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: #fdf3e4; color: #7a4a10; font-size: 13px; }
 .pos-limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .pos-limit[hidden], .so-limit[hidden] { display: none; }
@@ -1673,7 +1660,45 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 .taxcat td { vertical-align: top; }
 .taxcat td input[type="checkbox"] { margin-top: 11px; }
 /* the boxes are narrow: the number itself needs the room, not the arrows */
-.so-table input[type="number"] { -moz-appearance: textfield; appearance: textfield; padding: 4px 5px; }
+.so-table input[type="number"] { -moz-appearance: textfield; appearance: textfield; padding: 4px; }
 .so-table input[type="number"]::-webkit-inner-spin-button, .so-table input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .so-table .c-eye select { padding: 4px 2px 4px 5px; }
 .req-do-row select[name="outcome"] { width: auto; min-width: 300px; max-width: 100%; }
+
+/* ---------------- one height for controls ----------------
+   Fields and buttons that share a row are the same height: 38px, or 32px
+   inside tables. Small buttons grow to 38px when they sit beside a field. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), select:not([multiple]):not([size])) {
+  height: 38px; box-sizing: border-box;
+}
+select { text-overflow: ellipsis; }
+:where(.btn) { min-height: 38px; box-sizing: border-box; line-height: 1.3; }
+:where(.btn.sm, .btn.small) { min-height: 31px; }
+:where(.btn.xs) { min-height: 0; }
+:where(form:not(td form)):has(> input:not([type="hidden"]):not([type="checkbox"]), > select, > .field, > label > input:not([type="checkbox"]), > label > select) > .btn:where(.sm, .small) {
+  min-height: 38px; padding-left: 16px; padding-right: 16px;
+}
+:where(.tbl td) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select:not([multiple])) { height: 34px; padding-top: 5px; padding-bottom: 5px; }
+.tbl td form > .btn:where(.sm, .small) { min-height: 34px; padding-left: 12px; padding-right: 12px; }
+/* a bare button in a field grid lines up with the fields, not stretched */
+.form-row > .btn { align-self: end; justify-self: start; margin-bottom: 14px; }
+.inline-form input[type="password"] { min-width: 150px; }
+.form-row .field > .btn:where(.sm, .small) { min-height: 38px; padding-left: 16px; padding-right: 16px; }
+/* search and choice rows that are not forms */
+.req-do-row .btn { min-height: 36px; }
+.lp-listhead .btn, .lp-head .btn { min-height: 38px; }
+.so-lab-row .btn { min-height: 40px; }
+.diag-nav .btn, .form-row > .btn:where(.sm, .small) { min-height: 38px; }
+button.btn[aria-label="Remove line"]:not(.so-del) { min-height: 38px; }
+.inline-details[open] .inline-form { display: flex; flex-wrap: wrap; margin-top: 6px; }
+@media (max-width: 640px) {
+  .grid-form { grid-template-columns: minmax(0, 1fr); }
+  .tbl td :where(input:not([type="checkbox"]):not([type="radio"]), select) { min-width: 78px; }
+  .lp-wrap > * { min-width: 0; }
+  .pi-right, .pi-left, .pi-mid { flex: 1 1 100%; }
+  .pi-title { margin-top: 0; }
+  .pi-kv { width: 100%; }
+  .pi-sheet { overflow-x: hidden; }
+  .pi-sheet .tbl { max-width: 100%; }
+  .pi-meta { flex-wrap: wrap; }
+}

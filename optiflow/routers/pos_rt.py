@@ -309,7 +309,10 @@ def refund(sale_id: int, user=Depends(auth.require_user), db: Session = Depends(
     if not sale:
         raise HTTPException(404)
     require_shop(user, sale.shop_id)
-    refund_sale = sales_svc.refund_sale(db, sale_id, user.id)
+    try:
+        refund_sale = sales_svc.refund_sale(db, sale_id, user.id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
     db.commit()
     return redirect(f"/pos/receipt/{refund_sale.id}")
 

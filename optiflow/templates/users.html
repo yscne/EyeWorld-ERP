@@ -28,7 +28,7 @@
           <details class="inline-details">
             <summary class="btn small ghost">Reset password</summary>
             <form method="post" action="/users/{{ r.id }}/reset-password" data-prehash data-policy="enforce" class="inline-form">
-              <input type="password" name="password" placeholder="new password" required minlength="10">
+              <input type="password" name="password" placeholder="new password" required>
               <button class="btn small" type="submit">Set</button>
               <div class="policy-error"></div>
             </form>
@@ -56,15 +56,15 @@
       <select name="shop_id"><option value="">all shops</option>
       {% for s in shops.values() if s.active %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}</select>
     </div>
-    <div class="field"><label>Initial password <small>(≥10 chars, upper+lower+digit, no spaces)</small></label>
-      <input type="password" name="password" required minlength="10">
+    <div class="field"><label>Initial password</label>
+      <input type="password" name="password" required>
       <div class="policy-error"></div>
     </div>
     <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Add user</button></div>
   </form>
   <p class="hint">A user tied to one shop can only make changes there: sales, refunds, quotations, orders, stock, purchases, assets, expenses, petty cash, vouchers and new clinic records. Shops ask the head office for stock on Stock Requests. A <b>Head Office</b> user (left on all shops) answers those requests, orders from suppliers and moves stock between shops; only the shop the goods go to can receive them. They still see every shop's lists and reports. Payroll, commission payouts, manual journals and setup pages are not limited by shop. New users are active immediately. Deactivation (not deletion) preserves ledger history; the username is retired. Passwords: hashed in-browser (SHA-256 pre-hash) then Argon2id at rest; resets force re-login.</p>
 </div>
-<script src="/static/secutil.js" defer></script>
+<script src="/static/secutil.js?v=2" defer></script>
 <script>
 document.querySelectorAll('.user-shop select').forEach(s => {
   const saved = s.value;

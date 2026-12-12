@@ -15,9 +15,9 @@
     {{ reasons.get(r.reason, r.reason) }}{% if r.note %} <span class="muted">“{{ r.note }}”</span>{% endif %}</p>
   <p class="muted small">{{ 'A replacement is wanted.' if r.wants == 'replace' else 'No replacement wanted.' }}
     {% if x.req %}Came on <span class="mono">{{ x.req.ref_no or x.req.number }}</span>{% if x.po %}, purchase order <span class="mono">{{ x.po.number }}</span>{% endif %}.{% endif %}
-    {% if x.order %}For sales order <a class="mono" href="/orders/{{ x.order.id }}">{{ x.order.number }}</a>.{% endif %}
+    {% if x.order %}For sales order {% if can_open(user, '/orders') %}<a class="mono" href="/orders/{{ x.order.id }}">{{ x.order.number }}</a>{% else %}<span class="mono">{{ x.order.number }}</span>{% endif %}.{% endif %}
     {% if r.outcome %}The goods: {{ outcome_label[r.outcome] }}{% if x.supplier %} ({{ x.supplier }}){% endif %}.{% endif %}
-    {% if x.replacement %}Replacement <a class="mono" href="/stock-requests?ref={{ x.replacement.number }}">{{ x.replacement.number }}</a>.{% endif %}</p>
+    {% if x.replacement %}Replacement {% if can_open(user, '/stock-requests') %}<a class="mono" href="/stock-requests?ref={{ x.replacement.number }}">{{ x.replacement.number }}</a>{% else %}<span class="mono">{{ x.replacement.number }}</span>{% endif %}.{% endif %}</p>
   {% if r.reply %}<p class="req-reply"><span class="muted small">Head office:</span> {{ r.reply }}</p>{% endif %}
   {% if r.status == 'pending' and is_ho %}
   <form method="post" class="req-do" autocomplete="off">

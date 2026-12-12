@@ -264,13 +264,13 @@ def _top_up_users(db) -> None:
 
 def _weak_matches(stored: str, plain: str) -> bool:
     """True when stored hash verifies against a known weak legacy password."""
-    from . import security as _sec
     try:
+        # only the old scheme: the same password set today is somebody's choice
         if stored.startswith("pbkdf2$"):
             _, salt, digest = stored.split("$")
             cand = hashlib.pbkdf2_hmac("sha256", plain.encode(), salt.encode(), 200_000)
             return hmac.compare_digest(cand.hex(), digest)
-        return _sec.verify_password(plain, stored)
+        return False
     except Exception:
         return False
 

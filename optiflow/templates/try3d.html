@@ -123,7 +123,7 @@ function refresh() {
   document.getElementById('infoName').textContent = current.name;
   document.getElementById('infoMeta').textContent =
     current.sku + ' · ' + (current.kind === 'contact_lens' ? 'contact lens' : 'frame') +
-    ' · SAR ' + current.price.toFixed(2) + (current.desc ? ' · ' + current.desc : '');
+    ' · ₹' + current.price.toFixed(2) + (current.desc ? ' · ' + current.desc : '');
   document.getElementById('btnPos').href = '/pos?product=' + current.id;
   document.getElementById('btnAppt').href = '/appointments';
   document.getElementById('frameOpts').style.display = contactMode ? 'none' : '';

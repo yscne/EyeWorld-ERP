@@ -195,7 +195,7 @@ function deliverGuard(form) {
     <tbody>
       {% for l in po_links %}
       <tr>
-        <td><a href="/purchasing/{{ l.po.id }}">{{ l.po.number }}</a>{% if l.po.ref_no %}<div class="muted small mono">{{ l.po.ref_no }}</div>{% endif %}</td>
+        <td>{% if can_open(user, '/purchasing') %}<a href="/purchasing/{{ l.po.id }}">{{ l.po.number }}</a>{% else %}{{ l.po.number }}{% endif %}{% if l.po.ref_no %}<div class="muted small mono">{{ l.po.ref_no }}</div>{% endif %}</td>
         <td>{{ l.supplier }}</td>
         <td><span class="badge {{ 'ok' if l.po.status == 'received' else ('info' if l.po.status in ('submitted','partial') else ('warn' if l.po.status == 'draft' else 'muted')) }}">{{ 'waiting at head office' if l.po.status == 'draft' else ('sent' if l.po.status == 'submitted' else l.po.status) }}</span></td>
         <td>{{ l.po.expected_date.strftime('%d/%m/%Y') if l.po.expected_date and l.po.status != 'draft' else '—' }}</td>

@@ -24,6 +24,7 @@
   .tg .r-csh { background:#15803d; } .tg .r-all { background:#64748b; }
   .tg .flow { font-family: monospace; background:#f7f9fb; border:1px solid #dde3ea;
               padding: 8px 12px; border-radius: 8px; margin: 8px 0; overflow-x: auto; }
+  @media (max-width: 640px) { .tg table { display: block; max-width: 100%; overflow-x: auto; } .tg { overflow-x: hidden; } .tg .toc { columns: 1; } .tg .btn { white-space: normal; } }
   .tg figure { margin: 14px 0; padding: 0; }
   .tg figure img { max-width: 100%; border: 1px solid #ccd5dd; border-radius: 8px;
                    box-shadow: 0 2px 8px rgba(15,40,60,.08); display:block; }
@@ -108,17 +109,17 @@ One codebase runs in two shapes:</p>
 <h3>1.2 The logins you will practice with</h3>
 <table>
   <tr><th>Login</th><th>Role</th><th>Sees</th></tr>
-  <tr><td class="kbd">admin / OptiFlow#Admin1</td><td><span class="role r-admin">admin</span></td>
+  <tr><td class="kbd">admin</td><td><span class="role r-admin">admin</span></td>
       <td>Everything — all 9 sidebar sections, user management, sync, audit, data reset.</td></tr>
-  <tr><td class="kbd">manager / OptiBoss#22x</td><td><span class="role r-mgr">manager</span></td>
+  <tr><td class="kbd">manager</td><td><span class="role r-mgr">manager</span></td>
       <td>The shop floor view: POS, selling, stock, purchasing, clinic, service, HR-lite, reports, growth tools.</td></tr>
-  <tr><td class="kbd">cashier / Counter#Sale7</td><td><span class="role r-csh">cashier</span></td>
+  <tr><td class="kbd">cashier</td><td><span class="role r-csh">cashier</span></td>
       <td>Just the counter: POS, own sales, customers, try-on tools. Safe for front-line training.</td></tr>
-  <tr><td class="kbd">accountant / Ledger#Pro55</td><td><span class="role r-all">accountant</span></td>
+  <tr><td class="kbd">accountant</td><td><span class="role r-all">accountant</span></td>
       <td>The books: general ledger, AP/AR, statements, costing, budgets, payroll, tax — no stock floor or POS.</td></tr>
-  <tr><td class="kbd">hr / People#First9</td><td><span class="role r-all">hr</span></td>
+  <tr><td class="kbd">hr</td><td><span class="role r-all">hr</span></td>
       <td>People: HR management, leave, attendance, staff files, compliance register.</td></tr>
-  <tr><td class="kbd">optometrist / EyeExam#2026</td><td><span class="role r-all">optometrist</span></td>
+  <tr><td class="kbd">optometrist</td><td><span class="role r-all">optometrist</span></td>
       <td>The clinic: eye exams, quick console, prescriptions, appointments — plus POS for patient sales.</td></tr>
 </table>
 <p>Log out and back in as each one now and notice how the sidebar changes — that is the
@@ -174,7 +175,7 @@ role matrix at <a href="#roles">Appendix A</a>.</p>
 trading history in twenty seconds — and a reset button so mistakes cost nothing. Load it now;
 every later “you should see…” in this course refers to this data.</i></p>
 <p><span class="role r-admin">admin</span> <span class="role r-mgr">manager</span>
-Open <a href="/reports/training">System → Administration → Data Reset</a>. This one page has the two
+Open <a href="/reports/training">Others → Data Reset</a>. This one page has the two
 levers you will use constantly during training. The sample loader appears only on a training node started with <code>OPTIFLOW_SEED=demo</code>; a normal install has no sample products.</p>
 <figure class="wide">
   <img src="/static/img/docs/h20_training.png" alt="Data Reset page with load and reset cards">
@@ -856,7 +857,7 @@ balances intact even when internal row ids differ. This is the mechanism the
   <tr><td>HR &amp; payroll</td><td>✓</td><td>staff &amp; HR-lite</td><td>✗</td><td>accountant: payroll</td></tr>
   <tr><td>Assets, franchise, sync</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
   <tr><td>Reports &amp; growth tools</td><td>✓</td><td>✓</td><td>try-on/3D only</td><td>accountant: reports &amp; builder</td></tr>
-  <tr><td>Data Reset</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td></tr>
+  <tr><td>Data Reset</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
   <tr><td>Users, audit, backup</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
   <tr><td>Settings, Access Matrix, Portability</td><td>✓</td><td>✗</td><td>✗</td><td>✗</td></tr>
 </table>

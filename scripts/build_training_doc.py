@@ -152,12 +152,12 @@ kbox("How to use this document: each chapter opens with a Narration (the story o
      "controls highlighted. The in-app version of this course lives at /help/training.")
 para("", space_after=30)
 table(["Login", "Role", "What it sees"],
-      [["admin / OptiFlow#Admin1", "admin", "Everything: all sections, users, sync, audit, training data"],
-       ["manager / OptiBoss#22x", "manager", "Shop floor: POS, selling, stock, purchasing, clinic, service, HR-lite, reports"],
-       ["cashier / Counter#Sale7", "cashier", "The counter: POS, own sales, customers"],
-       ["accountant / Ledger#Pro55", "accountant", "The books: GL, AP/AR, statements, costing, budgets, payroll, tax"],
-       ["hr / People#First9", "hr", "People: HR, leave, attendance, staff files, compliance"],
-       ["optometrist / EyeExam#2026", "optometrist", "The clinic: exams, quick console, prescriptions, appointments + POS"]])
+      [["admin", "admin", "Everything: all sections, users, sync, audit, training data"],
+       ["manager", "manager", "Shop floor: POS, selling, stock, purchasing, clinic, service, HR-lite, reports"],
+       ["cashier", "cashier", "The counter: POS, own sales, customers"],
+       ["accountant", "accountant", "The books: GL, AP/AR, statements, costing, budgets, payroll, tax"],
+       ["hr", "hr", "People: HR, leave, attendance, staff files, compliance"],
+       ["optometrist", "optometrist", "The clinic: exams, quick console, prescriptions, appointments + POS"]])
 pagebreak()
 
 # ============================================================ TOC

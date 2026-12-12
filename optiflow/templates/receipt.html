@@ -89,7 +89,7 @@
   <a class="btn secondary" href="/pos/invoice/{{ sale.id }}">⎙ Tax Invoice (A4)</a>
   <a class="btn secondary" href="/pos">New sale</a>
   {% if sale.status == 'completed' and sale.ref_sale_id == None and may_use_shop(user, sale.shop_id) %}
-  <form method="post" action="/pos/refund/{{ sale.id }}" data-confirm="Refund this sale fully? Stock returns to the ledger and the payment is reversed.">
+  <form method="post" action="/pos/refund/{{ sale.id }}" data-confirm="Refund this sale fully? The stock goes back on the shelf and the money goes back the way it was paid.">
     <button class="btn danger">Refund sale</button>
   </form>
   {% endif %}

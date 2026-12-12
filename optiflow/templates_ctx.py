@@ -205,6 +205,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/sales", "label": "Sales History"},
                 {"path": "/orders", "label": "Sales Orders"},
                 {"path": "/quotations", "label": "Quotations"},
+                {"path": "/approvals", "label": "Approvals"},
                 {"path": "/tasks", "label": "Tasks & Follow-ups"},
             ]},
         ]},
@@ -274,11 +275,6 @@ SIDEBAR_SECTIONS = {
                 {"path": "/recommendations", "label": "AI Recommendations"},
                 {"path": "/tryon", "label": "Photo Try-On"},
                 {"path": "/try3d", "label": "3D Glasses Studio"},
-            ]},
-        ]},
-        {"title": "System", "subs": [
-            {"title": "Administration", "items": [
-                {"path": "/reports/training", "label": "Data Reset"},
             ]},
         ]},
     ],
@@ -365,6 +361,21 @@ SIDEBAR_SECTIONS = {
             ]},
         ]},
     ],
+    "hr_officer": [
+        {"title": "People", "subs": [
+            {"title": "Staff", "items": [
+                {"path": "/dashboard", "label": "Dashboard"},
+                {"path": "/staff", "label": "Staff"},
+                {"path": "/hr", "label": "HR Management"},
+                {"path": "/payroll", "label": "Payroll"},
+                {"path": "/freelancers", "label": "Freelance Promoters"},
+            ]},
+            {"title": "Reports", "items": [
+                {"path": "/reports/productivity", "label": "Staff Productivity"},
+                {"path": "/reports", "label": "Management Reports"},
+            ]},
+        ]},
+    ],
     "technician": [
         {"title": "Clinic", "subs": [
             {"title": "Eye Care", "items": [
@@ -447,6 +458,7 @@ def iter_items(group: dict):
 # copied verbatim from each role's SIDEBAR_SECTIONS tree, and a role only
 # gets the paths it already had there.
 _P, _S = False, True
+OTHERS = "Others"
 SIDEBAR_LAYOUT: list[dict] = [
     {"title": "Core", "pinned": True, "items": [
         ("/dashboard", "home", _P), ("/visits", "users", _P), ("/pos", "cart", _P), ("/orders", "clipboard", _P),
@@ -454,7 +466,7 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/prescriptions", "file-text", _P), ("/appointments", "calendar", _P),
     ]},
     {"title": "Billing", "items": [
-        ("/quotations", "file-text", _P), ("/credit-notes", "undo", _P),
+        ("/orders/new", "plus", _P), ("/quotations", "file-text", _P), ("/credit-notes", "undo", _P),
         ("/advances", "wallet", _P), ("/accounting/receivables", "arrow-down", _P),
     ]},
     {"title": "Stock", "items": [
@@ -470,22 +482,18 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/purchasing", "clipboard", _P), ("/purchasing/new", "plus", _P),
         ("/purchasing/grns", "truck", _P), ("/purchasing/invoices", "receipt", _P),
         ("/suppliers", "factory", _P), ("/accounting/payables", "arrow-up", _P),
-        ("/backorders", "clock", _S), ("/procurement", "trending", _S),
+        ("/backorders", "clock", _S),
     ]},
     {"title": "Clinic & Service", "items": [
-        ("/clinic/quick", "zap", _P), ("/exams/new", "plus", _P),
         ("/prescriptions/new", "plus", _P),
         ("/appointments/day", "calendar", _P), ("/lab/jobs", "flask", _P),
         ("/service/tickets", "tool", _P),
         ("/doctors", "stethoscope", _S), ("/warranty", "shield", _S),
-        ("/insurance", "umbrella", _S), ("/crm/recalls", "bell", _S),
+        ("/crm/recalls", "bell", _S),
     ]},
     {"title": "Catalog & Masters", "items": [
         ("/products", "tag", _P), ("/customers/new", "user-plus", _P),
-        ("/shops", "store", _P), ("/corporate", "briefcase", _P),
-        ("/customers-duplicates", "copy", _S), ("/franchise", "network", _S),
-        ("/assets", "archive", _S), ("/asset-types", "layers", _S),
-        ("/calibrations", "gauge", _S),
+        ("/shops", "store", _P),
     ]},
     {"title": "Accounting", "items": [
         ("/expenses", "wallet", _P), ("/accounting", "book", _P),
@@ -495,33 +503,41 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/accounting/balance-sheet", "columns", _S),
         ("/accounting/ageing", "clock", _S), ("/accounting/journal", "edit", _S),
         ("/accounting/financial-years", "calendar", _S),
-        ("/recon", "link", _S), ("/coa", "list", _S), ("/recurring", "repeat", _S),
-        ("/petty", "coins", _S), ("/accounting/costing", "pie", _S),
-        ("/accounting/cost-centers", "target", _S), ("/accounting/budgets", "target", _S),
+        ("/recon", "link", _S), ("/coa", "list", _S),
         ("/tax-categories", "percent", _P), ("/taxes", "percent", _S), ("/tax-settings", "settings", _S),
-        ("/accounting/journal/import", "upload", _S), ("/coa/import", "upload", _S),
     ]},
     {"title": "Reports", "items": [
         ("/reports", "bar-chart", _P), ("/gst", "percent", _P),
-        ("/funnel", "funnel", _P), ("/reports/brands", "tag", _P),
-        ("/reports/productivity", "activity", _P), ("/reports/budgets", "target", _P),
-        ("/reports/builder", "grid", _P), ("/audit", "eye", _P),
+        ("/reports/brands", "tag", _P),
+        ("/reports/productivity", "activity", _P),
+        ("/audit", "eye", _P),
     ]},
     {"title": "People & Growth", "items": [
         ("/staff", "users", _P), ("/hr", "id-card", _P), ("/payroll", "cash", _P),
         ("/promotions", "megaphone", _P),
-        ("/freelancers", "user-plus", _S), ("/camps", "tent", _S),
-        ("/subscriptions", "repeat", _S), ("/referrals", "share", _S),
-        ("/birthdays", "gift", _S), ("/messages", "message", _S),
-        ("/feedback", "star", _S), ("/recommendations", "sparkle", _S),
-        ("/tryon", "camera", _S), ("/try3d", "glasses", _S),
     ]},
     {"title": "Admin", "items": [
         ("/users", "user", _P), ("/access", "lock", _P), ("/settings", "settings", _P),
-        ("/sync", "refresh", _P), ("/portability", "database", _P),
-        ("/approvals", "check-square", _S), ("/tasks", "check", _S),
-        ("/compliance", "shield", _S), ("/reports/training", "trash", _S),
-        ("/help", "help", _S), ("/help/training", "graduation", _S),
+        ("/portability", "database", _P),
+        ("/approvals", "check-square", _S),
+        ("/help", "help", _S),
+    ]},
+    # screens outside the daily patient-to-payment work
+    {"title": OTHERS, "items": [
+        ("/tryon", "camera", _P), ("/try3d", "glasses", _P), ("/recommendations", "sparkle", _P),
+        ("/subscriptions", "repeat", _P),
+        ("/camps", "tent", _P), ("/referrals", "share", _P), ("/birthdays", "gift", _P),
+        ("/messages", "message", _P), ("/feedback", "star", _P), ("/freelancers", "user-plus", _P),
+        ("/franchise", "network", _P), ("/corporate", "briefcase", _P), ("/insurance", "umbrella", _P),
+        ("/assets", "archive", _P), ("/asset-types", "layers", _P), ("/calibrations", "gauge", _P),
+        ("/compliance", "shield", _P), ("/tasks", "check", _P),
+        ("/accounting/costing", "pie", _P), ("/accounting/cost-centers", "target", _P), ("/accounting/budgets", "target", _P),
+        ("/reports/budgets", "target", _P), ("/recurring", "repeat", _P), ("/accounting/journal/import", "upload", _P),
+        ("/coa/import", "upload", _P), ("/petty", "coins", _P),
+        ("/procurement", "trending", _P), ("/funnel", "funnel", _P), ("/reports/builder", "grid", _P),
+        ("/clinic/quick", "zap", _P), ("/exams/new", "plus", _P),
+        ("/sync", "refresh", _P), ("/customers-duplicates", "copy", _P), ("/help/training", "graduation", _P),
+        ("/reports/training", "trash", _P),
     ]},
 ]
 
@@ -555,14 +571,21 @@ def build_flat_sidebar(tree: list) -> list:
     extra = [{"path": p, "label": l, "icon": "dot"} for p, l in labels.items()
              if p not in placed]
     if extra:
-        out.append({"title": "Other", "pinned": False, "items": extra, "hubs": []})
+        if not out or out[-1]["title"] != OTHERS:
+            out.append({"title": OTHERS, "pinned": False, "items": [], "hubs": []})
+        out[-1]["items"] += extra
     # attach each original group's hub to its best-matching flat section
-    sections = [s for s in out if not s["pinned"]]
+    sections = ([s for s in out if not s["pinned"] and s["title"] != OTHERS]
+                or [s for s in out if not s["pinned"]])
     for group in tree:
         paths = {it["path"] for it in iter_items(group)}
         if not sections:
             break
-        best = max(sections, key=lambda s: sum(i["path"] in paths for i in s["items"]))
+        def held(s, paths=paths):
+            return sum(i["path"] in paths for i in s["items"])
+        best = max(sections, key=held)
+        if not held(best):  # all its screens are under Others
+            best = max((s for s in out if not s["pinned"]), key=held)
         best["hubs"].append({"hub": "/hub/" + _group_slug(group["title"]),
                              "title": group["title"]})
     return out

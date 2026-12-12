@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  <a class="btn sm" href="/prescriptions/new">+ New prescription</a>
+  {% if can_open(user, '/prescriptions/new') %}<a class="btn sm" href="/prescriptions/new">+ New prescription</a>{% endif %}
 </h1>
 <div class="card">
 <table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Shop</th><th>Customer</th><th>Age</th><th>Doctor</th><th>Diagnosis</th><th class="num">Items</th><th></th></tr></thead><tbody>

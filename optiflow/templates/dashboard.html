@@ -233,7 +233,7 @@
     {% if recent_sales %}
     <table class="tbl"><thead><tr><th>Number</th><th>When</th><th class="num">Total</th></tr></thead><tbody>
       {% for s in recent_sales %}
-      <tr><td><a href="/pos/receipt/{{ s.id }}">{{ s.number }}</a></td><td class="muted">{{ s.created_at.strftime('%d/%m/%Y %H:%M') }}</td><td class="num">{{ s.total|money }}</td></tr>
+      <tr><td>{% if can_open(user, '/pos') %}<a href="/pos/receipt/{{ s.id }}">{{ s.number }}</a>{% else %}{{ s.number }}{% endif %}</td><td class="muted">{{ s.created_at.strftime('%d/%m/%Y %H:%M') }}</td><td class="num">{{ s.total|money }}</td></tr>
       {% endfor %}
     </tbody></table>
     {% else %}<div class="empty">No sales yet — open the <a href="/pos">POS</a> to make the first one.</div>{% endif %}
