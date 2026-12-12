@@ -29,11 +29,14 @@ def _open_shift(db: Session, shop_id: int) -> Shift | None:
 
 @router.get("/pos")
 def pos_home(request: Request, user=Depends(auth.require_user),
-             db: Session = Depends(get_main_session), customer_id: int = 0):
+             db: Session = Depends(get_main_session), customer_id: int = 0, closed: int = 0):
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403, "no POS permission")
     shops = selling_shops(db, user)
     shifts = {s.id: _open_shift(db, s.id) for s in shops}
+    done = db.get(Shift, closed) if closed else None      # the shift just closed
+    if done is not None and (done.status != "closed" or done.shop_id not in shifts):
+        done = None
     # Only the quick-add tiles are sent with the page; everything else is
     # found by typing (products) or by the customer box (customers), so the
     # till opens fast however big the catalogue and customer list get.
@@ -62,6 +65,8 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         "stock": stock,
         "services": [p.id for p in products if p.kind == "service"],
         "shifts": {sid: {"id": sh.id, "float": sh.opening_float} for sid, sh in shifts.items() if sh},
+        "closed": done,
+        "cash_diff": round((done.counted_cash or 0) - (done.expected_cash or 0), 2) if done else 0,
         "page_title": "Point of Sale",
     })
 
@@ -170,12 +175,16 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     orig_sale = db.get(Sale, sale.ref_sale_id) if sale.ref_sale_id else None
     from ..services.india import split_gst, words_inr
+    from ..services.orders import sale_due
     pname_map = _item_labels(db, [l.product_id for l in lines])
     shop = db.get(Shop, sale.shop_id)
     gross = round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2)
     seller_state = (shop.state if shop else "") or "Kerala"
     buyer_state = (getattr(customer, "state", "") or "") if customer else ""
     paid = round(sum(p.amount for p in pays if p.method != "credit"), 2)
+    due = sale_due(db, sale)
+    advance_used = (round(max((sale.total or 0) - due - paid, 0), 2)
+                    if sale.status == "completed" and not sale.ref_sale_id else 0)
     return render(request, "receipt.html", {
         "user": user, "sale": sale, "lines": lines, "payments": pays,
         "customer": customer, "orig_sale": orig_sale, "pname_map": pname_map,
@@ -184,7 +193,8 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
         # (line discounts plus the bill discount, old sales included)
         "gross": gross, "disc_total": round(max(gross - (sale.subtotal or 0), 0), 2),
         "gst": split_gst(sale.tax or 0, seller_state, buyer_state or seller_state),
-        "paid": paid, "balance": round(max((sale.total or 0) - paid, 0), 2),
+        # what advances covered is neither a payment here nor still owed
+        "advance_used": advance_used, "balance": due,
         "total_words": words_inr(sale.total or 0),
         "page_title": f"Receipt {sale.number}",
     })
@@ -211,10 +221,11 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
                      "category": ((p.category.name if p and p.category else '') or '')})
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     from ..services.india import words_inr as number_to_words
+    from ..services.orders import sale_due
     return render(request, "sale_invoice_print.html", {
         "user": user, "sale": sale, "rows": rows, "payments": pays,
         "customer": customer,
-        "paid_amount": round(sum(p.amount for p in pays if p.method != "credit"), 2),
+        "paid_amount": round(sale.total - sale_due(db, sale), 2),
         "total_words": number_to_words(sale.total),
         "shop": db.get(Shop, sale.shop_id),
         "gross": round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2),
@@ -256,6 +267,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
     if sh:
         sales_svc.close_shift(db, sh.id, float(form.get("counted", 0) or 0))
         db.commit()
+        return redirect(f"/pos?closed={sh.id}")
     return redirect("/pos")
 
 

@@ -65,6 +65,7 @@
   <div class="rcpt-rule"></div>
   <table class="rcpt-kv">
     {% for p in payments %}<tr><td>{{ p.method|pay_method }}</td><td class="r">{{ '%.2f'|format(p.amount) }}</td></tr>{% endfor %}
+    {% if advance_used > 0.009 %}<tr><td>Advance used</td><td class="r">{{ '%.2f'|format(advance_used) }}</td></tr>{% endif %}
     {% if balance > 0.009 %}<tr><td><b>Balance due</b></td><td class="r"><b>{{ '%.2f'|format(balance) }}</b></td></tr>{% endif %}
   </table>
   <div class="rcpt-words">{{ total_words }}</div>

@@ -670,3 +670,140 @@ def test_earlier_pos_sales_get_their_order_once():
         made = db.get(SalesOrder, db.get(Sale, till.id).order_id)
         assert (made.status, made.total) == ("completed", db.get(Sale, till.id).total)
         assert order_svc.backfill_pos_orders(db) == 0
+
+
+def _paid_order(client, phone: str, price: float = 100, qty: int = 1, sku: str = ""):
+    """An order with no tax, so its total is price x qty. Returns (order, line id)."""
+    pid = _stocked_product(f"PAY-{phone}{sku}", 1, 10)
+    order = _order(_post_order(client, shop_id="1", customer_name=f"Payer {phone}", customer_phone=phone,
+                               lines=json.dumps([{"product_id": pid, "qty": qty, "unit_price": price, "tax_rate": 0}])))
+    with get_sessionmaker("main")() as db:
+        return order, db.execute(select(SalesOrderLine.id).where(SalesOrderLine.order_id == order.id)).scalar_one()
+
+
+def _money(order_id: int) -> dict:
+    from optiflow.services.orders import order_money
+    with get_sessionmaker("main")() as db:
+        return order_money(db, db.get(SalesOrder, order_id))
+
+
+def test_order_page_takes_an_advance_then_the_balance():
+    from optiflow.models import Payment
+    client = _admin()
+    order, line = _paid_order(client, "9000055501")
+    url = f"/orders/{order.id}"
+
+    def collect(amount, **form):
+        return client.post(f"{url}/collect", data={"amount": str(amount), **form}, follow_redirects=False).status_code
+    page = client.get(url).text
+    assert page.count('name="amount"') == 1 and "Take an advance" in page and "Collect the balance" not in page
+    assert collect(120) == 400 and collect(0) == 400            # no more than is due
+    assert collect(40, method="wallet") == 303
+    page = client.get(url).text
+    assert "Collect the balance" in page and "Take an advance" not in page
+    assert 'value="60.00"' in page and "Digital wallet" in page
+    assert collect(61) == 400
+    # goods go out with money still owing: the rest is collected on the same page
+    client.post(f"{url}/deliver", data={f"deliver_{line}": "1"})
+    assert (_money(order.id)["due"], _money(order.id)["paid"]) == (60, 40)
+    assert "Collect the balance" in client.get(url).text
+    sale_id = _rows_one(select(Sale.id).where(Sale.order_id == order.id))
+    assert "Balance: <b>₹60" in client.get(f"/payments/{sale_id}").text   # the advance counts as paid
+    assert collect(60, method="card") == 303
+    with get_sessionmaker("main")() as db:
+        assert [(p.method, p.amount) for p in db.execute(
+            select(Payment).where(Payment.sale_id == sale_id)).scalars()] == [("card", 60)]
+    page = client.get(url).text
+    assert "fully paid" in page and 'name="amount"' not in page
+    assert collect(1) == 400
+
+
+def _rows_one(stmt):
+    with get_sessionmaker("main")() as db:
+        return db.execute(stmt).scalar_one()
+
+
+def test_money_on_one_order_is_not_spent_on_another():
+    client = _admin()
+    first, line1 = _paid_order(client, "9000055502")
+    second, _ = _paid_order(client, "9000055502", price=200, sku="B")
+    assert first.customer_id == second.customer_id
+    client.post(f"/orders/{second.id}/collect", data={"amount": "80"})
+    client.post(f"/orders/{first.id}/deliver", data={f"deliver_{line1}": "1"})
+    assert (_money(first.id)["due"], _money(second.id)["held"]) == (100, 80)
+
+
+def test_cancelled_order_gives_the_advance_back():
+    client = _admin()
+    order, _ = _paid_order(client, "9000055503")
+    client.post(f"/orders/{order.id}/collect", data={"amount": "30", "method": "card"})
+    client.post(f"/orders/{order.id}/cancel")
+    assert "still held" in client.get(f"/orders/{order.id}").text
+    assert client.post(f"/orders/{order.id}/collect", data={"amount": "5"}).status_code == 400
+    adv = _rows_one(select(CustomerAdvance.id).where(CustomerAdvance.order_id == order.id))
+    r = client.post(f"/advances/{adv}/refund", data={"from_order": "1", "method": "card"}, follow_redirects=False)
+    assert r.headers["location"].endswith(f"/orders/{order.id}") and _money(order.id)["held"] == 0
+
+
+def test_part_delivered_order_cannot_be_cancelled_from_its_page():
+    client = _admin()
+    order, line = _paid_order(client, "9000055504", qty=2)
+    assert f"/orders/{order.id}/cancel" in client.get(f"/orders/{order.id}").text
+    client.post(f"/orders/{order.id}/collect", data={"amount": "150"})
+    client.post(f"/orders/{order.id}/deliver", data={f"deliver_{line}": "1"})
+    m = _money(order.id)
+    assert (m["paid"], m["due"], m["held"]) == (150, 50, 50)
+    assert f"/orders/{order.id}/cancel" not in client.get(f"/orders/{order.id}").text
+
+
+def test_shift_close_counts_cash_taken_on_orders_and_refunds():
+    client = _admin()
+    before, _ = _paid_order(client, "9000055510")
+    client.post(f"/orders/{before.id}/collect", data={"amount": "11"})      # before the shift: not its cash
+    client.post("/pos/shift/open", data={"float": "50", "shop_id": "1"})
+    order, line = _paid_order(client, "9000055511")
+    url = f"/orders/{order.id}"
+    client.post(f"{url}/collect", data={"amount": "40"})                     # +40 cash advance
+    client.post(f"{url}/collect", data={"amount": "10", "method": "wallet"})  # not in the drawer
+    client.post(f"{url}/deliver", data={f"deliver_{line}": "1"})
+    client.post(f"{url}/collect", data={"amount": "50"})                     # +50 cash balance
+    other, _ = _paid_order(client, "9000055512")
+    client.post(f"/orders/{other.id}/collect", data={"amount": "20"})        # +20, then -20
+    adv = _rows_one(select(CustomerAdvance.id).where(CustomerAdvance.order_id == other.id))
+    client.post(f"/advances/{adv}/refund", data={"method": "cash"})
+    far = _order(_post_order(client, shop_id="2", customer_name="Far", customer_phone="9000055513"))
+    client.post(f"/orders/{far.id}/collect", data={"amount": "5"})           # another shop's drawer
+    pid = _stocked_product("DRAWER", 1, 5)
+    with get_sessionmaker("main")() as db:
+        db.get(Product, pid).tax_rate = 0
+        db.commit()
+    _sale(_sell(client, pid, 1, shop_id=1))                                  # +100 till sale
+    gone = _sale(_sell(client, pid, 1, shop_id=1))                           # +100, then refunded
+    client.post(f"/pos/refund/{gone.id}")
+    page = client.post("/pos/shift/close", data={"counted": "235", "shop_id": "1"}).text
+    assert "₹5.00 short" in page
+    with get_sessionmaker("main")() as db:
+        shift = db.execute(select(Shift).where(Shift.shop_id == 1).order_by(Shift.id.desc()).limit(1)).scalar_one()
+        assert (shift.expected_cash, shift.counted_cash) == (50 + 40 + 50 + 100, 235)
+
+
+def test_editing_an_order_keeps_its_advance_safe():
+    client = _admin()
+    order, line = _paid_order(client, "9000055520", qty=2)
+    client.post(f"/orders/{order.id}/collect", data={"amount": "60"})
+    with get_sessionmaker("main")() as db:
+        pid = db.get(SalesOrderLine, line).product_id
+    form = {"lines": json.dumps([{"product_id": pid, "qty": 1, "unit_price": 100, "tax_rate": 0}])}
+    # someone else's order now? not while the first customer's money is on it
+    moved = client.post(f"/orders/{order.id}/edit", follow_redirects=False,
+                        data={**form, "customer_name": "Someone Else", "customer_phone": "9000055521"})
+    assert moved.status_code == 409
+    assert client.post(f"/orders/{order.id}/edit", follow_redirects=False,
+                       data={**form, "customer_id": str(order.customer_id)}).status_code == 303
+    assert (_money(order.id)["paid"], _money(order.id)["due"]) == (60, 40)
+    new_line = _rows_one(select(SalesOrderLine.id).where(SalesOrderLine.order_id == order.id))
+    client.post(f"/orders/{order.id}/deliver", data={f"deliver_{new_line}": "1"})
+    sale_id = _rows_one(select(Sale.id).where(Sale.order_id == order.id))
+    import re
+    receipt = re.sub(r"<[^>]+>|\s+", " ", client.get(f"/pos/receipt/{sale_id}").text)
+    assert re.search(r"Advance used\s+60\.00", receipt) and re.search(r"Balance due\s+40\.00", receipt)

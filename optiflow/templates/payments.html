@@ -7,18 +7,19 @@
   {% for p in pays %}<tr><td><span class="badge info">{{ p.method|pay_method }}</span></td><td class="num">{{ p.amount|inr }}</td><td>{{ p.reference }}</td><td>{{ p.created_at.strftime('%d/%m/%Y %H:%M') }}</td></tr>
   {% else %}<tr><td colspan="4" class="empty">No split payments recorded.</td></tr>{% endfor %}
   </tbody></table>
-  {% set paid = pays|sum(attribute='amount') %}
-  {% set applied = sale.advance_applied or 0 %}
+  {% set paid = pays|rejectattr('method', 'equalto', 'credit')|sum(attribute='amount') %}
+  {% set applied = [sale.total - due - paid, 0]|max|round(2) if sale.status != 'refunded' else 0 %}
   <p>Collected so far: <b>{{ paid|inr }}</b>{% if applied %} · advance applied: <b>{{ applied|inr }}</b>{% endif %}
-     · Balance: <b>{{ (sale.total - paid - applied)|inr }}</b></p>
+     · Balance: <b>{{ due|inr }}</b></p>
 </div>
-{% if may_use_shop(user, sale.shop_id) %}
+{% if due <= 0.009 %}
+{% elif may_use_shop(user, sale.shop_id) %}
 <div class="card form">
   <h3>Add payment</h3>
   <form method="post" action="/payments/{{ sale.id }}" class="grid2">
     <label>Method
       <select name="method">{% for m in methods %}<option value="{{ m }}">{{ m|pay_method }}</option>{% endfor %}</select></label>
-    <label>Amount <input type="number" step="0.01" name="amount" required></label>
+    <label>Amount <input type="number" step="0.01" name="amount" min="0.01" max="{{ due }}" value="{{ '%.2f'|format(due) }}" required></label>
     <label>Reference (UTR / auth code) <input name="reference"></label>
     <label>&nbsp;<button class="btn primary">Record Payment</button></label>
   </form>

@@ -21,7 +21,7 @@ it is never counted as income.</p>
   {% for r in rows %}<tr><td>{{ r.created_at.strftime('%d/%m/%Y') }}</td><td>{{ all_shops[r.shop_id].code if r.shop_id in all_shops else '—' }}</td>
     <td>{{ customers[r.customer_id].name if r.customer_id in customers else r.customer_id }}</td>
     <td class="num">{{ r.amount|inr }}</td><td class="num">{{ r.applied|inr }}</td>
-    <td class="num"><b>{{ (r.amount - r.applied)|inr }}</b></td><td>{{ r.note }}</td></tr>
+    <td class="num"><b>{{ (r.amount - r.applied - r.refunded)|inr }}</b></td><td>{{ r.note }}</td></tr>
   {% else %}<tr><td colspan="7" class="empty">No advances yet.</td></tr>{% endfor %}
   </tbody></table>
 </div>

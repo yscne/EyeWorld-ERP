@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import (Customer, Product, Quotation, QuotationLine, SalesOrder,
-                      SalesOrderLine, Sale, CustomerAdvance, POLine, Shop, Supplier)
+                      SalesOrderLine, Sale, CustomerAdvance, Payment, POLine, Shop, Supplier)
 from ..services import customers as cust_svc
 from ..services import notices as notices_svc
 from ..services import orders as order_svc
+from ..services.common import stock_map
 from ..web import (render, redirect, parse_date, selling_shops,
                    current_shop_id, posted_shop_id, require_shop)
 
@@ -363,12 +364,27 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     cust = db.get(Customer, order.customer_id) if order.customer_id else None
     deliveries = db.execute(select(Sale).where(Sale.order_id == order_id)
                             .order_by(Sale.id)).scalars().all()
-    balance = order_svc.advance_balance(db, order.customer_id) if order.customer_id else 0.0
     advances = db.execute(select(CustomerAdvance)
                           .where(CustomerAdvance.order_id == order_id)
                           .order_by(CustomerAdvance.id)).scalars().all()
-    collected = round(sum(a.amount for a in advances)
-                      - sum(a.refunded for a in advances), 2)
+    money = order_svc.order_money(db, order)
+    # every payment on this order: advances, and money paid on its invoices
+    inv_no = {s.id: s.number for s in deliveries}
+    payments = [{"at": a.created_at, "amount": a.amount, "method": a.method, "note": a.note,
+                 "used": a.applied, "refunded": a.refunded, "adv_id": a.id,
+                 "free": round(a.amount - a.applied - a.refunded, 2)} for a in advances]
+    payments += [{"at": p.created_at, "amount": p.amount, "method": p.method,
+                  "note": " · ".join(x for x in (f"Invoice {inv_no[p.sale_id]}", p.reference) if x),
+                  "used": p.amount, "refunded": 0, "adv_id": None, "free": 0}
+                 for p in db.execute(select(Payment).where(
+                     Payment.sale_id.in_(list(inv_no)), Payment.method != "credit")).scalars()]
+    payments.sort(key=lambda p: p["at"] or datetime.min)
+    # lines this shop does not hold enough of, so delivering can warn first
+    free_here = stock_map(db, order.shop_id)
+    kinds = dict(db.execute(select(Product.id, Product.kind).where(
+        Product.id.in_([l.product_id for l in lines]))).all())
+    in_shop = {l.id: round(free_here.get(l.product_id, 0.0), 2) for l in lines
+               if kinds.get(l.product_id, "service") != "service"}
     from ..models import Quotation
     quote = db.get(Quotation, order.quotation_id) if order.quotation_id else None
     from .. import auth as _auth
@@ -395,9 +411,9 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     return render(request, "order_view.html",
                   {"user": user, "order": order, "lines": lines, "cust": cust,
                    "shop": db.get(Shop, order.shop_id),
-                   "deliveries": deliveries, "adv_balance": balance, "quote": quote,
-                   "advances": advances, "collected": collected,
-                   "remaining": order_svc.order_balance(db, order),
+                   "deliveries": deliveries, "quote": quote,
+                   "money": money, "payments": payments, "in_shop": in_shop,
+                   "pay_methods": order_svc.COLLECT_METHODS,
                    "po_links": po_links, "shorts": shorts,
                    "promised": procurement.promised_date(db, order),
                    "can_procure": _auth.has_perm(user, "purchasing"),
@@ -562,23 +578,18 @@ def order_convert(qid: int, user=Depends(auth.require_user),
 async def order_collect(order_id: int, request: Request,
                         user=Depends(auth.require_user),
                         db: Session = Depends(get_main_session)):
-    """Collect a part payment (advance) scoped to this sales order.
+    """Take a first payment, or the rest, on this sales order.
 
-    Booked as a proper customer advance with a journal entry
-    (dr cash/bank, cr customer deposits); consumed first when the
-    order is delivered/invoiced.
+    Unpaid invoices of the order are settled first; anything beyond them is
+    booked as a customer advance and used when the order is delivered.
     """
     form = await request.form()
     order = _order_to_change(db, user, order_id)
-    if not order.customer_id:
-        raise HTTPException(400, "order has no customer — cannot take an advance")
     try:
-        order_svc.add_advance(
-            db, shop_id=order.shop_id, customer_id=order.customer_id,
-            amount=float(form.get("amount", 0) or 0),
-            method=form.get("method", "cash"),
-            note=str(form.get("note", "") or f"Part payment on {order.number}"),
-            user_id=user.id, order_id=order.id)
+        order_svc.collect_on_order(
+            db, order, amount=float(form.get("amount", 0) or 0),
+            method=str(form.get("method") or "cash"),
+            note=str(form.get("note", "") or "").strip(), user_id=user.id)
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.commit()
@@ -629,13 +640,18 @@ async def advance_add_v2(request: Request, user=Depends(auth.require_user),
     order = _order_to_change(db, user, int(form["order_id"])) if form.get("order_id") else None
     shop_id = order.shop_id if order else posted_shop_id(request, db, user, form.get("shop_id"))
     try:
-        adv = order_svc.add_advance(
-            db, shop_id=shop_id,
-            customer_id=int(form.get("customer_id", 0) or 0),
-            amount=float(form.get("amount", 0) or 0),
-            method=form.get("method", "cash"),
-            note=form.get("note", ""), user_id=user.id,
-            order_id=order.id if order else None)
+        if order:      # same rules as collecting on the order's own page
+            order_svc.collect_on_order(
+                db, order, amount=float(form.get("amount", 0) or 0),
+                method=str(form.get("method") or "cash"),
+                note=str(form.get("note", "") or ""), user_id=user.id)
+        else:
+            order_svc.add_advance(
+                db, shop_id=shop_id,
+                customer_id=int(form.get("customer_id", 0) or 0),
+                amount=float(form.get("amount", 0) or 0),
+                method=form.get("method", "cash"),
+                note=form.get("note", ""), user_id=user.id)
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.commit()
@@ -650,9 +666,11 @@ async def advance_refund(adv_id: int, request: Request, user=Depends(auth.requir
     if not adv:
         raise HTTPException(404)
     require_shop(user, adv.shop_id)
+    form = await request.form()
     try:
-        order_svc.refund_advance(db, adv_id, user_id=user.id)
+        order_svc.refund_advance(db, adv_id, user_id=user.id,
+                                 method=str(form.get("method") or "cash"))
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.commit()
-    return redirect("/advances")
+    return redirect(f"/orders/{adv.order_id}" if form.get("from_order") and adv.order_id else "/advances")

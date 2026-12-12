@@ -1613,6 +1613,7 @@ class CustomerAdvance(Base):
     applied: Mapped[float] = mapped_column(Float, default=0.0)
     refunded: Mapped[float] = mapped_column(Float, default=0.0)
     sale_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # sale that consumed it
+    method: Mapped[str] = mapped_column(String(20), default="")  # how it was paid: cash|card|wallet|bank
     note: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 

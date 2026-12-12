@@ -124,6 +124,7 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("purchase_orders", "sales_order_id", "INTEGER", "NULL"),
     ("purchase_orders", "tracking_no", "VARCHAR(80)", "''"),
     ("purchase_orders", "sent_at", "DATETIME", "NULL"),
+    ("customer_advances", "method", "VARCHAR(20)", "''"),
 ]
 
 

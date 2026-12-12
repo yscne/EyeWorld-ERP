@@ -425,24 +425,40 @@ def open_shift(session: Session, shop_id: int, cashier_id: int, opening_float: f
     return sh
 
 
+# customer cash that moves outside a till sale: advances taken and given back,
+# balances collected on invoices, refunds and credit notes
+_COUNTER_CASH = ("advance", "advance_refund", "sale_payment", "refund", "credit_note")
+
+
+def shift_cash(session: Session, sh: Shift) -> float:
+    """Net customer cash through a shop's drawer during a shift.
+
+    Read from the cash account, so each movement counts once: the shift's own
+    till sales, plus the other customer cash booked for the shop while the
+    shift was open."""
+    from sqlalchemy import and_, func, or_
+    from ..models import Account, JournalEntry, JournalLine
+    during = [JournalEntry.shop_id == sh.shop_id, JournalEntry.created_at >= sh.opened_at]
+    if sh.closed_at:
+        during.append(JournalEntry.created_at <= sh.closed_at)
+    till_sales = select(Sale.id).where(Sale.shift_id == sh.id)
+    return round(session.execute(
+        select(func.sum(JournalLine.debit - JournalLine.credit))
+        .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .join(Account, Account.id == JournalLine.account_id)
+        .where(Account.code == "1100", or_(
+            and_(JournalEntry.source == "sale", JournalEntry.ref_id.in_(till_sales)),
+            and_(or_(JournalEntry.source.in_(_COUNTER_CASH),
+                     JournalEntry.ref_type == "receivable"), *during)))
+    ).scalar() or 0.0, 2)
+
+
 def close_shift(session: Session, shift_id: int, counted_cash: float) -> Shift:
-    from sqlalchemy import func, select
     sh = session.get(Shift, shift_id)
     if not sh or sh.status != "open":
         raise ValueError("shift not open")
-    cash_in = session.execute(
-        select(func.sum(Payment.amount)).join(Sale, Payment.sale_id == Sale.id).where(
-            Sale.shift_id == sh.id, Payment.method == "cash",
-            Sale.ref_sale_id == None,  # noqa: E711
-        )
-    ).scalar() or 0.0
-    cash_out = session.execute(
-        select(func.sum(Payment.amount)).join(Sale, Payment.sale_id == Sale.id).where(
-            Sale.shift_id == sh.id, Payment.method == "cash",
-            Sale.ref_sale_id != None,  # noqa: E711
-        )
-    ).scalar() or 0.0
-    sh.expected_cash = round(sh.opening_float + cash_in - cash_out, 2)
+    session.flush()
+    sh.expected_cash = round(sh.opening_float + shift_cash(session, sh), 2)
     sh.counted_cash = round(counted_cash, 2)
     sh.closed_at = datetime.utcnow()
     sh.status = "closed"

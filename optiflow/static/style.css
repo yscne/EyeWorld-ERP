@@ -723,6 +723,13 @@ input:focus, select:focus, textarea:focus {
   font-size: 22px; font-weight: 700; border-top: 1.5px solid var(--line-strong);
   margin-top: 6px; padding-top: 8px; color: var(--ink); font-variant-numeric: tabular-nums;
 }
+/* sales order: one payment box */
+.pay-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end; }
+.pay-form .field { margin: 0; }
+.pay-form input, .pay-form select, .pay-form .btn { height: 40px; box-sizing: border-box; }
+.pay-refund { width: auto; height: 30px; padding: 2px 8px; font-size: 12.5px; }
+.pay-short { color: #b45309; }
+@media (max-width: 760px) { .pay-form { grid-template-columns: minmax(0, 1fr); } }
 .pay-head { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .pay-split-toggle { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; cursor: pointer; }
 .pay-split-toggle:hover { text-decoration: underline; }
