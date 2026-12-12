@@ -234,8 +234,11 @@ def _top_up_coa(db) -> None:
             db.add(Account(code=code, name=name, type=type_))
 
 
-def _top_up_users(db) -> None:
-    """Add sample role users and upgrade any weak legacy starter passwords.
+def _upgrade_old_starter_passwords(db) -> None:
+    """Upgrade any weak legacy starter passwords.
+
+    Accounts are only created on the first start: one that is missing later
+    was deleted by an administrator and must stay deleted.
 
     Existing (old) weak demo passwords are replaced with the strong sample
     ones and flagged must_change_password so users pick their own on next
@@ -245,11 +248,6 @@ def _top_up_users(db) -> None:
     from . import security as _sec
     weak_legacy = {"admin123", "manager123", "cashier123"}
     by_name = {u.username: u for u in db.execute(select(User)).scalars().all()}
-    for uname, (full, role) in SAMPLE_USERS.items():
-        u = by_name.get(uname)
-        if not u:
-            db.add(User(username=uname, password_hash=_sec.hash_password(SAMPLE_PASSWORDS[uname]),
-                        full_name=full, role=role, must_change_password=False))
     # legacy weak passwords -> strong sample (initial password-change prompt disabled for now)
     admin = by_name.get("admin")
     if admin and _weak_matches(admin.password_hash, "admin123"):
@@ -393,7 +391,7 @@ def seed_if_empty() -> None:
         has_user = db.execute(select(User).limit(1)).scalar_one_or_none()
         if has_user:
             _top_up_coa(db)
-            _top_up_users(db)
+            _upgrade_old_starter_passwords(db)
             db.commit()
             if config.seed_mode() == "clean" and db.get(SyncState, SAMPLES_REMOVED_KEY) is None:
                 remove_sample_catalog(db)

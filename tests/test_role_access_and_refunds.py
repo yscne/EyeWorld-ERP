@@ -157,7 +157,7 @@ def test_any_password_can_be_set_and_stays():
     from optiflow.main import app
     from optiflow.models import User
     from optiflow.security import prehash
-    from optiflow.seed import _top_up_users
+    from optiflow.seed import _upgrade_old_starter_passwords
 
     def signs_in(password):
         r = TestClient(app).post("/login", data={"username": "freely", "password": password}, follow_redirects=False)
@@ -178,7 +178,29 @@ def test_any_password_can_be_set_and_stays():
         from optiflow.security import hash_password
         old, boss.password_hash = boss.password_hash, hash_password("manager123")
         mine = boss.password_hash
-        _top_up_users(db)
+        _upgrade_old_starter_passwords(db)
         assert boss.password_hash == mine
         boss.password_hash = old
         db.commit()
+
+
+def test_a_deleted_starting_account_stays_deleted_after_a_restart():
+    from optiflow.models import User
+    from optiflow.seed import seed_if_empty
+    client = _admin()
+    with _db() as db:
+        uid = db.execute(select(User.id).where(User.username == "optometrist")).scalar_one()
+    try:
+        assert client.post(f"/users/{uid}/delete", follow_redirects=False).status_code == 303
+        seed_if_empty()  # what every start of the app runs
+        with _db() as db:
+            assert db.execute(select(User).where(User.username == "optometrist")).first() is None
+            assert db.get(User, uid).active is False
+    finally:
+        with _db() as db:  # other tests sign in with it
+            for u in db.execute(select(User).where(User.username == "optometrist")).scalars():
+                db.delete(u)
+            db.flush()
+            u = db.get(User, uid)
+            u.username, u.active = "optometrist", True
+            db.commit()
