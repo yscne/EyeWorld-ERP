@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import (Customer, Payment, Prescription, Sale, SaleLine,
+from ..models import (Customer, Patient, Payment, Prescription, Sale, SaleLine,
                       Product, Shop)
 from ..services import customers as cust_svc, india
 from ..services.sync_capture import capture, txn
@@ -25,9 +25,17 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
     stmt = select(Customer).order_by(Customer.name)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where((Customer.name.ilike(like)) | (Customer.phone.ilike(like)))
+        stmt = stmt.where((Customer.name.ilike(like)) | (Customer.phone.ilike(like))
+                          | (Customer.code.ilike(like))
+                          | Customer.id.in_(select(Patient.customer_id).where(
+                              Patient.mrd_no != "", Patient.mrd_no.ilike(like))))
     rows = db.execute(stmt.limit(200)).scalars().all()
-    return render(request, "customers.html", {"user": user, "rows": rows, "q": q,
+    mrd: dict[int, list[str]] = {}
+    for p in db.execute(select(Patient).where(Patient.customer_id.in_([c.id for c in rows]),
+                                              Patient.active == True)  # noqa: E712
+                        .order_by(Patient.relation != "self", Patient.id)).scalars():
+        mrd.setdefault(p.customer_id, []).append(p.mrd_no)
+    return render(request, "customers.html", {"user": user, "rows": rows, "q": q, "mrd": mrd,
                                               "page_title": "Customers"})
 
 
@@ -171,6 +179,7 @@ async def customer_create(request: Request, user=Depends(auth.require_user), db:
         db.flush()
         cust.code = cust.code or f"C{cust.id:05d}"
         capture(db, cust, "insert", t)
+        cust_svc.holder_patient(db, cust)
     db.commit()
     next_url = _safe_next(str(form.get("next", "") or ""))
     if next_url:
@@ -286,8 +295,11 @@ async def prescription_add(cid: int, request: Request, user=Depends(auth.require
         patient = cust_svc.resolve_patient(db, cust, form.get("patient_id"))
     except ValueError as e:
         raise HTTPException(409, str(e))
+    from ..services.numbering import next_prescription_no
+    patient = patient or cust_svc.holder_patient(db, cust)
     rx = Prescription(customer_id=cid, shop_id=shop_id, issued_on=datetime.utcnow(),
-                      patient_id=patient.id if patient else None, **data)
+                      number=next_prescription_no(db),
+                      patient_id=patient.id, **data)
     with txn() as t:
         db.add(rx)
         db.flush()

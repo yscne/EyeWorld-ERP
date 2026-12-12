@@ -1,27 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">Approval Workflow</h1>
+<p class="muted small">Discounts: salespeople can give up to 5%, the branch manager up to 10%. Anything above that needs an admin.</p>
 <div class="card">
   <div class="actions" style="margin-bottom:.6rem">
     {% for st in ['pending','approved','rejected'] %}
     <a class="btn {{ 'primary' if st == status else 'ghost' }}" href="/approvals?status={{ st }}">{{ st|capitalize }}</a>
     {% endfor %}
   </div>
-  <table class="tbl"><thead><tr><th>Trigger</th><th>Entity</th><th class="num">Amount</th><th>Detail</th><th>Requested by</th><th>Created</th>
+  <table class="tbl"><thead><tr><th>For</th><th>On</th><th class="num">Asked</th><th>Detail</th><th>Requested by</th><th>Created</th>
     {% if status == 'pending' %}<th>Decide</th>{% else %}<th>Decision</th>{% endif %}</tr></thead><tbody>
   {% for r in rows %}
-  <tr><td><span class="badge info">{{ r.trigger }}</span></td>
-      <td>{{ r.entity }} #{{ r.entity_id }}</td>
-      <td class="num">{{ r.amount|inr }}</td>
+  <tr><td><span class="badge info">{{ 'Discount' if r.trigger == 'discount_pct' else r.trigger }}</span></td>
+      <td>{% if r.entity == 'sales_order' %}<a href="/orders/{{ r.entity_id }}">Sales order</a>{% elif r.entity == 'pos_cart' %}Till sale{% else %}{{ r.entity }} #{{ r.entity_id }}{% endif %}</td>
+      <td class="num">{% if r.trigger == 'discount_pct' %}{{ '%g'|format(r.amount) }}%{% else %}{{ r.amount|inr }}{% endif %}</td>
       <td>{{ r.detail }}</td>
-      <td>{{ r.requested_by }}</td>
+      <td>{{ who.get(r.requested_by, r.requested_by) }}</td>
       <td>{{ r.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
       {% if status == 'pending' %}
-      <td class="actions">
+      <td class="actions">{% if r.id not in can %}<span class="muted small">{{ 'Needs an admin' if r.trigger == 'discount_pct' and r.amount > 10 else 'Waiting' }}</span>{% else %}
         <form method="post" action="/approvals/{{ r.id }}/decide"><input type="hidden" name="decision" value="approved"><button class="btn sm success">Approve</button></form>
-        <form method="post" action="/approvals/{{ r.id }}/decide"><input type="hidden" name="decision" value="rejected"><button class="btn sm danger">Reject</button></form>
+        <form method="post" action="/approvals/{{ r.id }}/decide"><input type="hidden" name="decision" value="rejected"><button class="btn sm danger">Reject</button></form>{% endif %}
       </td>
-      {% else %}<td><span class="badge {{ 'success' if r.status=='approved' else 'danger' }}">{{ r.status }}</span></td>{% endif %}
+      {% else %}<td><span class="badge {{ 'success' if r.status in ('approved', 'used') else 'danger' }}">{{ 'approved, sold' if r.status == 'used' else r.status }}</span></td>{% endif %}
   </tr>
   {% else %}<tr><td colspan="7" class="empty">No {{ status }} requests.</td></tr>{% endfor %}
   </tbody></table>

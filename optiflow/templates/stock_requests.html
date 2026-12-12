@@ -6,6 +6,18 @@
   {% if is_ho %}<a class="btn secondary" href="/head-office">Head Office page</a>{% endif %}
 </h1>
 <p class="muted small">Sales orders ask on their own when your shop is short. The head office sends the goods from another shop or orders them from a supplier; press <b>Receive</b> when they arrive.</p>
+<form method="get" action="/stock-requests" class="card req-track">
+  <label for="refQ"><b>Check an order's status</b></label>
+  <input id="refQ" name="ref" class="mono" value="{{ ref }}" maxlength="40" placeholder="Reference from head office, e.g. HO-…-00001, or the order ID">
+  <button class="btn">Check</button>{% if ref %}<a class="btn ghost" href="/stock-requests">Show all</a>{% endif %}
+</form>
+{% for d in direct %}
+<article class="req-card"><header><b class="mono">{{ d.po.ref_no or d.po.number }}</b>
+  <span class="badge {{ 'ok' if d.po.status in ('received', 'closed') else 'info' }}">{{ {'submitted': 'Ordered from supplier', 'partial': 'Partly arrived', 'received': 'Received', 'closed': 'Received', 'cancelled': 'Cancelled'}.get(d.po.status, d.po.status) }}</span>
+  <span class="req-from"><b>{{ all_shops[d.po.shop_id].name if d.po.shop_id in all_shops }}</b></span></header>
+  <p>{% for x in d.lines %}{{ '%g' % x.l.qty }} × {{ x.p.name if x.p }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <p class="muted small">Purchase order <span class="mono">{{ d.po.number }}</span>{% if d.supplier %} from {{ d.supplier.name }}{% endif %}{% if d.po.expected_date %}, expected <b>{{ d.po.expected_date.strftime('%d/%m/%Y') }}</b>{% endif %}{% if d.po.tracking_no %}, tracking <b class="mono">{{ d.po.tracking_no }}</b>{% endif %}.</p></article>
+{% endfor %}
 {% for x in rows %}
 {% call(x) req_card(x, all_shops, labels) %}
   {% set mine = may_use_shop(user, x.req.shop_id) %}
@@ -15,9 +27,11 @@
   {% elif x.req.status in ('sent', 'ordered') and mine %}
   <form method="post" action="/stock-requests/{{ x.req.id }}/receive" class="req-actions" onsubmit="return confirm('Confirm the goods for {{ x.req.number }} arrived at the shop?')">
     <button class="btn sm primary">Goods arrived — receive</button></form>
+  {% elif x.req.id in can_return and mine %}
+  <div class="req-actions"><a class="btn sm secondary" href="/returns/new?request_id={{ x.req.id }}">Give something back</a></div>
   {% endif %}
 {% endcall %}
 {% else %}
-<div class="card"><div class="empty">No requests yet.</div></div>
+{% if not direct %}<div class="card"><div class="empty">{% if ref %}Nothing found for “{{ ref }}”{% if user.shop_id %} in your shop{% endif %}. Check the number and try again.{% else %}No requests yet.{% endif %}</div></div>{% endif %}
 {% endfor %}
 {% endblock %}

@@ -17,9 +17,22 @@
   </div>
   <div class="dh-art" aria-hidden="true"></div>
 </div>
+{% if disc_waiting %}
+<div class="card notices">
+  <h3>Discounts waiting for your approval</h3>
+  {% for d in disc_waiting %}
+  <div class="notice-row">
+    <div><b>{{ '%g'|format(d.req.amount) }}%</b> · {{ d.req.detail }}
+      <div class="muted small">{{ d.by }} · {{ d.req.created_at.strftime('%d/%m/%Y %H:%M') }}{% if d.req.entity == 'sales_order' %} · <a href="/orders/{{ d.req.entity_id }}">Open</a>{% endif %}</div></div>
+    <form method="post" action="/approvals/{{ d.req.id }}/decide" class="actions"><button class="btn sm success" name="decision" value="approved">Approve</button>
+      <button class="btn sm secondary" name="decision" value="rejected">Reject</button></form>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 {% if shop_notices %}
 <div class="card notices">
-  <h3>From head office</h3>
+  <h3>Notices</h3>
   {% for n in shop_notices %}
   <div class="notice-row">
     <div><b>{{ n.title }}</b>{% if user.shop_id is none and n.shop_id in notice_shops %} <span class="muted small">· {{ notice_shops[n.shop_id].name }}</span>{% endif %}

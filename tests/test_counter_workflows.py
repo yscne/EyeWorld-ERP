@@ -108,7 +108,7 @@ def test_order_line_takes_product_details_and_lens_values():
 def test_order_form_markup():
     r = _admin().get("/orders/new")
     assert 'type="date" name="expected_date" value="20' in r.text
-    assert "HSN" not in r.text
+    assert "HSN" not in r.text[r.text.index('id="orderForm"'):]
     # the lines are a grid in the paper invoice's column order
     head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
     cols = ["Del", "Barcode", "Category", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
@@ -117,7 +117,7 @@ def test_order_form_markup():
     assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols
     tpl = r.text[r.text.index('id="lineTpl"'):]
     order = [tpl.index(f'data-f="{k}"') for k in
-             ("barcode", "product", "eye", "sph", "cyl", "axis", "add", "pd", "qty", "price", "pct", "disc")]
+             ("barcode", "type", "product", "eye", "sph", "cyl", "axis", "add", "pd", "qty", "price", "pct", "disc")]
     assert order == sorted(order)
     assert 'data-f="brand"' not in tpl and "so-ord" in tpl
 
@@ -198,9 +198,9 @@ def test_goods_are_received_into_the_shop_on_the_purchase_order():
         assert (inv.shop_id, inv.po_id) == (3, poid)
 
 
-def _stocked_product(sku: str, shop_id: int, qty: float) -> int:
+def _stocked_product(sku: str, shop_id: int, qty: float, kind: str = "frame") -> int:
     with get_sessionmaker("main")() as db:
-        p = Product(sku=sku, name=f"Product {sku}", price=100, cost=40)
+        p = Product(sku=sku, name=f"Product {sku}", price=100, cost=40, kind=kind)
         db.add(p)
         db.flush()
         db.add(StockMove(product_id=p.id, shop_id=shop_id, qty=qty, unit_cost=40, reason="opening"))
@@ -562,8 +562,9 @@ def test_lab_job_rules_on_orders():
     # a lab job needs a customer
     assert _post_order(client, customer_id="0", lab_job="1").status_code == 409
     # no lab job unless asked; one can be made later, once, and cancelling the order cancels it
+    lens = _stocked_product("LABRULE-LENS", 1, 1, kind="lens")
     order = _order(_post_order(client, customer_id=str(a), lines=json.dumps([
-        {"product_id": 1, "qty": 1, "unit_price": 100, "rx_eye": "os", "rx_sph": -1.25}])))
+        {"product_id": lens, "qty": 1, "unit_price": 100, "rx_eye": "os", "rx_sph": -1.25}])))
     with get_sessionmaker("main")() as db:
         assert not db.execute(select(LabJob).where(LabJob.order_id == order.id)).first()
     for _ in range(2):

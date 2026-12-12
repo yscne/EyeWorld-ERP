@@ -12,18 +12,22 @@
       <div class="pi-label">CUSTOMER NAME &amp; ADDRESS</div>
       <div class="pi-strong">{{ customer.name if customer else 'Walk-in Customer' }}</div>
       {% if customer and customer.phone %}<div>{{ customer.phone }}</div>{% endif %}
+      {% if customer and customer.place %}<div>{{ customer.place }}</div>{% endif %}
+      {% if patient %}<div><span class="pi-label">MRD NO</span> &nbsp; <span class="mono">{{ patient.mrd_no }}</span>{% if not customer or patient.name != customer.name %} · {{ patient.name }}{% endif %}</div>{% endif %}
       <div class="pi-gap"></div>
       <div><span class="pi-label">SALE / RETURN</span> &nbsp; <b>{{ 'SALE' if sale.ref_sale_id is none else 'RETURN' }}</b></div>
-      {% if sale.order_id %}<div class="pi-sub print-only">SALES ORDER: {{ sale.order_id }}</div>{% endif %}
     </div>
     <div class="pi-mid">
-      <div class="pi-title">TAX INVOICE</div>
+      <div class="pi-title">{{ 'CREDIT NOTE' if sale.ref_sale_id else ('TAX INVOICE' if shop and shop.gstin else 'INVOICE') }}</div>
     </div>
     <div class="pi-right">
       <table class="pi-kv">
         <tr><td class="pi-label">BILL NO :</td><td class="mono">{{ sale.number }}</td></tr>
         <tr><td class="pi-label">BILL DATE :</td><td>{{ sale.created_at.strftime('%d/%m/%Y') if sale.created_at else '—' }}</td></tr>
-        {% if sale.order_id %}<tr><td class="pi-label">SO NO:</td><td><a class="no-print" href="/orders/{{ sale.order_id }}">SO#{{ sale.order_id }}</a><span class="print-only">SO#{{ sale.order_id }}</span></td></tr>{% endif %}
+        {% if sale.order_id %}<tr><td class="pi-label">SO NO:</td><td><a class="no-print" href="/orders/{{ sale.order_id }}">{{ order.number if order else sale.order_id }}</a><span class="print-only">{{ order.number if order else sale.order_id }}</span></td></tr>{% endif %}
+        <tr><td class="pi-label">PLACE OF SUPPLY:</td><td>{{ place_of_supply }}</td></tr>
+        {% if seller %}<tr><td class="pi-label">SALESMAN:</td><td>{{ seller.name }}</td></tr>{% endif %}
+        {% if consultant %}<tr><td class="pi-label">LENS CONSULTANT:</td><td>{{ consultant.name }}</td></tr>{% endif %}
         {% if sale.shift_id %}<tr><td class="pi-label">SHIFT:</td><td>{{ sale.shift_id }}</td></tr>{% endif %}
       </table>
     </div>
@@ -45,12 +49,12 @@
           {% if r.category %}<div class="pi-sub">{{ r.category }}</div>{% endif %}
         </td>
         <td class="mono">{{ r.hsn }}</td>
-        <td>{{ r.l.rx_eye or '' }}</td>
+        <td>{{ {'od': 'R', 'os': 'L', 'ou': 'R+L'}.get(r.l.rx_eye, r.l.rx_eye or '') }}</td>
         <td>{{ r.l.rx_sph if r.l.rx_sph is not none else '' }}</td>
         <td>{{ r.l.rx_cyl if r.l.rx_cyl is not none else '' }}</td>
         <td>{{ r.l.rx_axis if r.l.rx_axis is not none else '' }}</td>
         <td>{{ r.l.rx_add if r.l.rx_add is not none else '' }}</td>
-        <td>{{ '%g'|format(r.l.tax_rate * 100) }}-%</td>
+        <td>{{ '%g'|format(r.l.tax_rate * 100) }}%</td>
         <td>{{ '%g'|format(r.l.discount) }}</td>
         <td class="num">{{ '%g'|format(r.l.qty) }}</td>
         <td class="num">{{ '%.2f'|format(r.l.unit_price) }}</td>
@@ -60,13 +64,20 @@
     </tbody>
   </table>
 
+  <table class="tbl pi-lines pi-hsn">
+    <thead><tr><th style="text-align:left">HSN / SAC</th><th class="num">TAXABLE VALUE</th><th class="num">GST%</th>{% if gst.intra %}<th class="num">CGST</th><th class="num">SGST</th>{% else %}<th class="num">IGST</th>{% endif %}<th class="num">TOTAL TAX</th></tr></thead>
+    <tbody>{% for h in hsn_rows %}<tr><td class="mono">{{ h.hsn }}</td><td class="num">{{ h.taxable | money }}</td><td class="num">{{ '%g'|format(h.rate * 100) }}%</td>{% if gst.intra %}<td class="num">{{ h.cgst | money }}</td><td class="num">{{ h.sgst | money }}</td>{% else %}<td class="num">{{ h.igst | money }}</td>{% endif %}<td class="num">{{ h.tax | money }}</td></tr>{% endfor %}</tbody>
+  </table>
+
   <div class="pi-totals">
     <table class="pi-kv pi-sum">
         <tr><td class="pi-label">Total Units</td><td class="num">{{ '%g'|format(rows|sum(attribute='l.qty')) }}</td></tr>
         <tr><td class="pi-label">Gross Value</td><td class="num">{{ gross | money }}</td></tr>
         <tr><td class="pi-label">Discount Value</td><td class="num">{{ ([gross - sale.subtotal, 0]|max) | money }}</td></tr>
         <tr><td class="pi-label">Taxable Value</td><td class="num">{{ (sale.subtotal) | money }}</td></tr>
-        <tr><td class="pi-label">Tax Total</td><td class="num">{{ (sale.tax) | money }}</td></tr>
+        {% if gst.intra %}<tr><td class="pi-label">CGST</td><td class="num">{{ gst.cgst | money }}</td></tr>
+        <tr><td class="pi-label">SGST</td><td class="num">{{ gst.sgst | money }}</td></tr>
+        {% else %}<tr><td class="pi-label">IGST</td><td class="num">{{ gst.igst | money }}</td></tr>{% endif %}
         <tr class="pi-grand"><td class="pi-label">Grand Total</td><td class="num">{{ (sale.total) | money }}</td></tr>
         <tr><td class="pi-label">Paid</td><td class="num">{{ (paid_amount) | money }}</td></tr>
         <tr><td class="pi-label">Balance</td><td class="num">{{ (sale.total - paid_amount) | money }}</td></tr>
@@ -76,6 +87,9 @@
       <div class="pi-sub">{% for p in payments %}<span>{{ p.method|pay_method|upper }} {{ (p.amount) | money }}</span> {% endfor %}</div>
     </div>
   </div>
+
+  <div class="pi-sign">For {{ shop.name if shop else identity.name }}<br><br><br>Authorised signatory</div>
+  {% if shop and not shop.gstin %}<div class="alert error no-print">{{ shop.name }} has no GSTIN yet, so this prints as a plain invoice, not a GST tax invoice.{% if user.role == 'admin' %} <a href="/tax-categories#gstin">Add the GSTIN</a>{% endif %}</div>{% endif %}
 
   <div class="pi-actions no-print">
     <a class="btn" href="javascript:window.print()">⎙ Print / PDF</a>

@@ -125,6 +125,38 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("purchase_orders", "tracking_no", "VARCHAR(80)", "''"),
     ("purchase_orders", "sent_at", "DATETIME", "NULL"),
     ("customer_advances", "method", "VARCHAR(20)", "''"),
+    # patient visits: MRD and prescription numbers, whose exam it was
+    ("patients", "mrd_no", "VARCHAR(30)", "''"),
+    ("prescriptions", "number", "VARCHAR(30)", "''"),
+    ("prescriptions", "exam_id", "INTEGER", "NULL"),
+    ("eye_exams", "patient_id", "INTEGER", "NULL"),
+    # order numbers that start with the shop
+    ("shops", "order_prefix", "VARCHAR(6)", "''"),
+    # tax and HSN per category, HSN as billed
+    ("categories", "kind", "VARCHAR(20)", "''"),
+    ("categories", "hsn_code", "VARCHAR(12)", "''"),
+    ("categories", "tax_rate_id", "INTEGER", "NULL"),
+    ("categories", "has_power", "BOOLEAN", "0"),
+    ("categories", "sort", "INTEGER", "100"),
+    ("tax_settings", "hsn_digits", "INTEGER", "4"),
+    ("sale_lines", "hsn_code", "VARCHAR(12)", "''"),
+    # salesman, lens consultant, discount limits
+    ("approval_requests", "ref", "VARCHAR(64)", "''"),
+    ("sales", "consultant_id", "INTEGER", "NULL"),
+    ("sales_orders", "seller_id", "INTEGER", "NULL"),
+    ("sales_orders", "consultant_id", "INTEGER", "NULL"),
+    ("sales_orders", "disc_state", "VARCHAR(12)", "''"),
+    ("sales_orders", "disc_ok_pct", "FLOAT", "0"),
+    ("sales_orders", "lab_wait", "VARCHAR(80)", "''"),
+    # the reference number head office gives a shop
+    ("stock_requests", "ref_no", "VARCHAR(30)", "''"),
+    ("purchase_orders", "ref_no", "VARCHAR(30)", "''"),
+]
+
+# one number, one patient: the database itself refuses a second one
+UNIQUE_INDEXES = [
+    ("patients", "mrd_no", "ux_patients_mrd_no"),
+    ("prescriptions", "number", "ux_prescriptions_number"),
 ]
 
 
@@ -152,5 +184,9 @@ def run(engine) -> None:
         if changed:
             conn.commit()
             log.info("schema migration: added %d column(s)", changed)
+        for table, column, name in UNIQUE_INDEXES:
+            if column in {row[1] for row in cur.execute(f"PRAGMA table_info({table})").fetchall()}:
+                cur.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {table}({column}) WHERE {column} <> ''")
+        conn.commit()
     finally:
         raw.close()

@@ -161,6 +161,8 @@ async def shop_book_submit(request: Request, db: Session = Depends(get_main_sess
                         notes=f"Web inquiry {datetime.utcnow():%Y-%m-%d}")
         db.add(cust)
         db.flush()
+        from ..services.customers import holder_patient
+        holder_patient(db, cust)
     ap = Appointment(customer_id=cust.id, shop_id=visit or 1, slot=_parse_when(when),
                      purpose="exam" if "exam" in service.lower() else "consult",
                      status="booked", notes=f"Booked from storefront by {name}")

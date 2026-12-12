@@ -32,10 +32,12 @@ function deliverGuard(form) {
     </h1>
     <p class="muted">
       Customer: <b>{{ cust.name if cust else '—' }}</b>{% if cust and cust.phone %} <span class="mono">{{ cust.phone }}</span>{% endif %}
-      {% if patient %} · patient <b>{{ patient.name }}</b>{% if patient_age is not none %} ({{ patient_age }} yrs){% endif %}{% endif %}
+      {% if patient %} · patient <b>{{ patient.name }}</b>{% if patient.mrd_no %} <span class="mono">{{ patient.mrd_no }}</span>{% endif %}{% if patient_age is not none %} ({{ patient_age }} yrs){% endif %}{% endif %}
       {% if shop %} · shop <b>{{ shop.name }}</b>{% endif %}
       {% if quote %} · from quotation <a href="/quotations/{{ quote.id }}">{{ quote.number }}</a>{% endif %}
       · ordered {{ order.order_date.strftime('%d/%m/%Y') if order.order_date else '' }}
+      {% if seller %} · salesman <b>{{ seller.name }}</b>{% endif %}
+      {% if consultant %} · lens consultant <b>{{ consultant.name }}</b>{% endif %}
       {% if order.expected_date %} · expected {{ order.expected_date.strftime('%d/%m/%Y') }}{% endif %}
       {% if promised %} · <span class="badge info">promised by {{ promised.strftime('%d/%m/%Y') }}</span>
       <span class="muted small">(from linked purchase orders)</span>{% endif %}
@@ -51,6 +53,11 @@ function deliverGuard(form) {
 </div>
 
 {% if order.status in ('open', 'partial') and not can_change %}<div class="alert info">This order belongs to {{ shop.name if shop else 'another shop' }}, so your account can only view it.</div>{% endif %}
+{% if hold %}
+<div class="alert error" role="status">{% if order.disc_state == 'pending' %}<b>Discount of {{ '%g'|format(hold_pct) }}% is waiting for approval</b> by {{ 'the branch manager or an admin' if hold_pct <= 10.05 else 'an admin' }}. Until then the order can't be delivered, ordered from head office or sent to the lab. <a href="/approvals">Approvals</a>
+  {% else %}<b>The {{ '%g'|format(hold_pct) }}% discount was not approved.</b> Edit the order and lower the discount to go on.{% endif %}</div>
+{% elif order.disc_state == 'approved' %}<div class="alert ok">Discount of up to {{ '%g'|format(order.disc_ok_pct) }}% approved.</div>
+{% endif %}
 <div class="stat-row">
   <div class="stat"><span class="stat-label">Order Value</span><span class="stat-value">{{ order.total|inr_plain }}</span></div>
   <div class="stat"><span class="stat-label">Paid</span><span class="stat-value {{ 'ok' if money.paid > 0 else '' }}">{{ money.paid|inr_plain }}</span></div>
@@ -67,12 +74,13 @@ function deliverGuard(form) {
   <div class="lbl-row"><h3 class="mb0">Stock from head office</h3><a class="lbl-link" href="/stock-requests">All stock requests →</a></div>
   {% set badge = {'pending': 'warn', 'ordering': 'info', 'ordered': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
   {% for r in requests %}
-  <p class="mt"><b class="mono">{{ r.number }}</b> <span class="badge {{ badge.get(r.status, 'muted') }}">{{ req_labels.get(r.status, r.status) }}</span>
+  <p class="mt">{% if r.ref_no %}Reference <b class="mono req-ref">{{ r.ref_no }}</b> <a class="small" href="/stock-requests?ref={{ r.ref_no }}">Check status</a> · {% endif %}<b class="mono">{{ r.number }}</b> <span class="badge {{ badge.get(r.status, 'muted') }}">{{ req_labels.get(r.status, r.status) }}</span>
     <span class="muted small">{{ r.created_at.strftime('%d/%m/%Y') }}</span>
     {% if r.reply %}<br><span class="muted small">Head office:</span> {{ r.reply }}{% endif %}
     {% if r.status in ('sent', 'ordered') and can_change %}
     <form method="post" action="/stock-requests/{{ r.id }}/receive" class="inline-form" onsubmit="return confirm('Confirm the goods for {{ r.number }} arrived at this shop?')">
-      <button class="btn sm primary">Goods arrived — receive</button></form>{% endif %}</p>
+      <button class="btn sm primary">Goods arrived — receive</button></form>{% endif %}
+    {% if r.status == 'received' and can_refund %}<a class="btn sm secondary" href="/returns/new?request_id={{ r.id }}">Give something back</a>{% endif %}</p>
   {% endfor %}
   {% if stock_needs and can_change %}
   <form method="post" action="/orders/{{ order.id }}/request-stock" class="mt">
@@ -86,7 +94,7 @@ function deliverGuard(form) {
     {% if lab_job %}<a class="lbl-link" href="/lab/jobs">Lab job queue →</a>{% endif %}</div>
   <p class="mt">
     {% if rx %}<span class="muted">Prescription</span>
-      <b class="mono">{{ rx_text or 'no values' }}</b>
+      {% if rx.number %}<b class="mono">{{ rx.number }}</b>{% endif %} <b class="mono">{{ rx_text or 'no values' }}</b>
       <span class="muted small">· {{ (rx.issued_on or rx.created_at).strftime('%d/%m/%Y') if (rx.issued_on or rx.created_at) }}{% if rx.optometrist %} · {{ rx.optometrist }}{% endif %}</span>
       {% if cust %} · <a href="/customers/{{ cust.id }}">customer's prescriptions</a>{% endif %}
     {% else %}<span class="muted">No prescription attached to this order.</span>{% endif %}
@@ -187,7 +195,7 @@ function deliverGuard(form) {
     <tbody>
       {% for l in po_links %}
       <tr>
-        <td><a href="/purchasing/{{ l.po.id }}">{{ l.po.number }}</a></td>
+        <td><a href="/purchasing/{{ l.po.id }}">{{ l.po.number }}</a>{% if l.po.ref_no %}<div class="muted small mono">{{ l.po.ref_no }}</div>{% endif %}</td>
         <td>{{ l.supplier }}</td>
         <td><span class="badge {{ 'ok' if l.po.status == 'received' else ('info' if l.po.status in ('submitted','partial') else ('warn' if l.po.status == 'draft' else 'muted')) }}">{{ 'waiting at head office' if l.po.status == 'draft' else ('sent' if l.po.status == 'submitted' else l.po.status) }}</span></td>
         <td>{{ l.po.expected_date.strftime('%d/%m/%Y') if l.po.expected_date and l.po.status != 'draft' else '—' }}</td>
@@ -226,7 +234,7 @@ function deliverGuard(form) {
           {% if l.barcode %}{% set _ = det.append('BC: ' ~ l.barcode) %}{% endif %}
           {% if l.hsn_code %}{% set _ = det.append('HSN: ' ~ l.hsn_code) %}{% endif %}
           {% if det %}<div class="muted small">{{ det | join(' · ') }}</div>{% endif %}
-          {% if l.rx_eye or l.rx_sph is not none %}
+          {% if l.rx_eye or l.rx_sph is not none or l.rx_cyl is not none %}
             <div class="muted small">Rx {{ l.rx_eye or '—' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>
           {% endif %}
           {% if l.force_order %}<div class="small"><span class="badge warn">order from head office</span></div>{% endif %}
@@ -255,7 +263,7 @@ function deliverGuard(form) {
   </table>
   {% if can_change %}
     <div class="actions mt">
-      <button class="btn primary">Deliver &amp; Invoice</button>
+      <button class="btn primary"{% if hold %} disabled title="Waiting for the discount to be approved"{% endif %}>Deliver &amp; Invoice</button>
       <span class="muted">Each delivery creates a tax invoice and uses the money already paid.</span>
     </div>
   </form>

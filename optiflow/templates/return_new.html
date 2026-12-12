@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }} {% if not req %}{% include "_shop_pick.html" %}{% endif %}</h1>
+{% if recent %}
+<div class="card"><h3>Goods that came from head office</h3>
+  <p class="muted small">Pick the delivery the item came on, so head office knows where it goes back to.</p>
+  <div class="actions">{% for r in recent %}<a class="btn sm secondary" href="/returns/new?request_id={{ r.id }}"><span class="mono">{{ r.ref_no or r.number }}</span></a>{% endfor %}</div></div>
+{% endif %}
+{% if req and not lines %}<div class="card"><div class="empty">Nothing on {{ req.number }} can be given back: it has not arrived yet, or all of it already was.</div></div>
+{% else %}
+<form method="post" action="/returns/new" id="retForm" class="card" autocomplete="off" style="max-width:720px">
+  <h3>{{ 'From delivery ' ~ (req.ref_no or req.number) if req else 'Any other item in the shop' }}</h3>
+  {% if req %}
+  <div class="field"><label for="rLine">Item</label><select id="rLine" name="line_id" required>{% for l in lines %}<option value="{{ l.line.id }}">{{ l.product.name if l.product }}{% if l.side %} ({{ l.side }}){% endif %} · up to {{ '%g' % l.left }}{% if l.stock < l.left %} ({{ '%g' % ([l.stock, 0]|max) }} in stock){% endif %}</option>{% endfor %}</select></div>
+  {% else %}
+  <div class="field"><label for="rProd">Item</label><select id="rProd" name="product_id" required><option value="">Choose…</option>{% for p in prods %}<option value="{{ p.id }}">{{ p.name }} · {{ p.sku }}</option>{% endfor %}</select></div>
+  {% endif %}
+  <div class="form-row">
+    <div class="field"><label for="rQty">How many</label><input id="rQty" name="qty" type="number" min="1" step="1" value="1" required></div>
+    <div class="field"><label for="rWants">What do you want</label><select id="rWants" name="wants"><option value="replace">A replacement</option><option value="credit">Only give it back</option></select></div>
+  </div>
+  <div class="field"><label for="rWhy">Reason</label><select id="rWhy" name="reason" required><option value="">Choose…</option>
+    {% for group, rows in reasons %}<optgroup label="{{ group }}">{% for code, label in rows %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+  <div class="field"><label for="rNote">Note</label><input id="rNote" name="note" maxlength="300" placeholder="What is wrong, batch number, lens side…"></div>
+  <div class="actions mt"><button class="btn primary">Send to head office</button><a class="btn ghost" href="/returns">Cancel</a></div>
+</form>
+<script>
+(function () {
+  // some answers already say whether a replacement makes sense
+  const why = document.getElementById('rWhy'), wants = document.getElementById('rWants'), note = document.getElementById('rNote');
+  wants.addEventListener('change', () => { wants.dataset.touched = 1; });
+  why.addEventListener('change', () => {
+    note.required = why.value === 'other';
+    if (!wants.dataset.touched) wants.value = ['cancelled', 'late', 'extra', 'unsold', 'recall'].includes(why.value) ? 'credit' : 'replace';
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

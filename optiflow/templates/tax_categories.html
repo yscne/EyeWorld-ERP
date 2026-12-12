@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+{% if request.query_params.get('error') %}<div class="alert error" role="alert">{{ request.query_params.get('error') }}</div>{% endif %}
+{% if request.query_params.get('ok') %}<div class="callout info" role="status">{{ request.query_params.get('ok') }}</div>{% endif %}
+
+<form method="post" action="/tax-categories" autocomplete="off" class="card">
+  <h3>Categories</h3>
+  <p class="muted small">Products take their GST rate and HSN code from their category, and bills print both. Change a rate here and its products change too; bills and orders already made stay as they are. These are also the item types offered when a line is added to a sales order.</p>
+  <div class="tbl-wrap"><table class="tbl taxcat">
+    <thead><tr><th>Category</th><th>Item kind</th><th>HSN / SAC</th><th>GST rate</th><th>Asks for eye power</th><th>In use</th><th>Products</th></tr></thead>
+    <tbody>
+    {% macro row(k, c) %}
+      <td><input name="name_{{ k }}" maxlength="80" value="{{ c.name if c }}" aria-label="Category name"{% if not c %} placeholder="New category (optional)"{% else %} required{% endif %}>
+        {% if c and c.name in hints %}<div class="muted small">6 digits: {{ hints[c.name] }}</div>{% endif %}</td>
+      <td><select name="kind_{{ k }}" aria-label="Item kind">{% if not c or not c.kind %}<option value="">Choose…</option>{% endif %}{% for v, lab in kinds.items() %}<option value="{{ v }}"{% if c and c.kind == v %} selected{% endif %}>{{ lab }}</option>{% endfor %}</select></td>
+      <td><input name="hsn_{{ k }}" class="mono" inputmode="numeric" maxlength="10" value="{{ c.hsn_code if c }}" aria-label="HSN or SAC code">
+        {% if c and c.active and c.hsn_code|length < digits %}<div class="small danger-txt">{{ 'Needs ' ~ digits ~ ' digits' if c.hsn_code else 'Missing' }}</div>{% endif %}</td>
+      <td><select name="rate_{{ k }}" aria-label="GST rate">{% if not c or not c.tax_rate_id %}<option value="">Choose…</option>{% endif %}{% for r in rates %}<option value="{{ r.id }}"{% if c and c.tax_rate_id == r.id %} selected{% endif %}>{{ '%g'|format(r.rate * 100) }}% · {{ r.code }}</option>{% endfor %}</select></td>
+      <td><input type="checkbox" name="power_{{ k }}"{% if c and c.has_power %} checked{% endif %} aria-label="Asks for eye power"></td>
+    {% endmacro %}
+    {% for c in cats %}
+    <tr>{{ row(c.id, c) }}
+      <td><input type="checkbox" name="active_{{ c.id }}"{% if c.active %} checked{% endif %} aria-label="In use"></td>
+      <td class="small">{{ counts.get(c.id, 0) }}
+        {% if off.get(c.id) %}<label class="taxcat-apply"><input type="checkbox" name="apply_{{ c.id }}"> Use this rate on the {{ off[c.id] }} taxed differently</label>{% endif %}</td></tr>
+    {% endfor %}
+    <tr>{{ row('new', none) }}<td></td><td></td></tr>
+    </tbody></table></div>
+  <div class="field mt" style="max-width:520px"><label for="digits">Turnover in the last financial year</label>
+    <select id="digits" name="digits"><option value="4">Up to ₹5 crore: at least 4 HSN digits</option><option value="6"{% if digits == 6 %} selected{% endif %}>Above ₹5 crore: at least 6 HSN digits</option></select>
+    <div class="muted small">The GST rule for the number of HSN digits on a tax invoice (Notification 78/2020).</div></div>
+  <div class="actions mt"><button class="btn primary">Save categories</button> <a class="btn ghost" href="/taxes">GST rates</a></div>
+</form>
+
+{% if loose %}
+<form method="post" action="/tax-categories/products" class="card" id="loose" autocomplete="off">
+  <h3>Products without a category <span class="badge warn">{{ loose_total }}</span></h3>
+  <p class="muted small">Pick the category to give the product its HSN code and GST rate. Nothing changes until you save.{% if loose_total > loose|length %} The first {{ loose|length }} are shown.{% endif %}</p>
+  <table class="tbl"><thead><tr><th>Product</th><th class="num">GST now</th><th>Category</th></tr></thead><tbody>
+  {% for x in loose %}
+  <tr><td>{{ x.p.name }} <span class="muted small mono">{{ x.p.sku }}</span></td><td class="num">{{ '%g'|format((x.p.tax_rate or 0) * 100) }}%</td>
+    <td><select name="cat_{{ x.p.id }}" aria-label="Category of {{ x.p.name }}"><option value="">Leave as it is</option>{% for c in cats if c.active %}<option value="{{ c.id }}">{{ c.name }}{% if x.guess and x.guess.id == c.id %} (suggested){% endif %}</option>{% endfor %}</select></td></tr>
+  {% endfor %}
+  </tbody></table>
+  <div class="actions mt"><button class="btn primary">Save products</button></div>
+</form>
+{% endif %}
+
+<form method="post" action="/tax-categories/gstin" class="card" id="gstin" autocomplete="off">
+  <h3>GST number of each branch</h3>
+  <p class="muted small">Printed on the branch's bills. A bill without a GSTIN is not a valid GST tax invoice.</p>
+  <table class="tbl"><thead><tr><th>Branch</th><th>GSTIN</th><th>State</th></tr></thead><tbody>
+  {% for s in shops %}
+  <tr><td>{{ s.name }}</td>
+    <td><input name="gstin_{{ s.id }}" class="mono" maxlength="15" value="{{ s.gstin or '' }}" aria-label="GSTIN of {{ s.name }}" placeholder="15 characters">{% if not s.gstin %} <span class="badge warn">Missing</span>{% endif %}</td>
+    <td><input name="state_{{ s.id }}" maxlength="40" value="{{ s.state or 'Kerala' }}" aria-label="State of {{ s.name }}"></td></tr>
+  {% endfor %}
+  </tbody></table>
+  <div class="actions mt"><button class="btn primary">Save GST numbers</button></div>
+</form>
+{% endblock %}

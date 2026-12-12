@@ -26,7 +26,7 @@
         <input name="brand" list="brandList" autocomplete="off" value="{{ p.brand.name if p.brand else '' }}">
         <datalist id="brandList">{% for b in brands %}<option value="{{ b.name }}">{% endfor %}</datalist></div>
       <div class="field"><label>Category</label>
-        <select name="category_id"><option value="">— none —</option>
+        <select name="category_id" id="pCat"><option value="">— none —</option>
         {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if p.category_id == c.id }}>{{ c.name }}</option>{% endfor %}
         </select></div>
     </div>
@@ -38,11 +38,11 @@
     <div class="form-row">
       <div class="field"><label>Cost (avg)</label><input name="cost" type="number" step="0.01" min="0" value="{{ p.cost }}"></div>
       <div class="field"><label>Retail price *</label><input name="price" type="number" step="0.01" min="0" value="{{ p.price }}" required></div>
-      <div class="field"><label>Tax rate (0.15 = 15%)</label><input name="tax_rate" type="number" step="0.01" min="0" max="1" value="{{ p.tax_rate }}"></div>
+      <div class="field"><label>Tax rate (0.15 = 15%)</label><input name="tax_rate" id="pTax" type="number" step="0.01" min="0" max="1" value="{{ p.tax_rate }}"><div class="muted small" id="pTaxHint"></div></div>
     </div>
     <div class="form-row">
       <div class="field"><label>Minimum stock level</label><input name="min_level" type="number" step="1" min="0" value="{{ p.min_level }}"></div>
-      <div class="field"><label>HSN / SAC</label><input name="hsn_code" value="{{ p.hsn_code }}"></div>
+      <div class="field"><label>HSN / SAC <span class="muted">(blank = category's)</span></label><input name="hsn_code" id="pHsn" inputmode="numeric" maxlength="8" value="{{ p.hsn_code }}"></div>
       <div class="field"><label>Contact lens replacement (months)</label><input name="replacement_months" type="number" step="1" min="0" value="{{ p.replacement_months }}"></div>
     </div>
     <div class="field"><label>Description</label><textarea name="description" rows="2">{{ p.description }}</textarea></div>
@@ -56,4 +56,17 @@
     </div>
   </form>
 </div>
+<script>
+(function () {
+  const TAX = {{ cat_tax | tojson }}, HSN = {{ cat_hsn | tojson }};
+  const cat = document.getElementById('pCat'), tax = document.getElementById('pTax');
+  function show() {
+    const t = TAX[cat.value];
+    document.getElementById('pHsn').placeholder = HSN[cat.value] || '';
+    document.getElementById('pTaxHint').textContent = t === undefined || t === null ? '' : 'Category rate: ' + (+(t * 100).toFixed(2)) + '%';
+  }
+  cat.addEventListener('change', () => { const t = TAX[cat.value]; if (t !== undefined && t !== null) tax.value = t; show(); });
+  show();
+})();
+</script>
 {% endblock %}

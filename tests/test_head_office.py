@@ -114,7 +114,7 @@ def test_order_form_shows_number_date_and_patient_but_no_order_discount():
     from optiflow.services.orders import next_order_number
     page = _admin().get("/orders/new").text
     with get_sessionmaker("main")() as db:
-        nxt = next_order_number(db)
+        nxt = next_order_number(db, 1)
     assert f'id="orderNo" title="The number this order gets when you create it">{nxt}<' in page
     assert 'name="order_date"' in page and 'name="patient_id"' in page
     assert ">Account name<" in page and ">Age<" in page
@@ -199,7 +199,7 @@ def test_head_office_is_a_person_who_sends_from_another_shop():
 
 def test_head_office_orders_lenses_from_a_supplier_for_the_shop():
     from optiflow.models import POLine, PurchaseOrder, SOPurchaseLink, Supplier
-    pid = _stocked_product("HO-RXLENS", 2, 0)
+    pid = _stocked_product("HO-RXLENS", 2, 0, kind="lens")
     ho = _head_office()
     with get_sessionmaker("main")() as db:
         sup = db.execute(select(Supplier).order_by(Supplier.id)).scalars().first().id

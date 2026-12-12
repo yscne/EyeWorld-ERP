@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }} {% include "_shop_pick.html" %}</h1>
+<form method="post" action="/visits" id="visitForm" class="card" autocomplete="off">
+  <h3>New visit</h3>
+  <input type="hidden" name="customer_id" id="vCust" value="">
+  <div class="visit-find">
+    <div class="field"><label for="vFind">Been here before?</label>
+      <input id="vFind" type="search" placeholder="Search by name, phone or MRD number" aria-controls="vHits">
+      <div id="vHits" class="visit-hits" hidden></div></div>
+    <p id="vPicked" class="visit-picked" hidden><b id="vPickedName"></b> <button type="button" class="btn sm ghost" id="vClear">Not them</button></p>
+  </div>
+  <div class="field" id="vWhoBox" hidden><label for="vWho">Who is the visit for</label><select id="vWho" name="patient_id" disabled></select></div>
+  <div class="form-row" id="vNew">
+    <div class="field" id="vPhoneBox"><label for="vPhone">Phone *</label><input id="vPhone" name="phone" type="tel" inputmode="numeric" maxlength="20"></div>
+    <div class="field"><label for="vName">Name *</label><input id="vName" name="name" maxlength="120"></div>
+    <div class="field" id="vRelBox" hidden><label for="vRel">Relation</label><select id="vRel" name="relation">{% for k, v in relations.items() if k != 'self' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="vDob">Date of birth</label><input id="vDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
+    <div class="field"><label for="vGen">Gender</label><select id="vGen" name="gender"><option value="">—</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>
+    <div class="field" id="vPlaceBox"><label for="vPlace">Place</label><input id="vPlace" name="place" maxlength="80"></div>
+  </div>
+  <div class="form-row">
+    <div class="field"><label for="vWhy">Reason for the visit</label><input id="vWhy" name="reason" maxlength="200" list="vWhys" placeholder="e.g. Blurred distance vision">
+      <datalist id="vWhys"><option>Routine eye check</option><option>Blurred distance vision</option><option>Trouble reading</option><option>Headache or eye strain</option><option>New glasses</option><option>Contact lenses</option><option>Redness or pain</option><option>Follow-up</option></datalist></div>
+    <div class="field"><label for="vStage">Goes to</label><select id="vStage" name="stage"><option value="test">Eye test</option><option value="doctor">Doctor</option><option value="shop">Straight to the shop</option></select></div>
+  </div>
+  <button class="btn primary">Register visit</button> <span class="muted small">New patients get their MRD number now.</span>
+</form>
+
+<div class="visit-board">
+{% for code, name in stages %}
+<section aria-label="{{ name }}"><h2>{{ name }} <b>{{ by_stage[code]|length }}</b></h2>
+  {% for x in by_stage[code] %}
+  <a class="visit-card" href="/visits/{{ x.v.id }}" data-shop="{{ x.v.shop_id }}">
+    <span class="visit-token">{{ x.v.token }}</span>
+    <span><b>{{ x.patient.name if x.patient }}</b><br>
+      <span class="muted small mono">{{ x.patient.mrd_no if x.patient }}</span>{% if x.v.created_at.date() != today %}<span class="muted small"> · {{ x.v.created_at.strftime('%d/%m') }}</span>{% endif %}
+      {% if x.rx %}<br><span class="small mono">{{ x.rx.number }}</span>{% elif x.v.reason %}<br><span class="small">{{ x.v.reason }}</span>{% endif %}
+      {% if x.order %}<br><span class="small"><span class="mono">{{ x.order.number }}</span> · {% if x.money.due > 0.01 %}{{ x.money.due|money }} to pay{% else %}paid{% endif %}</span>{% endif %}</span>
+  </a>
+  {% else %}<p class="muted small">Nobody here.</p>{% endfor %}
+</section>
+{% endfor %}
+</div>
+{% if closed %}<div class="card"><h3>Finished in the last 24 hours</h3><table class="tbl"><thead><tr><th>Token</th><th>Patient</th><th>MRD number</th><th>Prescription</th><th>Order</th><th></th></tr></thead><tbody>
+  {% for x in closed %}<tr data-shop="{{ x.v.shop_id }}"><td><a href="/visits/{{ x.v.id }}">{{ x.v.token }}</a></td><td>{{ x.patient.name if x.patient }}</td><td class="mono">{{ x.patient.mrd_no if x.patient }}</td><td class="mono">{{ x.rx.number if x.rx else '—' }}</td><td class="mono">{{ x.order.number if x.order else '—' }}</td><td>{{ labels[x.v.stage] }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id), BASE = window.OF_BASE || '', PRE = {{ pre | tojson }};
+  let timer, seq = 0;
+  function showNew() {
+    const known = !!+$('vCust').value, add = !known || $('vWho').value === 'new';
+    $('vNew').hidden = !add;
+    $('vPhoneBox').hidden = $('vPlaceBox').hidden = known;
+    $('vRelBox').hidden = !known;
+    $('vPhone').required = !known; $('vName').required = add;
+  }
+  async function pick(c) {
+    $('vCust').value = c.id;
+    $('vHits').hidden = true; $('vFind').value = '';
+    $('vPickedName').textContent = c.name + (c.phone ? ' · ' + c.phone : '');
+    $('vPicked').hidden = false;
+    const who = $('vWho');
+    who.replaceChildren(new Option('Loading…', ''));
+    who.disabled = false; $('vWhoBox').hidden = false;
+    showNew();
+    try {
+      const full = await (await fetch(BASE + '/api/customers/' + c.id + '/patients')).json();
+      if (+$('vCust').value !== c.id) return;
+      who.replaceChildren(...full.patients.map(p => new Option(`${p.name} · ${p.relation_label}${p.mrd ? ' · ' + p.mrd : ''}`, p.id)),
+        new Option('+ Someone else on this phone number', 'new'));
+    } catch (e) { who.replaceChildren(new Option('Account holder', '0')); }
+    showNew();
+  }
+  $('vClear').addEventListener('click', () => {
+    $('vCust').value = ''; $('vPicked').hidden = $('vWhoBox').hidden = true; $('vWho').disabled = true; $('vWho').replaceChildren();
+    showNew(); $('vFind').focus();
+  });
+  $('vWho').addEventListener('change', showNew);
+  $('vFind').addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = $('vFind').value.trim(), box = $('vHits'), mine = ++seq;
+    if (q.length < 2) { box.hidden = true; return; }
+    timer = setTimeout(async () => {
+      let hits = [];
+      try { hits = await (await fetch(BASE + '/api/customers/search?q=' + encodeURIComponent(q))).json(); } catch (e) { return; }
+      if (mine !== seq) return;
+      box.replaceChildren(...(hits.length ? hits.map(c => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = `${c.name}${c.phone ? ' · ' + c.phone : ''}${c.place ? ' · ' + c.place : ''}`;
+        b.addEventListener('click', () => pick(c));
+        return b;
+      }) : [Object.assign(document.createElement('p'), {textContent: 'Not found. Fill in the form to add them.'})]));
+      box.hidden = false;
+    }, 200);
+  });
+  $('vFind').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = $('vHits').querySelector('button');
+    if (first && !$('vHits').hidden) first.click();
+  });
+  /* with several shops, the board shows the one picked above */
+  const shop = $('shopSel');
+  function onlyShop() { document.querySelectorAll('[data-shop]').forEach(el => { el.hidden = el.dataset.shop !== shop.value; });
+    document.querySelectorAll('.visit-board section').forEach(s => { s.querySelector('h2 b').textContent = s.querySelectorAll('.visit-card:not([hidden])').length; }); }
+  shop.addEventListener('change', onlyShop); onlyShop();
+  showNew();
+  if (PRE) pick(PRE);
+})();
+</script>
+{% endblock %}

@@ -50,7 +50,7 @@ def po_message(session: Session, po: PurchaseOrder, req: StockRequest | None) ->
     for which sales order, when it should arrive and how to track it."""
     order = session.get(SalesOrder, po.sales_order_id or (req.order_id if req else 0) or 0)
     sup = session.get(Supplier, po.supplier_id) if po.supplier_id else None
-    bits = [f"Purchase order {po.number}"]
+    bits = [(f"Reference {po.ref_no}: p" if po.ref_no else "P") + f"urchase order {po.number}"]
     if order:
         bits[0] += f" for sales order {order.number}"
     bits[0] += " has been sent" + (f" to {sup.name}" if sup else "") + "."
@@ -65,10 +65,19 @@ def po_sent(session: Session, po: PurchaseOrder, req: StockRequest | None,
             user_id: int | None, update: bool = False) -> ShopNotice:
     order_id = po.sales_order_id or (req.order_id if req else None)
     return post(session, shop_id=po.shop_id, kind="po_update" if update else "po_sent",
-                title=("Delivery details updated: " if update else "Ordered by head office: ") + po.number,
+                title=("Delivery details updated: " if update else "Ordered by head office: ") + (po.ref_no or po.number),
                 body=po_message(session, po, req),
-                link=f"/orders/{order_id}" if order_id else "/stock-requests",
+                link=f"/orders/{order_id}" if order_id else f"/stock-requests?ref={po.ref_no}",
                 user_id=user_id)
+
+
+def sent(session: Session, req: StockRequest, src: Shop, user_id: int | None) -> ShopNotice:
+    """Head office sent the goods from another shop."""
+    return post(session, shop_id=req.shop_id, kind="sent", user_id=user_id,
+                title=f"Sent by head office: {req.ref_no}",
+                body=f"Reference {req.ref_no}: the goods for {req.number} are on the way from {src.name}."
+                     + (f" {req.reply}" if req.reply else ""),
+                link=f"/orders/{req.order_id}" if req.order_id else f"/stock-requests?ref={req.ref_no}")
 
 
 def whatsapp_link(session: Session, po: PurchaseOrder, req: StockRequest | None) -> str:

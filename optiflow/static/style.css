@@ -1580,13 +1580,12 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 .so-table .c-del { width: 62px; white-space: nowrap; }
 .so-table .c-del .btn { padding: 3px 7px; min-height: 0; }
 .so-table .c-code { width: 130px; }
-.so-table .c-cat { width: 80px; font-size: 11.5px; font-weight: 700; padding-top: 11px; }
-.so-table .c-prod { min-width: 220px; }
-.so-table .c-eye { width: 78px; }
-.so-table .c-rx { width: 58px; }
+.so-table .c-prod { min-width: 190px; }
+.so-table .c-eye { width: 82px; min-width: 82px; }
+.so-table .c-rx { width: 56px; min-width: 54px; }
 .so-table .c-qty { width: 54px; }
 .so-table .c-pct { width: 60px; }
-.so-table .c-money { width: 84px; }
+.so-table .c-money { width: 84px; min-width: 70px; }
 .so-table td.num { text-align: right; padding-top: 11px; }
 .so-table .so-stock { display: block; margin-top: 3px; }
 .so-table .so-stock .stock-pill { font-size: 10.5px; }
@@ -1622,3 +1621,59 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 .rcpt-grand td { font-size: 14px; font-weight: 800; padding-top: 3px; }
 .rcpt-words { font-size: 11px; margin-top: 4px; }
 .rcpt-thanks { text-align: center; font-weight: 700; }
+
+/* sales order: item types, salesman and consultant, discount limit */
+.so-team { margin-top: 14px; }
+.so-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.so-add-lbl { font-size: 13px; font-weight: 600; margin-right: 4px; }
+.so-table .no-power td.c-eye > *, .so-table .no-power td.c-rx > * { visibility: hidden; }
+.so-table .c-cat { width: 108px; min-width: 108px; }
+.so-limit, .pos-limit { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: #fdf3e4; color: #7a4a10; font-size: 13px; }
+.pos-limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.pos-limit[hidden], .so-limit[hidden] { display: none; }
+.pos-limit.ok { background: #eaf6ef; color: #1f6a47; }
+.taxcat input:not([type="checkbox"]), .taxcat select { width: 100%; min-width: 92px; box-sizing: border-box; }
+.taxcat td:first-child { min-width: 200px; }
+.taxcat-apply { display: flex; gap: 6px; align-items: flex-start; margin-top: 4px; max-width: 170px; }
+.taxcat-apply input { width: auto; margin-top: 2px; }
+.tbl-wrap { overflow-x: auto; }
+.small.danger-txt { color: var(--danger); }
+.pi-hsn { margin-top: 12px; }
+.pi-sign { margin: 26px 0 10px; text-align: right; font-size: .78rem; }
+.rcpt-hsn td, .rcpt-hsn th { font-size: 10.5px; }
+
+/* head office reference and status lookup */
+.req-ref { padding: 1px 7px; border-radius: 6px; background: #f3ede2; color: var(--ink); font-size: 12.5px; }
+.req-track { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.req-track input { flex: 1 1 260px; max-width: 420px; }
+.req-do-row .check { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.req-do-row .check input { width: auto; }
+
+/* patient visits */
+.visit-find .field { max-width: 460px; position: relative; }
+.visit-hits { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 28px rgba(40, 30, 10, .14); overflow: hidden; }
+.visit-hits button { display: block; width: 100%; padding: 10px 12px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; cursor: pointer; }
+.visit-hits button:hover, .visit-hits button:focus-visible { background: var(--brand-soft); }
+.visit-hits p { margin: 0; padding: 10px 12px; color: var(--muted); }
+.visit-hits[hidden], .visit-picked[hidden], #visitForm [hidden] { display: none; }
+.visit-picked { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.visit-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0; align-items: start; }
+.visit-board section { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 120px; }
+.visit-board h2 { margin: 0 0 10px; font-size: 14px; display: flex; justify-content: space-between; }
+.visit-card { display: flex; gap: 10px; padding: 10px; margin-bottom: 8px; background: #fff; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.visit-card[hidden] { display: none; }
+.visit-card:hover { border-color: var(--brand); }
+.visit-token { display: inline-grid; place-items: center; flex: none; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 8px; background: var(--brand-soft); color: var(--ink); font-size: 14px; font-weight: 700; }
+.visit-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.visit-power { max-width: 720px; }
+.visit-power input { width: 100%; min-width: 62px; box-sizing: border-box; }
+@media (max-width: 900px) { .visit-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .visit-board { grid-template-columns: 1fr; } }
+.taxcat select { min-width: 132px; }
+.taxcat td { vertical-align: top; }
+.taxcat td input[type="checkbox"] { margin-top: 11px; }
+/* the boxes are narrow: the number itself needs the room, not the arrows */
+.so-table input[type="number"] { -moz-appearance: textfield; appearance: textfield; padding: 4px 5px; }
+.so-table input[type="number"]::-webkit-inner-spin-button, .so-table input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.so-table .c-eye select { padding: 4px 2px 4px 5px; }
+.req-do-row select[name="outcome"] { width: auto; min-width: 300px; max-width: 100%; }

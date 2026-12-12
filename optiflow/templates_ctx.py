@@ -62,6 +62,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/transfers", "label": "Transfers"},
                 {"path": "/head-office", "label": "Head Office"},
                 {"path": "/stock-requests", "label": "Stock Requests"},
+                {"path": "/returns", "label": "Material Returns"},
             ]},
         ]},
         {"title": "CRM & Clinic", "subs": [
@@ -72,6 +73,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/crm/recalls", "label": "Recall Due List"},
             ]},
             {"title": "Clinic", "items": [
+                {"path": "/visits", "label": "Patient Visits"},
                 {"path": "/clinic/quick", "label": "Clinical Quick Console"},
                 {"path": "/exams", "label": "Eye Exams"},
                 {"path": "/exams/new", "label": "New Exam"},
@@ -129,6 +131,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/accounting/budgets", "label": "Budgets"},
             ]},
             {"title": "Tax", "items": [
+                {"path": "/tax-categories", "label": "Tax & HSN by Category"},
                 {"path": "/taxes", "label": "Taxes & GST"},
                 {"path": "/tax-settings", "label": "Tax Settings (GST)"},
                 {"path": "/gst", "label": "GST Summary (GSTR-1)"},
@@ -214,6 +217,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/inventory/damages", "label": "Damage Register"},
                 {"path": "/transfers", "label": "Transfers"},
                 {"path": "/stock-requests", "label": "Stock Requests"},
+                {"path": "/returns", "label": "Material Returns"},
                 {"path": "/inventory/adjust", "label": "Stock Adjustment"},
             ]},
             {"title": "Supply Chain", "items": [
@@ -229,6 +233,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/crm/recalls", "label": "Recall Due List"},
             ]},
             {"title": "Clinic", "items": [
+                {"path": "/visits", "label": "Patient Visits"},
                 {"path": "/exams", "label": "Eye Exams"},
                 {"path": "/exams/new", "label": "New Exam"},
                 {"path": "/clinic/quick", "label": "Quick Reading Entry"},
@@ -283,6 +288,7 @@ SIDEBAR_SECTIONS = {
         {"title": "Head Office", "subs": [
             {"title": "Requests", "items": [
                 {"path": "/head-office", "label": "Head Office"},
+                {"path": "/returns", "label": "Material Returns"},
                 {"path": "/dashboard", "label": "Dashboard"},
                 {"path": "/transfers", "label": "Transfers"},
             ]},
@@ -362,6 +368,7 @@ SIDEBAR_SECTIONS = {
     "technician": [
         {"title": "Clinic", "subs": [
             {"title": "Eye Care", "items": [
+                {"path": "/visits", "label": "Patient Visits"},
                 {"path": "/clinic/quick", "label": "Quick Reading Entry"},
                 {"path": "/exams", "label": "Eye Exams"},
                 {"path": "/prescriptions", "label": "Medical Prescriptions"},
@@ -378,6 +385,7 @@ SIDEBAR_SECTIONS = {
     "optometrist": [
         {"title": "Clinic", "subs": [
             {"title": "Eye Care", "items": [
+                {"path": "/visits", "label": "Patient Visits"},
                 {"path": "/clinic/quick", "label": "Quick Reading Entry"},
                 {"path": "/exams", "label": "Eye Exams"},
                 {"path": "/exams/new", "label": "New Exam"},
@@ -400,9 +408,13 @@ SIDEBAR_SECTIONS = {
     "cashier": [
         {"title": "Operations", "subs": [
             {"title": "Selling", "items": [
+                {"path": "/visits", "label": "Patient Visits"},
                 {"path": "/pos", "label": "Point of Sale"},
                 {"path": "/sales", "label": "My Sales"},
+                {"path": "/orders", "label": "Sales Orders"},
+                {"path": "/orders/new", "label": "New Sales Order"},
                 {"path": "/stock-requests", "label": "Stock Requests"},
+                {"path": "/returns", "label": "Material Returns"},
                 {"path": "/dashboard", "label": "Dashboard"},
                 {"path": "/tryon", "label": "Photo Try-On"},
                 {"path": "/try3d", "label": "3D Glasses Studio"},
@@ -437,7 +449,7 @@ def iter_items(group: dict):
 _P, _S = False, True
 SIDEBAR_LAYOUT: list[dict] = [
     {"title": "Core", "pinned": True, "items": [
-        ("/dashboard", "home", _P), ("/pos", "cart", _P), ("/orders", "clipboard", _P),
+        ("/dashboard", "home", _P), ("/visits", "users", _P), ("/pos", "cart", _P), ("/orders", "clipboard", _P),
         ("/sales", "receipt", _P), ("/customers", "users", _P), ("/exams", "eye", _P),
         ("/prescriptions", "file-text", _P), ("/appointments", "calendar", _P),
     ]},
@@ -447,7 +459,7 @@ SIDEBAR_LAYOUT: list[dict] = [
     ]},
     {"title": "Stock", "items": [
         ("/inventory", "box", _P), ("/transfers", "swap", _P),
-        ("/head-office", "store", _P), ("/stock-requests", "inbox", _P),
+        ("/head-office", "store", _P), ("/stock-requests", "inbox", _P), ("/returns", "undo", _P),
         ("/inventory/movements", "activity", _P), ("/inventory/barcodes", "barcode", _P),
         ("/inventory/labels", "tag", _P), ("/inventory/labels/settings", "settings", _S),
         ("/inventory/serials", "hash", _S), ("/inventory/adjust", "sliders", _S),
@@ -486,7 +498,7 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/recon", "link", _S), ("/coa", "list", _S), ("/recurring", "repeat", _S),
         ("/petty", "coins", _S), ("/accounting/costing", "pie", _S),
         ("/accounting/cost-centers", "target", _S), ("/accounting/budgets", "target", _S),
-        ("/taxes", "percent", _S), ("/tax-settings", "settings", _S),
+        ("/tax-categories", "percent", _P), ("/taxes", "percent", _S), ("/tax-settings", "settings", _S),
         ("/accounting/journal/import", "upload", _S), ("/coa/import", "upload", _S),
     ]},
     {"title": "Reports", "items": [
@@ -610,6 +622,8 @@ PAGE_HELP: dict[str, str] = {
     "/customers": "Customer master: contacts, loyalty, purchase history.",
     "/customers-duplicates": "Merge accidental duplicate customer records.",
     "/crm/recalls": "Customers due for a follow-up or re-check.",
+    "/returns": "Give back ordered goods that are damaged, wrong or not needed; head office decides what happens to them.",
+    "/visits": "Every patient's way through the shop: register, eye test, doctor, choosing glasses, order and payment.",
     "/exams": "Clinical eye examination records.",
     "/appointments": "Book and manage customer appointments.",
     "/doctors": "Consulting optometrists and their schedules.",
@@ -639,6 +653,7 @@ PAGE_HELP: dict[str, str] = {
     "/accounting/costing": "Cost elements and unit-cost analysis.",
     "/accounting/cost-centers": "Profit/cost centers for dimensional posting.",
     "/accounting/budgets": "Budget per account vs actual spend.",
+    "/tax-categories": "HSN code and GST rate for frames, sunglasses, lenses and every other item type, and each branch's GSTIN.",
     "/taxes": "Tax codes applied to products.",
     "/tax-settings": "GST/VAT configuration defaults.",
     "/gst": "GSTR-1 style summary of taxable sales.",

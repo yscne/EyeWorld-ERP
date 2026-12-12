@@ -10,16 +10,19 @@
     </div>
     <table class="tbl mono" style="max-width:340px">
       <tr><td>Customer</td><td>{% if cust %}#{{ cust.id }} — {{ cust.name }}{% if cust.phone %} ({{ cust.phone }}){% endif %}{% else %}Walk-in{% endif %}</td></tr>
+      {% if patient %}<tr><td>Patient</td><td>{{ patient.name }}{% if patient.mrd_no %} — {{ patient.mrd_no }}{% endif %}</td></tr>{% endif %}
+      {% if seller %}<tr><td>Salesman</td><td>{{ seller.name }}</td></tr>{% endif %}
+      {% if consultant %}<tr><td>Lens consultant</td><td>{{ consultant.name }}</td></tr>{% endif %}
       {% if shop %}<tr><td>Shop</td><td>{{ shop.name }}</td></tr>{% endif %}
       <tr><td>Date</td><td>{{ order.order_date.strftime('%d/%m/%Y') if order.order_date else order.created_at.strftime('%d/%m/%Y') }}</td></tr>
     </table>
   </div>
   <table class="tbl mt">
-    <thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th>
+    <thead><tr><th>#</th><th>Item</th><th>HSN</th><th class="num">Qty</th><th class="num">Unit price</th>
       <th class="num">Tax %</th><th class="num">Line total</th></tr></thead>
     <tbody>
       {% for l in lines %}
-      <tr><td>{{ loop.index }}</td><td>{{ l.description }}</td>
+      <tr><td>{{ loop.index }}</td><td>{{ l.description }}{% if l.rx_eye or l.rx_sph is not none %}<div class="muted small">{{ {'od': 'Right', 'os': 'Left', 'ou': 'Both'}.get(l.rx_eye, l.rx_eye) }}{% if l.rx_sph is not none %} · SPH {{ l.rx_sph }}{% endif %}{% if l.rx_cyl is not none %} · CYL {{ l.rx_cyl }}{% endif %}{% if l.rx_axis is not none %} · AX {{ '%g'|format(l.rx_axis) }}{% endif %}{% if l.rx_add is not none %} · ADD {{ l.rx_add }}{% endif %}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>{% endif %}</td><td class="mono">{{ l.hsn_code }}</td>
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
         <td class="num">{{ '%g'|format((l.tax_rate or 0) * 100) }}</td>
@@ -27,9 +30,9 @@
       {% endfor %}
     </tbody>
     <tfoot>
-      <tr><td colspan="5" class="num">Subtotal</td><td class="num">{{ "%.2f"|format(order.subtotal or 0) }}</td></tr>
-      <tr><td colspan="5" class="num">Tax</td><td class="num">{{ "%.2f"|format(order.tax or 0) }}</td></tr>
-      <tr class="grand"><td colspan="5" class="num"><b>TOTAL</b></td><td class="num"><b>{{ order.total|inr }}</b></td></tr>
+      <tr><td colspan="6" class="num">Subtotal</td><td class="num">{{ "%.2f"|format(order.subtotal or 0) }}</td></tr>
+      <tr><td colspan="6" class="num">Tax</td><td class="num">{{ "%.2f"|format(order.tax or 0) }}</td></tr>
+      <tr class="grand"><td colspan="6" class="num"><b>TOTAL</b></td><td class="num"><b>{{ order.total|inr }}</b></td></tr>
     </tfoot>
   </table>
   {% if order.note %}<p class="muted">Note: {{ order.note }}</p>{% endif %}

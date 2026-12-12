@@ -9,7 +9,7 @@ from .. import auth, config
 from ..db import get_main_session, session_scope
 from ..models import (ChangeLog, MergeLog, PriceChange, Product, Shop, SyncState,
                       Brand, Category)
-from ..services import sync_client
+from ..services import numbering, sync_client, tax_categories
 from ..services.sync_capture import get_cursor, register_sync_models
 from ..web import render, redirect, bind
 
@@ -148,6 +148,7 @@ def shop_edit(shop_id: int, request: Request, user=Depends(auth.require_user),
     if not shop:
         raise HTTPException(404)
     return render(request, "shop_edit.html", {"user": user, "shop": shop,
+                                              "prefix": numbering.shop_prefix(db, shop.id),
                                               "page_title": f"Edit {shop.name}"})
 
 
@@ -169,7 +170,18 @@ async def shop_update(shop_id: int, request: Request, user=Depends(auth.require_
     gstin = str(form.get("gstin") or "").strip().upper()
     if gstin and len(gstin) != 15:
         raise HTTPException(400, "a GSTIN has 15 characters — check it or leave it blank")
+    # a new branch name brings a new order ID start, unless one was typed in
+    was = numbering.shop_prefix(db, shop.id)
+    prefix = str(form.get("order_prefix") or "").strip().upper() or was
+    if prefix == was and name != shop.name \
+            and was == numbering.suggest_prefix(db, shop.name, shop.id):
+        prefix = numbering.suggest_prefix(db, name, shop.id)
+    try:
+        prefix = prefix if prefix == was else numbering.check_prefix(db, prefix, shop.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     with txn() as t:
+        shop.order_prefix = prefix
         shop.name = name[:120]
         shop.address = str(form.get("address") or "").strip()[:200]
         shop.phone = str(form.get("phone") or "").strip()[:40]
@@ -211,7 +223,8 @@ def products(request: Request, user=Depends(auth.require_user), db: Session = De
     from ..services.common import stock_map
     qty = stock_map(db)
     brands = db.execute(select(Brand).where(Brand.active == True).order_by(Brand.name)).scalars().all()  # noqa: E712
-    return render(request, "products.html", {"user": user, "rows": rows, "qty": qty,
+    look = tax_categories.Lookup(db)
+    return render(request, "products.html", {"user": user, "rows": rows, "qty": qty, "look": look,
                                              "brands": brands,
                                              "page_title": "Products & Prices"})
 
@@ -228,7 +241,20 @@ async def product_save(request: Request, user=Depends(auth.require_perm("invento
     cost = float(data.get("cost", 0) or 0)
     if price < 0 or cost < 0:
         raise HTTPException(400, "cost and price cannot be negative")
-    tax = float(data.get("tax_rate", 0.15) or 0)
+    form = await request.form()
+    look = tax_categories.Lookup(db)
+    raw_cat = str(form.get("category_id") or "")
+    cat = look.by_id.get(int(raw_cat)) if raw_cat.isdigit() else look.category(
+        Product(name=name, sku="", kind=str(data.get("kind") or "frame")))
+    if cat:
+        # kind, GST rate and HSN follow the category
+        data["category_id"], data["kind"] = cat.id, cat.kind or data.get("kind", "frame")
+        data["tax_rate_id"] = cat.tax_rate_id
+        if str(form.get("tax_rate") or "").strip() == "" and look.tax(cat) is not None:
+            data["tax_rate"] = look.tax(cat)
+    if str(form.get("tax_rate") or "").strip() == "" and data.get("tax_rate") in (None, ""):
+        raise HTTPException(400, "pick a category, or enter the tax rate")
+    tax = float(data.get("tax_rate") or 0)
     if not (0 <= tax <= 1):
         raise HTTPException(400, "tax rate must be between 0 and 1 (e.g. 0.15 for 15%)")
     if data.get("sku"):
@@ -242,7 +268,7 @@ async def product_save(request: Request, user=Depends(auth.require_perm("invento
     clash = _barcode_clash(db, data["barcode"])
     if clash:
         raise HTTPException(409, clash)
-    data["brand_id"] = _brand_for(db, (await request.form()).get("brand", ""))
+    data["brand_id"] = _brand_for(db, form.get("brand", ""))
     p = Product(**data)
     from ..services.sync_capture import capture, txn
     with txn() as t:
@@ -261,8 +287,10 @@ def product_edit(pid: int, request: Request, user=Depends(auth.require_perm("inv
         raise HTTPException(404)
     brands = db.execute(select(Brand).where(Brand.active == True).order_by(Brand.name)).scalars().all()  # noqa: E712
     cats = db.execute(select(Category).where(Category.active == True).order_by(Category.name)).scalars().all()  # noqa: E712
+    look = tax_categories.Lookup(db)
     return render(request, "product_edit.html", {
         "user": user, "p": p, "brands": brands, "cats": cats,
+        "cat_tax": {c.id: look.tax(c) for c in cats}, "cat_hsn": {c.id: c.hsn_code for c in cats},
         "page_title": f"Edit {p.sku}"})
 
 
@@ -305,13 +333,21 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
     p.model = str(form.get("model", "") or "")
     p.colour = str(form.get("colour", "") or "")
     p.size = str(form.get("size", "") or "")
-    p.hsn_code = str(form.get("hsn_code", "") or "")
+    try:
+        p.hsn_code = tax_categories.check_hsn(form.get("hsn_code"))
+    except ValueError as e:
+        db.rollback()
+        return redirect(f"/products/{pid}/edit?error={quote(str(e))}")
     p.description = str(form.get("description", "") or "")
     p.track_serial = form.get("track_serial") in ("on", "true", "1")
     p.active = form.get("active") in ("on", "true", "1")
     cat_id = int(form.get("category_id", 0) or 0)
     p.brand_id = _brand_for(db, form.get("brand", ""))
     p.category_id = cat_id or None
+    look = tax_categories.Lookup(db)
+    cat = look.by_id.get(cat_id)
+    if cat and look.tax(cat) is not None and abs(look.tax(cat) - tax) < 1e-9:
+        p.tax_rate_id = cat.tax_rate_id
     repl = int(form.get("replacement_months", 0) or 0)
     p.replacement_months = max(0, repl)
     with txn() as t:

@@ -14,11 +14,12 @@ from ..db import get_main_session
 from ..models import (Appointment, ContactLensRx, Customer, Doctor,
                       EyeExam, InsuranceClaim, InsuranceProvider, LabJob,
                       MedicalPrescription, MedicalPrescriptionLine, Medicine,
-                      Product, Sale, SaleLine, ServiceTicket, Shop, Warranty)
+                      Patient, Product, Sale, SaleLine, ServiceTicket, Shop, Visit, Warranty)
 from ..services import clinical
+from ..services import customers as cust_svc
 from ..services.common import next_number
 from ..services.sync_capture import capture, txn
-from ..web import bind, posted_shop_id, redirect, render, shop_context
+from ..web import bind, posted_shop_id, redirect, render, require_shop, shop_context
 
 router = APIRouter()
 
@@ -78,6 +79,7 @@ async def quick_create(request: Request, user=Depends(auth.require_user),
         db.flush()
         cust_id = cust.id
         capture(db, cust)
+        cust_svc.holder_patient(db, cust)
     fields = {
         "od_sphere": num("od_sphere"), "od_cylinder": num("od_cylinder"),
         "od_axis": int(num("od_axis")) if num("od_axis") is not None else None,
@@ -111,8 +113,11 @@ def exams_list(request: Request, user=Depends(auth.require_user),
 
 @router.get("/exams/new")
 def exam_new(request: Request, user=Depends(auth.require_user),
-             db: Session = Depends(get_main_session), customer_id: int = 0):
+             db: Session = Depends(get_main_session), customer_id: int = 0, visit_id: int = 0):
     _perm(user, "crm")
+    visit = db.get(Visit, visit_id) if visit_id else None
+    if visit:
+        customer_id = visit.customer_id
     custs = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
                        .order_by(Customer.name)).scalars().all()
     docs = db.execute(select(Doctor).where(Doctor.active == True)).scalars().all()  # noqa: E712
@@ -122,7 +127,8 @@ def exam_new(request: Request, user=Depends(auth.require_user),
     return render(request, "exam_new.html", {
         "user": user, "custs": custs, "doctors": doctors, "optoms": optoms,
         **shop_context(request, db, user, "examForm"),
-        "f_customer": customer_id,
+        "f_customer": customer_id, "visit": visit,
+        "visit_patient": db.get(Patient, visit.patient_id) if visit else None,
         "today": datetime.utcnow().strftime("%Y-%m-%d"),
         "page_title": "New Eye Exam",
     })
@@ -133,7 +139,13 @@ async def exam_create(request: Request, user=Depends(auth.require_user),
                       db: Session = Depends(get_main_session)):
     _perm(user, "crm")
     form = await request.form()
-    cust_id = int(form.get("customer_id", 0) or 0)
+    raw_visit = str(form.get("visit_id") or "")
+    visit = db.get(Visit, int(raw_visit)) if raw_visit.isdigit() else None
+    if visit:
+        require_shop(user, visit.shop_id)
+        if visit.stage not in ("test", "doctor", "shop"):
+            raise HTTPException(409, "This visit is already past the eye test.")
+    cust_id = visit.customer_id if visit else int(form.get("customer_id", 0) or 0)
     if not cust_id:
         raise HTTPException(400, "customer required")
 
@@ -157,12 +169,18 @@ async def exam_create(request: Request, user=Depends(auth.require_user),
         "notes",
     ])
     exam = clinical.create_exam(db, customer_id=cust_id,
-                                shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
+                                shop_id=visit.shop_id if visit
+                                else posted_shop_id(request, db, user, form.get("shop_id")),
+                                patient_id=visit.patient_id if visit else None,
                                 doctor_id=doctor_id,
                                 optometrist_id=optometrist_id,
                                 exam_date=exam_date, fields=fields)
+    if visit:
+        from ..services import visits
+        with txn() as t:
+            visits.link_exam(db, visit, exam, t)
     db.commit()
-    return redirect(f"/exams/{exam.id}")
+    return redirect(f"/visits/{visit.id}" if visit else f"/exams/{exam.id}")
 
 
 @router.get("/exams/{exam_id}")
@@ -178,7 +196,8 @@ def exam_view(exam_id: int, request: Request, user=Depends(auth.require_user),
                       ).scalars().all()
     return render(request, "exam_view.html", {
         "user": user, "exam": exam, "cust": cust, "doctor": doctor,
-        "optom": optom, "clrx": clrx,
+        "optom": optom, "clrx": clrx, "rx": clinical.prescription_of(db, exam.id),
+        "patient": db.get(Patient, exam.patient_id) if exam.patient_id else None,
         "page_title": f"Exam — {cust.name if cust else exam.id}",
     })
 
@@ -195,6 +214,9 @@ def exam_print(exam_id: int, request: Request, user=Depends(auth.require_user),
     return render(request, "rx_print.html", {
         "user": user, "exam": exam, "cust": cust, "doctor": doctor,
         "optom": optom,
+        "rx": clinical.prescription_of(db, exam.id),
+        "patient": db.get(Patient, exam.patient_id) if exam.patient_id else None,
+        "visit": db.execute(select(Visit).where(Visit.exam_id == exam.id)).scalars().first(),
         "exam_print": True,  # template uses global identity
         "page_title": "Prescription",
         "print_mode": True,
@@ -297,7 +319,6 @@ def lab_jobs(request: Request, user=Depends(auth.require_user),
     from ..models import SalesOrder
     oids = {j.order_id for j in rows if j.order_id}
     orders = {o.id: o for o in db.execute(select(SalesOrder).where(SalesOrder.id.in_(oids))).scalars()} if oids else {}
-    from ..models import Patient
     pids = {o.patient_id for o in orders.values() if o.patient_id}
     patients = {p.id: p for p in db.execute(select(Patient).where(Patient.id.in_(pids))).scalars()} if pids else {}
     return render(request, "lab_jobs.html", {

@@ -5,12 +5,16 @@
 {% set live = all_shops.values() | selectattr('active') | list %}
 <article class="req-card" id="req-{{ r.id }}">
   <header>
-    <b class="mono">{{ r.number }}</b>
+    <b class="mono">{{ r.number }}</b>{% if r.ref_no %} <span class="req-ref mono" title="Reference to check this order's status">{{ r.ref_no }}</span>{% endif %}
     <span class="badge {{ badge.get(r.status, 'muted') }}">{{ labels.get(r.status, r.status) }}</span>
     <span class="req-from"><b>{{ all_shops[r.shop_id].name if r.shop_id in all_shops else r.shop_id }}</b>
       {% if x.by %}<span class="muted small">· {{ x.by }}</span>{% endif %}</span>
     <span class="muted small">{{ r.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
   </header>
+  {% if r.status in ('pending', 'ordering', 'ordered', 'sent', 'received') %}
+  {% set at = {'pending': 0, 'ordering': 0, 'ordered': 1, 'sent': 1, 'received': 2}[r.status] %}
+  <ol class="lab-steps" aria-label="Progress">{% for st in ['Asked', 'Sent from a shop' if r.transfer_id else 'Ordered from supplier', 'Arrived at the shop'] %}<li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ st }}</li>{% endfor %}</ol>
+  {% endif %}
   {% if x.order %}
   <p class="req-for small">For sales order <b class="mono">{{ x.order.number }}</b>
     {% if x.customer %}· {{ x.customer.name }}{% if x.customer.phone %} <span class="muted mono">{{ x.customer.phone }}</span>{% endif %}{% endif %}

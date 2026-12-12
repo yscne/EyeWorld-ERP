@@ -247,7 +247,15 @@ async def tax_rate_edit(rate_id: int, request: Request,
             tr.code = code
         if name:
             tr.name = name
-        tr.rate = max(0.0, min(1.0, pct))
+        was, tr.rate = tr.rate, max(0.0, min(1.0, pct))
+        if abs(was - tr.rate) > 1e-9:
+            # products sold at this rate follow it
+            from ..models import Product
+            from ..services.sync_capture import capture
+            for p in db.execute(select(Product).where(Product.tax_rate_id == tr.id)).scalars():
+                if abs((p.tax_rate or 0) - was) < 1e-9:
+                    p.tax_rate = tr.rate
+                    capture(db, p, "update")
         kind = str(form.get("kind", tr.kind) or tr.kind)
         if kind in ("both", "output", "input"):
             tr.kind = kind

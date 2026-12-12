@@ -3,14 +3,15 @@ suppliers and moves stock between shops. Shops ask on Stock Requests."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import (Customer, Patient, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
+from ..models import (Customer, MaterialReturn, Patient, POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                       StockRequest, Supplier, Transfer, TransferLine, User)
 from ..services import notices
+from ..services import returns as returns_svc
 from ..services import stock_requests as req_svc
 from ..services.common import stock_by_shop
 from ..web import (parse_date, parse_lines_json, posted_shop_id, redirect, render, require_shop,
@@ -109,6 +110,8 @@ def head_office_page(request: Request, user=Depends(auth.require_perm("transfers
         "way_rows": _rows(db, [r for r in reqs if r.status in ("sent", "ordered")]),
         "done_rows": _rows(db, [r for r in reqs if r.status not in req_svc.ACTIVE + ("ordering",)][:30]),
         "moving": moving, "tr_lines": tr_lines,
+        "returns_waiting": db.execute(select(func.count(MaterialReturn.id)).where(
+            MaterialReturn.status == "pending")).scalar() or 0,
         "page_title": "Head Office"})
 
 
@@ -203,13 +206,20 @@ async def request_reject(rid: int, request: Request, user=Depends(auth.require_p
 
 # ------------------------------------------------------------- shop side
 @router.get("/stock-requests")
-def requests_page(request: Request, user=Depends(auth.require_perm("pos")),
+def requests_page(request: Request, ref: str = "", user=Depends(auth.require_perm("pos")),
                   db: Session = Depends(get_main_session)):
+    """ref: follow one order by its head office reference or order number."""
     stmt = select(StockRequest).order_by(StockRequest.id.desc()).limit(200)
     if user.shop_id:
         stmt = stmt.where(StockRequest.shop_id == user.shop_id)
+    found, direct = req_svc.track(db, ref, user.shop_id) if ref.strip() else ([], [])
+    reqs = found if ref.strip() else list(db.execute(stmt).scalars())
     return render(request, "stock_requests.html", {
-        "user": user, "rows": _rows(db, list(db.execute(stmt).scalars())),
+        "user": user, "rows": _rows(db, reqs), "ref": ref.strip(),
+        "direct": [{"po": po, "supplier": db.get(Supplier, po.supplier_id),
+                    "lines": [{"l": l, "p": db.get(Product, l.product_id)} for l in db.execute(
+                        select(POLine).where(POLine.po_id == po.id)).scalars()]} for po in direct],
+        "can_return": {r.id for r in reqs if r.status == "received" and returns_svc.returnable(db, r)},
         "labels": req_svc.STATUS_LABEL,
         "is_ho": req_svc.is_head_office_user(user),
         "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},

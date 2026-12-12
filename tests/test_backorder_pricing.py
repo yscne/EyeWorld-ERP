@@ -23,7 +23,7 @@ def _supplier() -> int:
 
 
 def _lens(sku: str, shop_id: int, qty: float, tax: float = 0.05) -> int:
-    pid = _stocked_product(sku, shop_id, qty)
+    pid = _stocked_product(sku, shop_id, qty, kind="lens")
     with get_sessionmaker("main")() as db:
         db.get(Product, pid).tax_rate = tax
         db.commit()

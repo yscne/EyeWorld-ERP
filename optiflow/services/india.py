@@ -105,22 +105,25 @@ def split_gst(tax_amount: float, seller_state: str, buyer_state: str) -> dict:
     return {"intra": False, "cgst": 0.0, "sgst": 0.0, "igst": tax_amount}
 
 
+def hsn_summary(lines, intra: bool, hsn_of=None) -> list[dict]:
+    """Taxable value and GST per HSN/SAC code and rate, as a tax invoice lists
+    them. lines: sale lines (the discount already includes the bill's)."""
+    rows: dict[tuple, dict] = {}
+    for ln in lines:
+        code = (getattr(ln, "hsn_code", "") or (hsn_of(ln) if hsn_of else "")) or "—"
+        rate = ln.tax_rate or 0.0
+        net = round((ln.qty or 0) * (ln.unit_price or 0) - (ln.discount or 0), 2)
+        row = rows.setdefault((code, rate), {"hsn": code, "rate": rate, "taxable": 0.0, "tax": 0.0})
+        row["taxable"] = round(row["taxable"] + net, 2)
+        row["tax"] = round(row["tax"] + round(net * rate, 2), 2)
+    for row in rows.values():
+        row.update(split_gst(row["tax"], "x", "x" if intra else "y"))
+    return sorted(rows.values(), key=lambda r: (r["hsn"], r["rate"]))
+
+
 def gst_line_rate(tax_rate: float) -> float:
     """GST rates are the same statutory slabs; tax_rate is a fraction (0.05, 0.12, 0.18, 0.28)."""
     return float(tax_rate or 0.0)
-
-
-def hsn_or_sac(product_kind: str) -> str:
-    """Default HSN/SAC per product kind (business can override per product)."""
-    return {
-        "frame": "9004",          # spectacles / frames
-        "lens": "9001",           # lenses unmounted
-        "contact_lens": "9001",
-        "solution": "3304",
-        "accessory": "9004",
-        "service": "9997",        # SAC services
-        "exam": "9993",           # medical services SAC
-    }.get(product_kind, "9004")
 
 
 # ------------------------------------------------------------------ fiscal year

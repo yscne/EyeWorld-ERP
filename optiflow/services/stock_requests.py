@@ -16,13 +16,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import (POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                       StockMove, StockRequest, StockRequestLine, Supplier, Transfer,
                       TransferLine)
 from .common import next_number, stock_map
+from .numbering import next_reference
 from .sync_capture import capture, txn
 
 OPEN = ("pending",)                       # waiting for the head office
@@ -89,6 +90,27 @@ def available_map(session: Session, shop_id: int) -> dict[int, float]:
 def lines_of(session: Session, req_id: int) -> list[StockRequestLine]:
     return list(session.execute(select(StockRequestLine).where(
         StockRequestLine.request_id == req_id).order_by(StockRequestLine.id)).scalars())
+
+
+def track(session: Session, code: str, shop_id: int | None) -> tuple[list[StockRequest], list[PurchaseOrder]]:
+    """What a branch asks about: a head office reference, or the number of the
+    request, sales order or purchase order. Purchases without a request are
+    the second list. shop_id: only that shop's."""
+    code = " ".join(str(code or "").split()).upper()
+    if not code:
+        return [], []
+    orders = select(SalesOrder.id).where(func.upper(SalesOrder.number) == code)
+    pos = select(PurchaseOrder.id).where(func.upper(PurchaseOrder.number) == code)
+    reqs = select(StockRequest).where(or_(func.upper(StockRequest.ref_no) == code, func.upper(StockRequest.number) == code,
+                                          StockRequest.order_id.in_(orders), StockRequest.po_id.in_(pos)))
+    direct = select(PurchaseOrder).where(
+        or_(func.upper(PurchaseOrder.ref_no) == code, PurchaseOrder.id.in_(pos), PurchaseOrder.sales_order_id.in_(orders)),
+        PurchaseOrder.status != "draft",
+        PurchaseOrder.id.not_in(select(StockRequest.po_id).where(StockRequest.po_id.is_not(None))))
+    if shop_id:
+        reqs, direct = reqs.where(StockRequest.shop_id == shop_id), direct.where(PurchaseOrder.shop_id == shop_id)
+    return (list(session.execute(reqs.order_by(StockRequest.id.desc()).limit(20)).scalars()),
+            list(session.execute(direct.order_by(PurchaseOrder.id.desc()).limit(20)).scalars()))
 
 
 def for_order(session: Session, order_id: int) -> list[StockRequest]:
@@ -180,7 +202,7 @@ def request_for_order(session: Session, order: SalesOrder, user_id: int | None,
     """Ask the head office for what the order's shop is short of (and the lines
     marked to be ordered), with a draft purchase order for head office to
     finish. None when nothing is needed."""
-    if order.status in ("completed", "cancelled"):
+    if order.status in ("completed", "cancelled") or order.disc_state in ("pending", "rejected"):
         return None
     session.flush()   # the order's own lines may not be written yet
     needs = order_needs(session, order)
@@ -285,8 +307,11 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
         capture(session, tr, "insert", t)
         _drop_draft(session, req, t)
         req.status, req.transfer_id, req.from_shop = "sent", tr.id, src.id
+        req.ref_no = next_reference(session, req.shop_id)
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
+    from . import notices
+    notices.sent(session, req, src, user_id)
     return tr
 
 
@@ -336,6 +361,7 @@ def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int
             draft.expected_date = expected or draft.expected_date
             draft.tracking_no = str(tracking or "").strip()[:80]
             draft.status, draft.sent_at = "submitted", datetime.utcnow()
+            draft.ref_no = next_reference(session, draft.shop_id)
             draft.created_by = user_id or draft.created_by
             capture(session, draft, "update", t)
         po = draft
@@ -354,7 +380,7 @@ def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int
                               for ln in lines],
                        note=f"Stock request {req.number}", expected=expected)
     with txn() as t:
-        req.status, req.po_id = "ordered", po.id
+        req.status, req.po_id, req.ref_no = "ordered", po.id, po.ref_no
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
     if not draft:

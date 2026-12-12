@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
                       Prescription, Product, Quotation, Receivable, Sale,
                       SaleLine, SalesOrder, SalesOrderLine)
-from . import accounting, pricing
+from . import accounting, discounts, pricing, visits
 from .sync_capture import capture, txn
+from .tax_categories import Lookup
 from .finance import next_number
+from .numbering import next_in_series, shop_prefix
 
 
 def _fnum(v):
@@ -189,6 +191,8 @@ def make_lab_job(session: Session, order: SalesOrder, lab_name: str = "in-store"
         raise ValueError("a lab job needs a customer on the order")
     if order.status == "cancelled":
         raise ValueError("order is cancelled")
+    if discounts.hold_reason(order):
+        raise ValueError(f"the order cannot go to the lab: {discounts.hold_reason(order)}")
     existing = order_lab_job(session, order.id)
     if existing and existing.status != "cancelled":
         return existing
@@ -225,9 +229,10 @@ def set_lab_status(session: Session, job: LabJob, status: str) -> LabJob:
     return job
 
 
-def next_order_number(session: Session) -> str:
-    """The number the next sales order will get (shown on the empty form)."""
-    return next_number(session, SalesOrder, "SO")
+def next_order_number(session: Session, shop_id: int | None) -> str:
+    """The shop's next order ID, e.g. MAL-00012: it starts with the shop and
+    each shop counts on its own (also shown on the empty form)."""
+    return next_in_series(session, SalesOrder.number, shop_prefix(session, shop_id) + "-")
 
 
 def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
@@ -235,6 +240,7 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
     the line's own discount (percent or amount) plus its share of the order
     discount, so the order discount lowers the tax too."""
     rows = []
+    look = Lookup(session)
     for ln in lines:
         pid = ln.get("product_id")
         qty = float(ln.get("qty", 0) or 0)
@@ -249,6 +255,9 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
                 else (p.tax_rate if p else 0.0))
         pct = _fnum(ln.get("disc_pct")) or 0.0
         disc = pricing.line_discount(qty, price, pct, ln.get("discount"))
+        if p and not look.has_power(p):
+            # frames, cases and the like have no eye side or power
+            ln = {k: v for k, v in ln.items() if not k.startswith("rx_")}
         rows.append((ln, p, pid, qty, price, rate, pct, disc))
     shares = pricing.spread_bill_discount(
         [r[3] * r[4] - r[7] for r in rows], order.discount or 0.0)
@@ -266,7 +275,7 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
             colour=(ln.get("colour", "") or (p.colour if p else ""))[:40],
             size=(ln.get("size", "") or (p.size if p else ""))[:20],
             barcode=(ln.get("barcode", "") or (p.barcode if p else ""))[:40],
-            hsn_code=(ln.get("hsn_code", "") or (p.hsn_code if p else ""))[:12],
+            hsn_code=(ln.get("hsn_code", "") or look.hsn(p))[:12],
             rx_eye=str(ln.get("rx_eye", "") or "")[:4],
             rx_sph=_fnum(ln.get("rx_sph")),
             rx_cyl=_fnum(ln.get("rx_cyl")),
@@ -300,8 +309,11 @@ def create_sales_order(
     discount: float = 0.0, note: str = "",
     prescription_id: int | None = None, lab_name: str | None = None,
     order_date: datetime | None = None, patient_id: int | None = None,
+    seller_id: int | None = None, consultant_id: int | None = None, user=None,
 ) -> SalesOrder:
-    """lab_name: when given, a lab job is made for the order (needs a customer)."""
+    """user: when given, their discount limit applies; an order above it is
+    saved but held until the discount is approved.
+    lab_name: when given, a lab job is made for the order (needs a customer)."""
     if not lines:
         raise ValueError("no lines")
     if prescription_id:
@@ -315,9 +327,10 @@ def create_sales_order(
         raise ValueError("the order date cannot be in the future")
     with txn() as t:
         order = SalesOrder(
-            number=next_order_number(session), patient_id=patient_id,
+            number=next_order_number(session, shop_id), patient_id=patient_id,
             shop_id=shop_id, customer_id=customer_id, quotation_id=quotation_id,
             prescription_id=prescription_id or None, expected_date=expected_date, discount=round(discount, 2),
+            seller_id=seller_id, consultant_id=consultant_id,
             note=note, created_by=user_id, created_at=when, order_date=order_date or when,
             status="open",
         )
@@ -329,8 +342,14 @@ def create_sales_order(
             if q:
                 q.status = "won"
         capture(session, order, "insert", t)
+        held = discounts.judge_order(session, order, user) if user is not None else False
         if lab_name is not None:
-            make_lab_job(session, order, lab_name, t)
+            if held:
+                order.lab_wait = (lab_name or "in-store")[:80]
+                capture(session, order, "update", t)
+            else:
+                make_lab_job(session, order, lab_name, t)
+        visits.order_made(session, order, t)
     return order
 
 
@@ -357,6 +376,7 @@ def update_sales_order(
     session: Session, order: SalesOrder, *, lines: list[dict], user_id: int | None = None,
     customer_id: int | None = None, expected_date=None, order_date: datetime | None = None,
     prescription_id: int | None = None, patient_id: int | None = None, note: str | None = None,
+    seller_id: int | None = None, consultant_id: int | None = None, user=None,
 ) -> SalesOrder:
     """Replace a saved order's lines and header. Its waiting back-order request
     and draft PO are withdrawn; the caller raises fresh ones for the new lines."""
@@ -375,6 +395,7 @@ def update_sales_order(
         # the advance belongs to the customer who paid it
         raise ValueError("an advance is held on this order — refund it before changing the customer")
     from .stock_requests import OPEN, _drop_draft, for_order
+    before, was = discounts.deal(session, order), order.disc_state or ""
     with txn() as t:
         for req in for_order(session, order.id):
             if req.status in OPEN:
@@ -392,11 +413,14 @@ def update_sales_order(
             order.order_date = order_date
         order.prescription_id = prescription_id or None
         order.patient_id = patient_id
+        order.seller_id, order.consultant_id = seller_id, consultant_id
         if note is not None:
             order.note = note
         order.discount = 0.0   # the old order discount now sits in the line discounts
         _add_lines(session, order, lines)
         capture(session, order, "update", t)
+        if user is not None:
+            discounts.judge_order(session, order, user, before=before, was=was)
     return order
 
 
@@ -415,12 +439,13 @@ def order_for_pos_sale(session: Session, sale: Sale,
     when = sale.created_at or datetime.utcnow()
     with txn() as t:
         order = SalesOrder(
-            number=next_order_number(session), shop_id=sale.shop_id,
+            number=next_order_number(session, sale.shop_id), shop_id=sale.shop_id,
             customer_id=sale.customer_id, prescription_id=sale.prescription_id,
             status="completed", delivery_status="delivered",
             order_date=when, delivered_at=when, created_at=when,
             discount=round(sale.discount or 0.0, 2), tax=round(sale.tax or 0.0, 2),
             total=round(sale.total or 0.0, 2), amount_paid=round(sale.total or 0.0, 2),
+            seller_id=sale.seller_id, consultant_id=sale.consultant_id,
             note=f"{POS_NOTE}{sale.number}",
             created_by=user_id or sale.cashier_id or None,
         )
@@ -442,7 +467,7 @@ def order_for_pos_sale(session: Session, sale: Sale,
                 colour=((p.colour if p else "") or "")[:40],
                 size=((p.size if p else "") or "")[:20],
                 barcode=((p.barcode if p else "") or "")[:40],
-                hsn_code=((p.hsn_code if p else "") or "")[:12],
+                hsn_code=(ln.hsn_code or "")[:12],
                 rx_eye=ln.rx_eye or "", rx_sph=ln.rx_sph, rx_cyl=ln.rx_cyl,
                 rx_axis=ln.rx_axis, rx_add=ln.rx_add,
             ))
@@ -637,6 +662,8 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
         raise ValueError("order not found")
     if order.status in ("cancelled", "completed"):
         raise ValueError(f"order is {order.status}")
+    if discounts.hold_reason(order):
+        raise ValueError(f"this order cannot be delivered: {discounts.hold_reason(order)}")
     when = when or datetime.utcnow()
     with txn() as t:
         lines = session.execute(select(SalesOrderLine)
@@ -651,7 +678,7 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
             pro_disc = round((ln.discount or 0.0) * (q / ln.qty), 2) if ln.qty else 0.0
             items.append({"product_id": ln.product_id, "qty": q,
                           "unit_price": ln.unit_price, "discount": pro_disc,
-                          "tax_rate": ln.tax_rate,
+                          "tax_rate": ln.tax_rate, "hsn_code": ln.hsn_code,
                           "rx": {"eye": ln.rx_eye, "sph": ln.rx_sph,
                                  "cyl": ln.rx_cyl, "axis": ln.rx_axis,
                                  "add": ln.rx_add},
@@ -667,7 +694,8 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
         sale = sales_svc.create_sale(
             session, shop_id=order.shop_id, cashier_id=user_id or 0, items=items,
             payments=[], customer_id=order.customer_id, discount=head_disc,
-            when=when,
+            when=when, seller_id=order.seller_id, consultant_id=order.consultant_id,
+            prescription_id=order.prescription_id,
         )
         sale.order_id = order.id
         # consume advance balance against this invoice
@@ -695,6 +723,7 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
                 capture(session, job, "update", t)
         else:
             order.status, order.delivery_status = "partial", "partial"
+        visits.order_changed(session, order, t)
         order.amount_paid = round((order.amount_paid or 0) + sale.total, 2)
         capture(session, order, "update", t)
     return sale
@@ -712,6 +741,8 @@ def cancel_order(session: Session, order_id: int, user_id: int | None = None) ->
         raise ValueError("order has deliveries — refund the invoice instead")
     with txn() as t:
         order.status = "cancelled"
+        visits.order_changed(session, order, t)
+        discounts.drop_requests(session, order, t)
         job = order_lab_job(session, order.id)
         if job and job.status != "delivered":
             job.status = "cancelled"

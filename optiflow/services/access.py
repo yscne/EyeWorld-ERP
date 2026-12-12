@@ -78,13 +78,14 @@ def default_allowed(role: str, path: str) -> bool:
 
 # Admin-only screens (route guards also enforce this; the baseline keeps the
 # links out of non-admin sidebars and the matrix defaults honest).
-_ADMIN_ONLY_PATHS: set[str] = {"/settings", "/access", "/portability", "/audit", "/backup"}
+_ADMIN_ONLY_PATHS: set[str] = {"/settings", "/tax-categories", "/access", "/portability", "/audit", "/backup"}
 
 # Screens whose route guard accepts ANY of several permissions (mirrors the
 # router's own has_perm checks) — e.g. the damage register is open to
 # inventory *or* accounting roles for viewing/closing.
 _MULTI_PERM_PATHS: dict[str, tuple[str, ...]] = {
     "/inventory/damages": ("inventory", "accounting"),
+    "/returns": ("pos", "transfers"),
 }
 
 
@@ -93,7 +94,7 @@ _PERM_HINTS: list[tuple[str, str]] = [
     ("/credit-notes", "pos"), ("/advances", "pos"), ("/inventory", "inventory"),
     ("/products", "inventory"), ("/counts", "inventory"), ("/reorder", "inventory"), ("/purchasing", "purchasing"),
     ("/suppliers", "purchasing"), ("/procurement", "purchasing"),
-    ("/transfers/new", "transfers"), ("/transfers", "inventory"), ("/head-office", "transfers"), ("/stock-requests", "pos"), ("/customers", "crm"), ("/clinic", "crm"),
+    ("/transfers/new", "transfers"), ("/transfers", "inventory"), ("/head-office", "transfers"), ("/stock-requests", "pos"), ("/customers", "crm"), ("/visits", "crm"), ("/clinic", "crm"),
     ("/exams", "crm"), ("/crm", "crm"), ("/accounting", "accounting"),
     ("/expenses", "accounting"), ("/payroll", "hr"), ("/staff", "hr"),
     ("/hr", "hr"), ("/freelancers", "hr"), ("/assets", "assets"),

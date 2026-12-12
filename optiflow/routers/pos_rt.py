@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import Brand, Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Shop, Staff, StockMove
+from ..services import customers as cust_svc, discounts
 from ..services import sales as sales_svc
 from ..web import (render, redirect, parse_lines_json, selling_shops,
                    current_shop_id, posted_shop_id, require_shop)
@@ -45,10 +46,6 @@ def pos_home(request: Request, user=Depends(auth.require_user),
     cust = db.get(Customer, customer_id) if customer_id else None
     if cust is not None and not cust.active:
         cust = None
-    sellers = db.execute(
-        select(Staff).where(Staff.active == True,  # noqa: E712
-                            Staff.role.in_(["sales", "manager", "optometrist"]))
-        .order_by(Staff.name)).scalars().all()
     promoters = db.execute(
         select(Freelancer).where(Freelancer.active == True)  # noqa: E712
         .order_by(Freelancer.name)).scalars().all()
@@ -60,7 +57,8 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         "user": user, "products": products,
         "cust": ({"id": cust.id, "name": cust.name, "phone": cust.phone or "",
                   "pts": int(cust.loyalty_points or 0)} if cust else None),
-        "sellers": sellers, "promoters": promoters,
+        **sales_svc.sale_team(db), "promoters": promoters,
+        "disc_limit": discounts.limit_for(user),
         "shops": shops, "shop_id": current_shop_id(request, shops),
         "stock": stock,
         "services": [p.id for p in products if p.kind == "service"],
@@ -114,8 +112,17 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
                                 phone=digits, source="walk_in")
                 db.add(cust)
                 db.flush()
+                cust_svc.holder_patient(db, cust)
                 customer_id = cust.id
     disc_amt = float(payload.get("discount", 0) or 0)
+    try:
+        # loyalty points are the customer's own money, so they are added after this
+        discounts.use_cart_approval(db, shop_id=shop_id, items=items, bill_discount=disc_amt, user=user)
+        seller_id = sales_svc.staff_pick(db, payload.get("seller_id"))
+        consultant_id = sales_svc.staff_pick(db, payload.get("consultant_id"))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(403, str(e)[:1].upper() + str(e)[1:] + ".")
     redeem_pts = int(payload.get("redeem_points", 0) or 0)
     redeem_used = 0
     if redeem_pts > 0 and customer_id:
@@ -132,7 +139,7 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
         customer_id=customer_id,
         prescription_id=payload.get("prescription_id") or None,
         discount=disc_amt,
-        seller_id=payload.get("seller_id") or None,
+        seller_id=seller_id, consultant_id=consultant_id,
         freelancer_id=payload.get("freelancer_id") or None,
     )
     if redeem_used > 0 and sale.customer_id:
@@ -143,8 +150,59 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     # every till sale is also listed under Sales Orders, already delivered
     from ..services import orders as order_svc
     order_svc.order_for_pos_sale(db, sale, user.id)
+    from ..services import visits
+    visits.sold(db, sale.customer_id, sale.shop_id)
     db.commit()
     return redirect(f"/pos/receipt/{sale.id}")
+
+
+@router.post("/api/pos/discount-approval")
+async def pos_ask_discount(request: Request, user=Depends(auth.require_user),
+                           db: Session = Depends(get_main_session)):
+    """The till asks for a discount above the cashier's limit."""
+    if not auth.has_perm(user, "pos"):
+        raise HTTPException(403, "no POS permission")
+    try:
+        payload = await request.json()
+        shop_id = posted_shop_id(request, db, user, payload.get("shop_id"))
+        req = discounts.ask_for_cart(db, shop_id=shop_id, items=payload.get("items") or [],
+                                     bill_discount=float(payload.get("discount") or 0), user=user)
+    except (ValueError, TypeError, AttributeError) as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    db.commit()
+    return {"id": req.id, "status": req.status, "pct": req.amount,
+            "who": discounts.APPROVER_NAME[discounts.approver(req.amount)]}
+
+
+@router.get("/api/pos/discount-approval/{rid}")
+def pos_discount_answer(rid: int, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    from ..models import ApprovalRequest
+    req = db.get(ApprovalRequest, rid)
+    if not req or req.requested_by != user.id:
+        raise HTTPException(404)
+    return {"status": req.status}
+
+
+def _hsn_of(db: Session, lines) -> dict[int, str]:
+    """HSN/SAC printed for each sale line: the one it was billed with, or for
+    bills from before that was kept, the product's."""
+    from ..services.tax_categories import Lookup
+    look = Lookup(db)
+    return {l.id: l.hsn_code or look.hsn(db.get(Product, l.product_id)) for l in lines}
+
+
+def _bill_people(db: Session, sale: Sale) -> dict:
+    """Who the bill is for and who served them."""
+    from ..models import Patient, SalesOrder
+    order = db.get(SalesOrder, sale.order_id) if sale.order_id else None
+    patient = db.get(Patient, order.patient_id) if order and order.patient_id else None
+    if patient is None and sale.customer_id:
+        patient = db.execute(select(Patient).where(Patient.customer_id == sale.customer_id, Patient.relation == "self",
+                                                   Patient.active == True).limit(1)).scalar_one_or_none()  # noqa: E712
+    return {"order": order, "patient": patient,
+            "seller": db.get(Staff, sale.seller_id) if sale.seller_id else None,
+            "consultant": db.get(Staff, sale.consultant_id) if sale.consultant_id else None}
 
 
 def _item_labels(db: Session, product_ids) -> dict[int, str]:
@@ -174,13 +232,15 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     from ..models import Customer
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
     orig_sale = db.get(Sale, sale.ref_sale_id) if sale.ref_sale_id else None
-    from ..services.india import split_gst, words_inr
+    from ..services.india import hsn_summary, split_gst, words_inr
     from ..services.orders import sale_due
     pname_map = _item_labels(db, [l.product_id for l in lines])
     shop = db.get(Shop, sale.shop_id)
     gross = round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2)
     seller_state = (shop.state if shop else "") or "Kerala"
     buyer_state = (getattr(customer, "state", "") or "") if customer else ""
+    gst = split_gst(sale.tax or 0, seller_state, buyer_state or seller_state)
+    hsn_of = _hsn_of(db, lines)
     paid = round(sum(p.amount for p in pays if p.method != "credit"), 2)
     due = sale_due(db, sale)
     advance_used = (round(max((sale.total or 0) - due - paid, 0), 2)
@@ -192,7 +252,8 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
         # discount = everything between the price list and the taxable value
         # (line discounts plus the bill discount, old sales included)
         "gross": gross, "disc_total": round(max(gross - (sale.subtotal or 0), 0), 2),
-        "gst": split_gst(sale.tax or 0, seller_state, buyer_state or seller_state),
+        "gst": gst, "hsn_of": hsn_of, "hsn_rows": hsn_summary(lines, gst["intra"], lambda l: hsn_of[l.id]),
+        **_bill_people(db, sale),
         # what advances covered is neither a payment here nor still owed
         "advance_used": advance_used, "balance": due,
         "total_words": words_inr(sale.total or 0),
@@ -212,22 +273,29 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
     products = {p.id: p for p in db.execute(
         select(Product).where(Product.id.in_({l.product_id for l in lines}))).scalars()}
     labels = _item_labels(db, products)
+    hsn_of = _hsn_of(db, lines)
     rows = []
     for i, l in enumerate(lines, 1):
         p = products.get(l.product_id)
         rows.append({"no": i, "l": l, "product": p, "label": labels.get(l.product_id, ""),
-                     "hsn": (p.hsn_code if p else "") or "",
+                     "hsn": hsn_of[l.id],
                      "barcode": (p.barcode if p else "") or (l.note or ""),
                      "category": ((p.category.name if p and p.category else '') or '')})
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
-    from ..services.india import words_inr as number_to_words
+    from ..services.india import hsn_summary, split_gst, words_inr as number_to_words
+    shop = db.get(Shop, sale.shop_id)
+    seller_state = (shop.state if shop else "") or "Kerala"
+    buyer_state = (customer.state if customer else "") or seller_state
+    gst = split_gst(sale.tax or 0, seller_state, buyer_state)
     from ..services.orders import sale_due
     return render(request, "sale_invoice_print.html", {
         "user": user, "sale": sale, "rows": rows, "payments": pays,
         "customer": customer,
         "paid_amount": round(sale.total - sale_due(db, sale), 2),
         "total_words": number_to_words(sale.total),
-        "shop": db.get(Shop, sale.shop_id),
+        "shop": shop, "gst": gst, "place_of_supply": buyer_state,
+        "hsn_rows": hsn_summary(lines, gst["intra"], lambda l: hsn_of[l.id]),
+        **_bill_people(db, sale),
         "gross": round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2),
         "page_title": f"Tax Invoice {sale.number}",
     })

@@ -4,6 +4,7 @@
   <span class="sub mono">{{ cust.code or '' }}{% if cust.birth_date %} · {{ cust.birth_date|age }}{% endif %}{% if cust.phone %} · {{ cust.phone }}{% endif %}</span>
   <a class="btn sm secondary" href="/customers/{{ cust.id }}/edit">✎ Edit</a>
   <a class="btn sm primary" href="/orders/new?customer_id={{ cust.id }}">+ New Order</a>
+  <a class="btn sm secondary" href="/visits?customer_id={{ cust.id }}">+ Visit</a>
   <a class="btn sm secondary" href="/exams/new?customer_id={{ cust.id }}">+ Eye Exam</a>
   <a class="btn sm secondary" href="/prescriptions/new?customer_id={{ cust.id }}">+ Prescription</a>
   <a class="btn sm secondary" href="/quotations/new?customer_id={{ cust.id }}">+ Quotation</a>
@@ -24,9 +25,9 @@
 <div class="card" id="patients">
   <h3>Patients on this account</h3>
   <p class="muted small">Everyone who books with this phone number — children, parents and others.</p>
-  <table class="tbl"><thead><tr><th>Name</th><th>Relation</th><th>Age</th><th>DOB</th></tr></thead><tbody>
+  <table class="tbl"><thead><tr><th>MRD number</th><th>Name</th><th>Relation</th><th>Age</th><th>DOB</th></tr></thead><tbody>
   {% for pt in patients %}
-  <tr><td><b>{{ pt.name }}</b></td><td>{{ pt.relation_label }}</td>
+  <tr><td class="mono"><b>{{ pt.mrd or "—" }}</b></td><td><b>{{ pt.name }}</b></td><td>{{ pt.relation_label }}</td>
       <td>{{ (pt.age ~ ' yrs') if pt.age is not none else '—' }}</td>
       <td class="muted">{{ pt.dob[8:10] ~ '/' ~ pt.dob[5:7] ~ '/' ~ pt.dob[:4] if pt.dob else '—' }}</td></tr>
   {% endfor %}
@@ -47,9 +48,9 @@
   <div class="card">
     <h3>Prescriptions</h3>
     {% if rx %}
-    <table class="tbl"><thead><tr><th>Date</th><th>Patient</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
+    <table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Patient</th><th>R (SPH/CYL/AX)</th><th>L (SPH/CYL/AX)</th><th>PD</th></tr></thead><tbody>
     {% for p in rx %}
-    <tr><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}
+    <tr><td class="mono">{{ p.number or "—" }}</td><td class="muted">{{ p.issued_on.strftime('%d/%m/%Y') if p.issued_on }}
       <br><a class="small" href="/orders/new?customer_id={{ cust.id }}&amp;prescription_id={{ p.id }}" title="New sales order made to this prescription">+ Order</a></td>
       <td>{{ pnames.get(p.patient_id, cust.name if not p.patient_id else '—') }}</td>
       <td class="mono">{{ p.right_sphere }} / {{ p.right_cylinder }} / {{ p.right_axis }}</td>

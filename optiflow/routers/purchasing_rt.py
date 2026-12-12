@@ -76,6 +76,8 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
         db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")), supplier_id=int(raw_sup),
         user_id=user.id, lines=lines, note=form.get("note", ""),
     )
+    from ..services import notices
+    notices.po_sent(db, po, None, user.id)
     db.commit()
     return redirect(f"/purchasing/{po.id}")
 

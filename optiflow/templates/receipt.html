@@ -29,6 +29,10 @@
     <tr><td>No</td><td class="r"><b>{{ sale.number }}</b></td></tr>
     <tr><td>Date</td><td class="r">{{ sale.created_at.strftime('%d/%m/%Y %H:%M') }}</td></tr>
     <tr><td>Customer</td><td class="r">{% if customer %}{{ customer.name }}{% if customer.phone %}<br>{{ customer.phone }}{% endif %}{% else %}Walk-in{% endif %}</td></tr>
+    {% if patient %}<tr><td>MRD No</td><td class="r">{{ patient.mrd_no }}{% if not customer or patient.name != customer.name %}<br>{{ patient.name }}{% endif %}</td></tr>{% endif %}
+    {% if order %}<tr><td>Order</td><td class="r">{{ order.number }}</td></tr>{% endif %}
+    {% if seller %}<tr><td>Salesman</td><td class="r">{{ seller.name }}</td></tr>{% endif %}
+    {% if consultant %}<tr><td>Lens consultant</td><td class="r">{{ consultant.name }}</td></tr>{% endif %}
     {% if orig_sale %}<tr><td>Refund of</td><td class="r">{{ orig_sale.number or ('#' ~ orig_sale.id) }}</td></tr>{% endif %}
   </table>
   <div class="rcpt-rule"></div>
@@ -37,6 +41,7 @@
     <tbody>
     {% for l in lines %}
       <tr class="rcpt-name"><td colspan="5">{{ pname_map[l.product_id] if pname_map and l.product_id in pname_map else 'Item #' ~ l.product_id }}</td></tr>
+      <tr><td colspan="5" class="rcpt-rx">HSN {{ hsn_of[l.id] or '—' }} · GST {{ '%g'|format((l.tax_rate or 0) * 100) }}%</td></tr>
       <tr><td></td><td class="r">{{ '%g'|format(l.qty) }}</td><td class="r">{{ '%.2f'|format(l.unit_price) }}</td>
           <td class="r">{{ '%.2f'|format(l.discount) if l.discount else '-' }}</td>
           <td class="r">{{ '%.2f'|format(l.qty * l.unit_price - l.discount) }}</td></tr>
@@ -68,6 +73,12 @@
     {% if advance_used > 0.009 %}<tr><td>Advance used</td><td class="r">{{ '%.2f'|format(advance_used) }}</td></tr>{% endif %}
     {% if balance > 0.009 %}<tr><td><b>Balance due</b></td><td class="r"><b>{{ '%.2f'|format(balance) }}</b></td></tr>{% endif %}
   </table>
+  {% if hsn_rows %}
+  <div class="rcpt-rule"></div>
+  <table class="rcpt-lines rcpt-hsn">
+    <thead><tr><th>HSN</th><th class="r">GST%</th><th class="r">Taxable</th>{% if gst.intra %}<th class="r">CGST</th><th class="r">SGST</th>{% else %}<th class="r">IGST</th>{% endif %}</tr></thead>
+    <tbody>{% for h in hsn_rows %}<tr><td>{{ h.hsn }}</td><td class="r">{{ '%g'|format(h.rate * 100) }}</td><td class="r">{{ '%.2f'|format(h.taxable) }}</td>{% if gst.intra %}<td class="r">{{ '%.2f'|format(h.cgst) }}</td><td class="r">{{ '%.2f'|format(h.sgst) }}</td>{% else %}<td class="r">{{ '%.2f'|format(h.igst) }}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table>{% endif %}
   <div class="rcpt-words">{{ total_words }}</div>
   <div class="rcpt-rule"></div>
   <div class="rcpt-thanks">Thank you, visit again!</div>

@@ -13,6 +13,7 @@ from ..models import (Customer, Payment, Product, Receivable, Sale, SaleLine,
 from . import accounting, pricing
 from .common import next_number, stock_on_hand
 from .sync_capture import capture, txn
+from .tax_categories import Lookup
 
 
 def _branch_code(session: Session) -> str:
@@ -53,12 +54,13 @@ def create_sale(
     when: datetime | None = None,      # backdating for imports/demo data
     seller_id: int | None = None,      # staff salesperson for attribution
     freelancer_id: int | None = None,  # external promoter for attribution
+    consultant_id: int | None = None,  # lens consultant who helped the customer
 ) -> Sale:
     with txn() as t:
         sale = Sale(
             shop_id=shop_id, cashier_id=cashier_id, customer_id=customer_id,
             prescription_id=prescription_id, ref_sale_id=ref_sale_id,
-            seller_id=seller_id, freelancer_id=freelancer_id,
+            seller_id=seller_id, freelancer_id=freelancer_id, consultant_id=consultant_id,
             created_at=when or datetime.utcnow(),
             number=next_number(session, Sale, _branch_code(session).upper()),
         )
@@ -80,6 +82,7 @@ def create_sale(
             pr = float(it.get("unit_price", p.price))
             nets.append(max(q * pr - float(it.get("discount", 0.0)), 0.0))
         shares = pricing.spread_bill_discount(nets, discount)
+        hsn = Lookup(session)
         for it, p, share in zip(items, prods, shares):
             qty = float(it.get("qty", 1))
             price = float(it.get("unit_price", p.price))
@@ -100,6 +103,7 @@ def create_sale(
                 tax_rate=rate, unit_cost=unit_cost,
                 serial_id=it.get("serial_id"),
                 note=str(it.get("note", "") or "")[:160],
+                hsn_code=(str(it.get("hsn_code") or "") or hsn.hsn(p))[:12],
                 **_rx_fields(it.get("rx")),
             )
             session.add(_sl)
@@ -249,6 +253,33 @@ def create_sale(
     return sale
 
 
+SALESMAN_ROLES = ("sales", "manager", "consultant", "optometrist")
+CONSULTANT_ROLES = ("consultant", "optometrist", "sales", "manager")
+
+
+def sale_team(session: Session) -> dict:
+    """Staff to pick as salesman and as lens consultant."""
+    from ..models import Staff
+    rows = session.execute(select(Staff).where(Staff.active == True)  # noqa: E712
+                           .order_by(Staff.name)).scalars().all()
+    return {"sellers": [s for s in rows if s.role in SALESMAN_ROLES],
+            # people whose job it is come first
+            "consultants": sorted((s for s in rows if s.role in CONSULTANT_ROLES),
+                                  key=lambda s: s.role not in ("consultant", "optometrist"))}
+
+
+def staff_pick(session: Session, raw) -> int | None:
+    """A staff member chosen on a form; blank is none."""
+    from ..models import Staff
+    raw = str(raw if raw is not None else "").strip()
+    if not raw or raw in ("0", "None"):
+        return None
+    st = session.get(Staff, int(raw)) if raw.isdigit() else None
+    if not st:
+        raise ValueError("pick the salesman or lens consultant again")
+    return st.id
+
+
 def _move_cost(session: Session, product: Product, shop_id: int, qty: float) -> float:
     """Cost for outgoing qty: last known unit cost from ledger, fallback avg."""
     from sqlalchemy import select
@@ -336,7 +367,7 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
         items = [
             {"product_id": l.product_id, "qty": l.qty, "unit_price": l.unit_price,
              "discount": l.discount, "tax_rate": l.tax_rate,
-             "unit_cost": l.unit_cost, "serial_id": l.serial_id}
+             "unit_cost": l.unit_cost, "serial_id": l.serial_id, "hsn_code": l.hsn_code}
             for l in session.execute(
                 select(SaleLine).where(SaleLine.sale_id == sale_id)
             ).scalars()
@@ -369,6 +400,7 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
                 sale_id=refund.id, product_id=p.id, qty=qty,
                 unit_price=price, discount=line_disc, tax_rate=rate,
                 unit_cost=unit_cost, serial_id=it.get("serial_id"),
+                hsn_code=(str(it.get("hsn_code") or "") or Lookup(session).hsn(p))[:12],
             ))
             if not is_service:
                 session.add(StockMove(

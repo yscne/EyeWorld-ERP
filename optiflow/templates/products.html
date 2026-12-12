@@ -5,13 +5,13 @@
 "Edit" to change description, cost, tax or the minimum stock level; use "Update price"
 for quick price/cost changes (both are captured to the sync ledger).</p>
 <div class="card">
-<table class="tbl"><thead><tr><th></th><th>SKU</th><th>Name</th><th>Kind</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th></th><th>SKU</th><th>Name</th><th>Category</th><th>HSN</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
 {% for p in rows %}
 <tr>
   <td><img class="pimg-thumb" src="{{ pimg(p.sku, p.kind) }}" alt="{{ p.name }}"></td>
   <td class="mono">{{ p.sku }}</td><td>{{ p.name }}
     {% if not p.active %}<span class="badge muted">inactive</span>{% endif %}</td>
-  <td><span class="badge muted">{{ p.kind }}</span></td>
+  <td>{% if p.category %}<span class="badge muted">{{ p.category.name }}</span>{% else %}<span class="badge warn">no category</span>{% endif %}</td><td class="mono">{{ look.hsn(p) or '—' }}</td>
   <td class="num">{{ qty.get(p.id, 0) }}</td>
   <td class="num">{{ p.cost|money }}</td><td class="num">{{ p.price|money }}</td>
   <td class="num">{{ (p.tax_rate * 100)|round(0)|int }}%</td>
@@ -28,7 +28,7 @@ for quick price/cost changes (both are captured to the sync ledger).</p>
     <button class="btn sm ghost" onclick='open3d({{ p.id }}, {{ p.name | tojson }})'>◈ 3D</button>
     {% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="11" class="empty">No products yet — add your first one below.</td></tr>
+{% else %}<tr><td colspan="12" class="empty">No products yet — add your first one below.</td></tr>
 {% endfor %}
 </tbody></table>
 <h3 class="mt">Add product</h3>
@@ -38,11 +38,10 @@ for quick price/cost changes (both are captured to the sync ledger).</p>
   <div class="field"><label>Name *</label><input name="name" required></div>
   <div class="field"><label>Manufacturer</label><input name="brand" list="brandList" autocomplete="off" placeholder="pick or type new">
     <datalist id="brandList">{% for b in brands %}<option value="{{ b.name }}">{% endfor %}</datalist></div>
-  <div class="field"><label>Kind</label>
-    <select name="kind"><option>frame</option><option>lens</option><option>contact_lens</option><option>solution</option><option>accessory</option><option>service</option></select></div>
+  <div class="field"><label>Category *</label>
+    <select name="category_id" required><option value="">Choose…</option>{% for c in look.active if c.kind %}<option value="{{ c.id }}">{{ c.name }}{% if look.tax(c) is not none %} · GST {{ '%g'|format(look.tax(c) * 100) }}%{% endif %}</option>{% endfor %}</select></div>
   <div class="field"><label>Cost</label><input name="cost" type="number" step="0.01" value="0" min="0"></div>
   <div class="field"><label>Price</label><input name="price" type="number" step="0.01" value="0" min="0"></div>
-  <div class="field"><label>Tax (fraction)</label><input name="tax_rate" type="number" step="0.01" value="0.15" min="0" max="1"></div>
   <div class="field"><label>Serial-tracked</label><select name="track_serial"><option value="">no</option><option value="on">yes</option></select></div>
   <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
 </form>

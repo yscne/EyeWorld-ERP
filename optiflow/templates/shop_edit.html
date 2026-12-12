@@ -10,6 +10,9 @@
       <div class="field"><label for="sPhone">Phone</label>
         <input id="sPhone" name="phone" type="tel" maxlength="40" value="{{ shop.phone or '' }}"></div>
     </div>
+    <div class="field"><label for="sPre">Order IDs of this branch start with</label>
+      <input id="sPre" name="order_prefix" class="mono" maxlength="6" pattern="[A-Za-z][A-Za-z0-9]{1,5}" style="max-width:140px;text-transform:uppercase" value="{{ prefix }}" title="2 to 6 letters or digits, beginning with a letter">
+      <div class="muted small">Taken from the branch name, so the next orders read {{ prefix }}-00001, {{ prefix }}-00002… Orders already made keep their IDs.</div></div>
     <div class="field"><label for="sAddr">Address / place</label>
       <input id="sAddr" name="address" maxlength="200" value="{{ shop.address or '' }}" placeholder="Building, road, town, PIN"></div>
     <div class="form-row">

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% macro power(prefix, get, va=none) %}
+<table class="tbl visit-power"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th>{% if va %}<th>Vision</th><th>Pressure</th>{% endif %}</tr></thead><tbody>
+  {% for eye, name in [('od', 'Right'), ('os', 'Left')] %}<tr><th>{{ name }}</th>
+    {% for f, step, lbl in [('sphere', '0.25', 'SPH'), ('cylinder', '0.25', 'CYL'), ('axis', '1', 'axis'), ('add', '0.25', 'add')] %}<td><input type="number" step="{{ step }}" name="{{ eye }}_{{ f }}" value="{{ get(eye, f) }}" aria-label="{{ name }} eye {{ lbl }}"></td>{% endfor %}
+    {% if va %}<td><input name="{{ eye }}_va" maxlength="20" placeholder="6/6" aria-label="{{ name }} eye vision"></td><td><input type="number" step="0.1" name="{{ eye }}_iop" aria-label="{{ name }} eye pressure"></td>{% endif %}</tr>{% endfor %}
+</tbody></table>
+{% endmacro %}
+{% macro shown(v) %}{{ v if v is not none else '—' }}{% endmacro %}
+{% macro to(stage, text, cls='secondary') %}<form method="post" action="/visits/{{ v.id }}/move" class="inline"><input type="hidden" name="stage" value="{{ stage }}"><button class="btn sm {{ cls }}">{{ text }}</button></form>{% endmacro %}
+{% block content %}
+<h1 class="page-title"><span class="visit-token">{{ v.token }}</span> {{ patient.name if patient }}
+  <span class="sub mono">{{ patient.mrd_no if patient }}</span>
+  <a class="btn sm secondary" href="/visits">All visits</a></h1>
+<ol class="lab-steps" aria-label="Progress"><li class="done">Registered</li>{% set order_of = ['test', 'doctor', 'shop', 'ordered'] %}{% set at = order_of.index(v.stage) if v.stage in order_of else 4 %}{% for code, name in stages %}<li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at and v.stage != 'left' else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ name }}</li>{% endfor %}<li class="{{ 'now' if v.stage in ('done', 'left') }}">{{ 'Left' if v.stage == 'left' else 'Paid & finished' }}</li></ol>
+<div class="card visit-facts">
+  <div><span class="muted">Account</span><br><a href="/customers/{{ customer.id }}"><b>{{ customer.name }}</b></a>{% if customer.phone %} · {{ customer.phone }}{% endif %}</div>
+  <div><span class="muted">Age</span><br><b>{{ age if age is not none else '—' }}</b>{% if patient and patient.gender %} · {{ genders[patient.gender] }}{% endif %}</div>
+  <div><span class="muted">Place</span><br><b>{{ customer.place or '—' }}</b></div>
+  <div><span class="muted">Reason</span><br><b>{{ v.reason or '—' }}</b></div>
+</div>
+
+{% if rx %}
+<div class="card"><h3>Prescription <span class="mono">{{ rx.number }}</span> {% if exam %}<a class="btn sm secondary" href="/exams/{{ exam.id }}/print" target="_blank">Print</a> <a class="btn sm ghost" href="/exams/{{ exam.id }}">Full test result</a>{% endif %}</h3>
+  <table class="tbl"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th><th>Vision</th><th>Pressure</th></tr></thead><tbody>
+    <tr><th>Right</th><td class="mono">{{ shown(rx.right_sphere) }}</td><td class="mono">{{ shown(rx.right_cylinder) }}</td><td class="mono">{{ shown(rx.right_axis) }}</td><td class="mono">{{ shown(rx.right_add) }}</td><td>{{ exam.od_va if exam else '' }}</td><td>{{ exam.od_iop if exam and exam.od_iop is not none else '' }}</td></tr>
+    <tr><th>Left</th><td class="mono">{{ shown(rx.left_sphere) }}</td><td class="mono">{{ shown(rx.left_cylinder) }}</td><td class="mono">{{ shown(rx.left_axis) }}</td><td class="mono">{{ shown(rx.left_add) }}</td><td>{{ exam.os_va if exam else '' }}</td><td>{{ exam.os_iop if exam and exam.os_iop is not none else '' }}</td></tr>
+  </tbody></table>
+  <p>PD <b>{{ shown(rx.pd) }}</b>{% if exam and exam.notes %} · Test notes: {{ exam.notes }}{% endif %}</p>
+  {% if doctor or v.diagnosis or v.advice %}<p><span class="muted">Doctor{{ ' ' ~ doctor.name if doctor }}:</span> <b>{{ v.diagnosis or 'No diagnosis written' }}</b>{% if v.advice %}<br>{{ v.advice }}{% endif %}</p>{% endif %}
+</div>
+{% elif v.diagnosis or v.advice %}<div class="card"><h3>Doctor{{ ' ' ~ doctor.name if doctor }}</h3><p><b>{{ v.diagnosis }}</b><br>{{ v.advice }}</p></div>
+{% endif %}
+
+{% if v.stage == 'test' %}
+{% if clinical %}
+<form method="post" action="/visits/{{ v.id }}/test" class="card" autocomplete="off"><h3>Eye test</h3>
+  {% macro blank(eye, f) %}{% endmacro %}{{ power('t', blank, true) }}
+  <div class="form-row mt">
+    <div class="field"><label for="tPd">PD (mm)</label><input id="tPd" type="number" step="0.5" name="pd_distance"></div>
+    <div class="field"><label for="tPdn">Near PD (mm)</label><input id="tPdn" type="number" step="0.5" name="pd_near"></div>
+    <div class="field"><label for="tOpt">Tested by</label><select id="tOpt" name="optometrist_id"><option value="">—</option>{% for d in optoms %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="field"><label for="tNote">Notes for the doctor</label><input id="tNote" name="notes" maxlength="300"></div>
+  <button class="btn primary">Save test and send to doctor</button>
+  <a class="btn ghost" href="/exams/new?visit_id={{ v.id }}">Use the detailed exam form</a>
+</form>
+{% else %}<div class="card"><p>Waiting for the eye test.</p></div>{% endif %}
+<div class="actions">{{ to('doctor', 'Skip the test, send to doctor') }} {{ to('shop', 'Straight to the shop') }} {{ to('left', 'Patient left', 'ghost') }}</div>
+{% elif v.stage == 'doctor' %}
+{% if clinical %}
+<form method="post" action="/visits/{{ v.id }}/doctor" class="card" autocomplete="off"><h3>Doctor</h3>
+  <div class="form-row">
+    <div class="field"><label for="dDoc">Doctor</label><select id="dDoc" name="doctor_id"><option value="">—</option>{% for d in doctors %}<option value="{{ d.id }}"{% if doctors|length == 1 %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+    <div class="field" style="flex:2"><label for="dDx">Diagnosis</label><input id="dDx" name="diagnosis" maxlength="300" list="dxs"><datalist id="dxs"><option>Myopia (short sight)</option><option>Hypermetropia (long sight)</option><option>Astigmatism</option><option>Presbyopia (reading)</option><option>Dry eyes</option><option>Conjunctivitis</option><option>Early cataract</option><option>Glaucoma suspect</option><option>Normal eyes</option></datalist></div>
+  </div>
+  <div class="field"><label for="dAdv">Advice</label><textarea id="dAdv" name="advice" rows="2" maxlength="1000" placeholder="e.g. Progressive lenses with blue-light coating; check again in 6 months"></textarea></div>
+  {% if rx %}<details><summary>Correct the power on {{ rx.number }}</summary>
+    {% macro now_(eye, f) %}{% set val = rx[('right_' if eye == 'od' else 'left_') ~ f] %}{{ val if val is not none }}{% endmacro %}{{ power('d', now_) }}
+    <div class="field mt" style="max-width:140px"><label for="dPd">PD (mm)</label><input id="dPd" type="number" step="0.5" name="pd_distance" value="{{ rx.pd if rx.pd is not none }}"></div></details>{% endif %}
+  <div class="actions mt"><button class="btn primary">Send to the shop</button>
+    <button class="btn secondary" name="next" value="done">Nothing to buy, finish</button>
+    {% if can_prescribe %}<a class="btn ghost" href="/prescriptions/new?customer_id={{ customer.id }}{% if exam %}&exam_id={{ exam.id }}{% endif %}" target="_blank">Write medicines</a>{% endif %}</div>
+</form>
+{% else %}<div class="card"><p>Waiting for the doctor.</p></div>{% endif %}
+<div class="actions">{{ to('test', 'Back to the eye test') }} {{ to('shop', 'Skip the doctor, send to the shop') }} {{ to('left', 'Patient left', 'ghost') }}</div>
+{% elif v.stage == 'shop' %}
+<div class="card"><h3>Choose the frame and lenses</h3>
+  <p>The order opens with the customer{{ ', patient and prescription' if rx else ' and patient' }} filled in. Take the advance on the order.</p>
+  <div class="actions">{% if can_sell %}<a class="btn primary" href="/orders/new?customer_id={{ customer.id }}&patient_id={{ v.patient_id }}{% if rx %}&prescription_id={{ rx.id }}{% endif %}">Make the sales order</a>
+    <a class="btn secondary" href="/pos?customer_id={{ customer.id }}">Sell at the till</a>{% endif %}</div></div>
+<div class="actions">{{ to('doctor', 'Back to the doctor') }} {{ to('left', 'Left without buying', 'ghost') }}</div>
+{% elif v.stage == 'ordered' and order %}
+<div class="card"><h3>Order <span class="mono">{{ order.number }}</span></h3>
+  <p>Total <b>{{ order.total|money }}</b> · paid <b>{{ money.paid|money }}</b> · to pay <b>{{ money.due|money }}</b></p>
+  {% if can_sell %}<a class="btn primary" href="/orders/{{ order.id }}">{{ 'Take payment or deliver' if money.due > 0.01 else 'Open the order' }}</a>{% endif %}
+  <p class="muted small">The visit finishes by itself when the order is delivered.</p></div>
+{% else %}<div class="card"><p>This visit is closed{% if order %}: order <a class="mono" href="/orders/{{ order.id }}">{{ order.number }}</a>{% endif %}.</p></div>
+{% endif %}
+
+{% if history %}<div class="card"><h3>Earlier prescriptions</h3><table class="tbl"><thead><tr><th>Number</th><th>Date</th><th>Right</th><th>Left</th></tr></thead><tbody>
+  {% for h in history %}<tr><td class="mono">{{ h.number }}</td><td>{{ h.issued_on.strftime('%d/%m/%Y') if h.issued_on else '—' }}</td>
+    <td class="mono">{{ shown(h.right_sphere) }} / {{ shown(h.right_cylinder) }} × {{ shown(h.right_axis) }}</td><td class="mono">{{ shown(h.left_sphere) }} / {{ shown(h.left_cylinder) }} × {{ shown(h.left_axis) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

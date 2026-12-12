@@ -7,10 +7,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Customer, Patient
+from .numbering import next_mrd
 from .sync_capture import capture, txn
 
 RELATIONS = {"self": "Account holder", "spouse": "Spouse", "child": "Child",
              "parent": "Parent", "other": "Other"}
+WALK_IN = {"walk-in customer", "walk-in / cash"}   # shared records for sales without a name
 GENDERS = {"": "", "m": "Male", "f": "Female", "o": "Other"}
 
 
@@ -30,7 +32,10 @@ def search(db: Session, q: str, limit: int = 8) -> list[Customer]:
     q = (q or "").strip()
     if not q:
         return []
-    conds = [Customer.name.icontains(q, autoescape=True)]
+    conds = [Customer.name.icontains(q, autoescape=True),
+             # the MRD number of anyone on the account
+             Customer.id.in_(select(Patient.customer_id).where(
+                 Patient.mrd_no != "", Patient.mrd_no.icontains(q, autoescape=True)))]
     digits = digits_of(q)
     if len(digits) >= 3:
         conds.append(_phone_digits().contains(digits))
@@ -62,6 +67,7 @@ def find_or_create(db: Session, *, name: str, phone: str, place: str = "") -> Cu
         db.flush()
         cust.code = f"C{cust.id:05d}"
         capture(db, cust, "insert", t)
+        holder_patient(db, cust)
     return cust
 
 
@@ -91,7 +97,7 @@ def age_years(birth: datetime | None, ref: datetime | None = None) -> int | None
 
 
 def patient_dict(p: Patient) -> dict:
-    return {"id": p.id, "name": p.name, "relation": p.relation,
+    return {"id": p.id, "mrd": p.mrd_no, "name": p.name, "relation": p.relation,
             "relation_label": RELATIONS.get(p.relation, p.relation),
             "dob": p.birth_date.strftime("%Y-%m-%d") if p.birth_date else "",
             "age": age_years(p.birth_date), "gender": p.gender}
@@ -110,7 +116,7 @@ def holder_entry(db: Session, cust: Customer) -> dict:
     own = next((p for p in patients_of(db, cust.id) if p.relation == "self"), None)
     if own:
         return patient_dict(own)
-    return {"id": 0, "name": cust.name, "relation": "self", "relation_label": RELATIONS["self"],
+    return {"id": 0, "mrd": "", "name": cust.name, "relation": "self", "relation_label": RELATIONS["self"],
             "dob": cust.birth_date.strftime("%Y-%m-%d") if cust.birth_date else "",
             "age": age_years(cust.birth_date), "gender": ""}
 
@@ -136,7 +142,8 @@ def add_patient(db: Session, cust: Customer, *, name: str, relation: str = "othe
     if birth_date and birth_date > datetime.utcnow():
         raise ValueError("date of birth cannot be in the future")
     p = Patient(customer_id=cust.id, name=name, relation=relation,
-                birth_date=birth_date, gender=gender if gender in GENDERS else "")
+                birth_date=birth_date, gender=gender if gender in GENDERS else "",
+                mrd_no=next_mrd(db))
     with txn() as t:
         db.add(p)
         db.flush()

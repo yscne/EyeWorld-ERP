@@ -75,7 +75,7 @@ def staff_profile(sid: int, request: Request, user=Depends(auth.require_user),
         "page_title": f"Employee File — {st.name}"})
 
 
-ROLE_CHOICES = ["manager", "sales", "optometrist", "cashier", "purchaser", "lab"]
+ROLE_CHOICES = ["manager", "sales", "consultant", "optometrist", "cashier", "purchaser", "lab"]
 
 
 @router.post("/staff")

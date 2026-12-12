@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import (Customer, EyeExam, LoyaltyEntry, Sale)
+from ..models import (Customer, Doctor, EyeExam, LoyaltyEntry, Prescription, Sale)
 
 
 def _recall(exam_date: datetime, age: int | None) -> datetime:
@@ -25,8 +25,9 @@ def create_exam(session: Session, *, customer_id: int, shop_id: int = 1,
                 doctor_id: int | None = None,
                 optometrist_id: int | None = None,
                 exam_date: datetime | None = None,
-                fields: dict | None = None) -> EyeExam:
-    """Record an exam visit. recall_date auto-computed from customer age."""
+                fields: dict | None = None, patient_id: int | None = None) -> EyeExam:
+    """Record an exam visit. recall_date auto-computed from customer age. The
+    result is also the patient's prescription, with its own number."""
     cust = session.get(Customer, customer_id)
     when = exam_date or datetime.utcnow()
     age = None
@@ -34,7 +35,7 @@ def create_exam(session: Session, *, customer_id: int, shop_id: int = 1,
         age = (when - cust.birth_date).days // 365
     data = fields or {}
     exam = EyeExam(
-        customer_id=customer_id, shop_id=shop_id, doctor_id=doctor_id,
+        customer_id=customer_id, patient_id=patient_id, shop_id=shop_id, doctor_id=doctor_id,
         optometrist_id=optometrist_id,
         exam_date=when, recall_date=_recall(when, age),
         **data,
@@ -42,7 +43,35 @@ def create_exam(session: Session, *, customer_id: int, shop_id: int = 1,
     session.add(exam)
     session.flush()
     capture_safe(session, exam)
+    if any(getattr(exam, f) is not None for f in _REFRACTION):
+        _prescribe(session, exam, cust)
     return exam
+
+
+_REFRACTION = {"od_sphere": "right_sphere", "od_cylinder": "right_cylinder", "od_axis": "right_axis",
+               "od_add": "right_add", "os_sphere": "left_sphere", "os_cylinder": "left_cylinder",
+               "os_axis": "left_axis", "os_add": "left_add", "pd_distance": "pd"}
+
+
+def _prescribe(session: Session, exam: EyeExam, cust: Customer | None) -> Prescription:
+    from .customers import holder_patient
+    from .numbering import next_prescription_no
+    if exam.patient_id is None and cust:
+        exam.patient_id = holder_patient(session, cust).id
+    optom = session.get(Doctor, exam.optometrist_id or exam.doctor_id or 0)
+    rx = Prescription(customer_id=exam.customer_id, patient_id=exam.patient_id, shop_id=exam.shop_id,
+                      exam_id=exam.id, number=next_prescription_no(session), issued_on=exam.exam_date,
+                      optometrist=optom.name if optom else "",
+                      **{to: getattr(exam, frm) for frm, to in _REFRACTION.items()})
+    session.add(rx)
+    session.flush()
+    capture_safe(session, rx)
+    return rx
+
+
+def prescription_of(session: Session, exam_id: int) -> Prescription | None:
+    return session.execute(select(Prescription).where(Prescription.exam_id == exam_id)
+                           .order_by(Prescription.id.desc())).scalars().first()
 
 
 def due_recalls(session: Session, within_days: int = 30) -> list[dict]:

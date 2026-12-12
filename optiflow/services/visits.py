@@ -1,0 +1,224 @@
+"""A patient's way through the shop: registered (MRD number), eye test,
+doctor, choosing frames and lenses, order with advance, full payment."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ..models import Customer, Doctor, EyeExam, Patient, Prescription, SalesOrder, Visit
+from . import clinical
+from . import customers as cust_svc
+from .sync_capture import capture, txn
+
+STAGES = [("test", "Eye test"), ("doctor", "Doctor"), ("shop", "Choosing frame & lens"),
+          ("ordered", "Ordered")]
+LABEL = {**dict(STAGES), "done": "Finished", "left": "Left"}
+OPEN = tuple(s for s, _ in STAGES)
+# the eye test as stored on the exam, and the same value on the prescription
+POWER = {"od_sphere": "right_sphere", "od_cylinder": "right_cylinder", "od_axis": "right_axis", "od_add": "right_add",
+         "os_sphere": "left_sphere", "os_cylinder": "left_cylinder", "os_axis": "left_axis", "os_add": "left_add",
+         "pd_distance": "pd"}
+_NAMES = {"sphere": "SPH", "cylinder": "CYL", "axis": "axis", "add": "add", "distance": "PD", "near": "near PD",
+          "iop": "eye pressure"}
+_LIMITS = {"sphere": (-30, 30), "cylinder": (-12, 12), "axis": (0, 180), "add": (0, 5), "distance": (20, 90),
+           "near": (20, 90), "iop": (0, 80)}
+
+
+def read_power(form) -> dict:
+    """The refraction typed on a form, checked."""
+    out = {}
+    for key in (*POWER, "pd_near", "od_iop", "os_iop"):
+        raw, part = str(form.get(key) or "").strip(), key.split("_")[1]
+        side = {"od": "right eye ", "os": "left eye "}.get(key[:2], "")
+        if not raw:
+            out[key] = None
+            continue
+        try:
+            val = float(raw)
+        except ValueError:
+            raise ValueError(f"{side}{_NAMES[part]} must be a number")
+        low, high = _LIMITS[part]
+        if not low <= val <= high:
+            raise ValueError(f"{side}{_NAMES[part]} must be between {low} and {high}")
+        out[key] = int(val) if part == "axis" else val
+    for eye, side in (("od", "right"), ("os", "left")):
+        if out[f"{eye}_cylinder"] and out[f"{eye}_axis"] is None:
+            raise ValueError(f"the {side} eye has a CYL, so it needs an axis")
+    return out
+
+
+def _save(session: Session, visit: Visit, t) -> None:
+    if visit.stage not in OPEN and not visit.closed_at:
+        visit.closed_at = datetime.utcnow()
+    session.flush()
+    capture(session, visit, "update", t)
+
+
+def _doctor_id(session: Session, raw) -> int | None:
+    raw = str(raw or "")
+    return int(raw) if raw.isdigit() and session.get(Doctor, int(raw)) else None
+
+
+def register(session: Session, form, *, shop_id: int, user_id: int | None) -> Visit:
+    """Find or add the customer and patient, and put them in the queue."""
+    from ..web import parse_date
+    raw_c, raw_p = str(form.get("customer_id") or ""), str(form.get("patient_id") or "")
+    name, gender = str(form.get("name") or ""), str(form.get("gender") or "")
+    try:
+        born = parse_date(form.get("birth_date")) if str(form.get("birth_date") or "").strip() else None
+    except ValueError:
+        raise ValueError("enter the date of birth as dd/mm/yyyy")
+    if raw_c.isdigit() and int(raw_c):
+        cust = session.get(Customer, int(raw_c))
+        if not cust:
+            raise ValueError("that customer is no longer on file — search again")
+        if raw_p == "new":
+            patient = cust_svc.add_patient(session, cust, name=name, birth_date=born, gender=gender,
+                                           relation=str(form.get("relation") or "other"))
+        else:
+            patient = cust_svc.resolve_patient(session, cust, raw_p or "0")
+    elif cust_svc.digits_of(form.get("phone")):
+        cust = cust_svc.quick_create(session, phone=form.get("phone"), name=name, birth_date=born, gender=gender,
+                                     place=form.get("place", ""))
+        patient = cust_svc.holder_patient(session, cust)
+    else:
+        raise ValueError("enter the customer's phone number")
+    waiting = session.execute(select(Visit).where(Visit.patient_id == patient.id, Visit.shop_id == shop_id,
+                                                  Visit.stage.in_(("test", "doctor", "shop")))).scalars().first()
+    if waiting:
+        raise ValueError(f"{patient.name} is already in the queue (token {waiting.token})")
+    stage = str(form.get("stage") or "test")
+    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    with txn() as t:
+        token = session.execute(select(func.max(Visit.token)).where(
+            Visit.shop_id == shop_id, Visit.created_at >= today)).scalar() or 0
+        visit = Visit(token=token + 1, shop_id=shop_id, customer_id=cust.id, patient_id=patient.id,
+                      stage=stage if stage in ("test", "doctor", "shop") else "test",
+                      reason=" ".join(str(form.get("reason") or "").split())[:200], created_by=user_id)
+        session.add(visit)
+        session.flush()
+        capture(session, visit, "insert", t)
+    return visit
+
+
+def _power_type(p: dict) -> str:
+    both = lambda part: [p[f"{eye}_{part}"] or 0 for eye in ("od", "os")]  # noqa: E731
+    sph = max(both("sphere"), key=abs)
+    if any(both("add")):
+        return "presbyopia"
+    if sph:
+        return "myopia" if sph < 0 else "hypermetropia"
+    return "astigmatism" if any(both("cylinder")) else "emmetropia"
+
+
+def add_test(session: Session, visit: Visit, form) -> Prescription:
+    """Save the eye test; it becomes the patient's prescription, with its number."""
+    if visit.stage not in ("test", "doctor", "shop"):
+        raise ValueError("this visit is already past the eye test")
+    power = read_power(form)
+    if not any(v is not None for k, v in power.items() if k in POWER):
+        raise ValueError("enter the test result first")
+    fields = {**power, "od_va": str(form.get("od_va") or "")[:20], "os_va": str(form.get("os_va") or "")[:20],
+              "notes": str(form.get("notes") or "").strip(), "power_type": _power_type(power)}
+    with txn() as t:
+        exam = clinical.create_exam(session, customer_id=visit.customer_id, patient_id=visit.patient_id,
+                                    shop_id=visit.shop_id, optometrist_id=_doctor_id(session, form.get("optometrist_id")),
+                                    fields=fields)
+        rx = link_exam(session, visit, exam, t)
+    return rx
+
+
+def link_exam(session: Session, visit: Visit, exam: EyeExam, t) -> Prescription | None:
+    rx = clinical.prescription_of(session, exam.id)
+    visit.exam_id, visit.prescription_id = exam.id, rx.id if rx else None
+    visit.stage = "doctor"
+    _save(session, visit, t)
+    return rx
+
+
+def doctor_done(session: Session, visit: Visit, form) -> None:
+    """The doctor's findings on the test; the power on the prescription can be
+    corrected, the test keeps what was measured."""
+    if visit.stage not in ("doctor", "shop"):
+        raise ValueError("this visit is not with the doctor")
+    with txn() as t:
+        rx = session.get(Prescription, visit.prescription_id) if visit.prescription_id else None
+        if rx and "od_sphere" in form:
+            power = read_power(form)
+            for exam_field, rx_field in POWER.items():
+                setattr(rx, rx_field, power[exam_field])
+            session.flush()
+            capture(session, rx, "update", t)
+        visit.doctor_id = _doctor_id(session, form.get("doctor_id"))
+        visit.diagnosis = " ".join(str(form.get("diagnosis") or "").split())[:300]
+        visit.advice = str(form.get("advice") or "").strip()[:1000]
+        exam = session.get(EyeExam, visit.exam_id) if visit.exam_id else None
+        if exam and visit.doctor_id:
+            exam.doctor_id = visit.doctor_id
+            capture(session, exam, "update", t)
+        visit.stage = "done" if form.get("next") == "done" else "shop"
+        _save(session, visit, t)
+
+
+def move(session: Session, visit: Visit, stage: str) -> None:
+    if visit.stage not in ("test", "doctor", "shop") or stage not in ("test", "doctor", "shop", "done", "left"):
+        raise ValueError("this visit cannot go there")
+    with txn() as t:
+        visit.stage = stage
+        _save(session, visit, t)
+
+
+# ------------------------------------------------------------ order steps
+def order_made(session: Session, order: SalesOrder, t) -> None:
+    """The patient chose and ordered: their waiting visit follows the order."""
+    if not order.customer_id:
+        return
+    stmt = select(Visit).where(Visit.customer_id == order.customer_id, Visit.shop_id == order.shop_id,
+                               Visit.stage == "shop").order_by(Visit.id.desc())
+    if order.prescription_id or order.patient_id:
+        stmt = stmt.where(or_(Visit.patient_id == (order.patient_id or 0),
+                              Visit.prescription_id == (order.prescription_id or 0)))
+    found = session.execute(stmt).scalars().all()
+    if len(found) == 1 or (found and (order.prescription_id or order.patient_id)):
+        found[0].stage, found[0].order_id = "ordered", order.id
+        _save(session, found[0], t)
+
+
+def order_changed(session: Session, order: SalesOrder, t) -> None:
+    """Delivered and paid ends the visit; a cancelled order sends it back to the shop."""
+    visit = session.execute(select(Visit).where(Visit.order_id == order.id, Visit.stage == "ordered")).scalars().first()
+    if not visit:
+        return
+    if order.status == "completed":
+        visit.stage = "done"
+    elif order.status == "cancelled":
+        visit.stage, visit.order_id = "shop", None
+    else:
+        return
+    _save(session, visit, t)
+
+
+def sold(session: Session, customer_id: int | None, shop_id: int) -> None:
+    """Bought at the till without an order: the one visit in the shop is over."""
+    if not customer_id:
+        return
+    found = session.execute(select(Visit).where(Visit.customer_id == customer_id, Visit.shop_id == shop_id,
+                                                Visit.stage == "shop")).scalars().all()
+    if len(found) == 1:
+        with txn() as t:
+            found[0].stage = "done"
+            _save(session, found[0], t)
+
+
+def rows(session: Session, visits: list[Visit]) -> list[dict]:
+    from .orders import order_money
+    out = []
+    for v in visits:
+        order = session.get(SalesOrder, v.order_id) if v.order_id else None
+        out.append({"v": v, "patient": session.get(Patient, v.patient_id),
+                    "customer": session.get(Customer, v.customer_id),
+                    "rx": session.get(Prescription, v.prescription_id) if v.prescription_id else None,
+                    "order": order, "money": order_money(session, order) if order else None})
+    return out

@@ -75,9 +75,13 @@
           </div>
         </div>
         <div class="cart-pair">
-          <div class="field"><label>Served by</label>
+          <div class="field"><label for="sellerSel">Salesman</label>
             <select id="sellerSel"><option value="">— none —</option>
             {% for s in sellers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+          </div>
+          <div class="field"><label for="consultSel">Lens consultant</label>
+            <select id="consultSel"><option value="">— none —</option>
+            {% for s in consultants %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
           </div>
           <div class="field"><label>Promoter (optional)</label>
             <select id="promoSel"><option value="">— none —</option>
@@ -98,6 +102,8 @@
           <div class="row"><span>GST</span><span id="tTax" class="mono">0.00</span></div>
           <div class="row grand"><span>TOTAL</span><span id="tTotal" class="mono">0.00</span></div>
         </div>
+        <div class="pos-limit" id="limitBox" role="status" hidden><span id="limitText"></span>
+          <button type="button" class="btn sm" id="limitAsk" onclick="askDiscount()">Ask for approval</button></div>
         <div class="pay-head">
           <span>Payment</span>
           <button type="button" class="pay-split-toggle" id="splitBtn" onclick="toggleSplit()">Split payment</button>
@@ -398,7 +404,62 @@ function renderCart() {
   document.getElementById('tSub').textContent = grossSub.toFixed(2);
   document.getElementById('tTax').textContent = tax.toFixed(2);
   document.getElementById('tTotal').textContent = total.toFixed(2);
+  drawLimit();
   drawDue();
+}
+/* ---- discount limit: above it the sale waits for an approval */
+const DISC_LIMIT = {{ disc_limit | tojson }};
+let approval = null;       // {key, id, status, who} for the cart on screen
+let approvalTimer = null;
+const cartDisc = () => parseFloat(document.getElementById('tDisc').value || 0);
+const cartLines = () => cart.map(i => ({product_id: i.id, qty: i.qty, unit_price: i.price, discount: +(i.disc.toFixed(2))}));
+const cartKey = () => JSON.stringify([shopSel.value, cartLines(), cartDisc()]);
+function discPct() {
+  const net = cart.reduce((a, i) => a + Math.max(i.price * i.qty - i.disc, 0), 0);
+  return net > 0 ? Math.min(cartDisc(), net) * 100 / net : 0;
+}
+function discountOk() {
+  return discPct() <= DISC_LIMIT + 0.05 || !!(approval && approval.key === cartKey() && approval.status === 'approved');
+}
+function drawLimit() {
+  const pct = discPct(), over = pct > DISC_LIMIT + 0.05, mine = approval && approval.key === cartKey() ? approval : null;
+  const who = pct <= 10.05 ? 'the branch manager' : 'an admin';
+  document.getElementById('limitBox').hidden = !over;
+  document.getElementById('limitAsk').hidden = !!mine && mine.status !== 'failed';
+  document.getElementById('limitBox').classList.toggle('ok', !!mine && mine.status === 'approved');
+  document.getElementById('limitText').textContent = !over ? ''
+    : mine && mine.status === 'approved' ? `The ${+pct.toFixed(1)}% discount is approved.`
+    : mine && mine.status === 'rejected' ? `The ${+pct.toFixed(1)}% discount was not approved. Lower it to check out.`
+    : mine && mine.status === 'pending' ? `Waiting for ${who} to approve ${+pct.toFixed(1)}%…`
+    : mine && mine.status === 'failed' ? 'The request could not be sent. Try again.'
+    : `${+pct.toFixed(1)}% is above your ${DISC_LIMIT}% limit. It needs ${who}'s approval.`;
+  const btn = document.getElementById('checkoutBtn');
+  if (SHIFTS[shopSel.value]) btn.disabled = over && !discountOk();
+}
+async function askDiscount() {
+  if (!cart.length) return;
+  const key = cartKey();
+  approval = {key, status: 'pending'};
+  drawLimit();
+  try {
+    const res = await fetch((window.OF_BASE || '') + '/api/pos/discount-approval', {method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({shop_id: +shopSel.value, items: cartLines(), discount: cartDisc()})});
+    if (!res.ok) throw new Error();
+    const got = await res.json();
+    approval = {key, id: got.id, status: got.status};
+    clearInterval(approvalTimer);
+    approvalTimer = setInterval(checkApproval, 4000);
+  } catch (e) { approval = {key, status: 'failed'}; }
+  drawLimit();
+}
+async function checkApproval() {
+  if (!approval || approval.status !== 'pending') return clearInterval(approvalTimer);
+  const asked = approval;
+  try {
+    const res = await fetch((window.OF_BASE || '') + '/api/pos/discount-approval/' + asked.id);
+    if (res.ok && approval === asked) { asked.status = (await res.json()).status; drawLimit(); }
+  } catch (e) { /* offline: ask again at the next tick */ }
 }
 function setQty(ix, v){
   cart[ix].qty = Math.max(1, parseInt(v)||1);
@@ -412,6 +473,7 @@ function checkout() {
   const redeemPts = Math.min(parseInt(document.getElementById('redeemPts')?.value || 0),
                              parseInt(document.getElementById('ptsBal')?.textContent || 0));
   const {total} = cartTotals();
+  if (!discountOk()) { drawLimit(); document.getElementById('limitAsk').focus(); return; }
   if (!SHIFTS[shopSel.value]) { alert('Open a shift for this shop before checking out.'); return; }
   let payments = [{method: payMethod, amount: +(total.toFixed(2))}];
   if (splitOn) {
@@ -430,6 +492,7 @@ function checkout() {
     walkin_name: custSel ? '' : (document.getElementById('walkinName')?.value || ''),
     walkin_phone: custSel ? '' : (document.getElementById('walkinPhone')?.value || ''),
     seller_id: document.getElementById('sellerSel').value || null,
+    consultant_id: document.getElementById('consultSel').value || null,
     freelancer_id: document.getElementById('promoSel').value || null,
     discount: disc, redeem_points: redeemPts, shop_id: +shopSel.value
   });
@@ -485,6 +548,7 @@ function clearCart() {
   document.getElementById('tDisc').value = 0;
   ['walkinName', 'walkinPhone'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('sellerSel').value = '';
+  document.getElementById('consultSel').value = '';
   document.getElementById('promoSel').value = '';
   toggleSplit(false);
   setCust(null);
@@ -498,6 +562,8 @@ function holdCart() {
     walkin_name: document.getElementById('walkinName').value,
     walkin_phone: document.getElementById('walkinPhone').value,
     seller: document.getElementById('sellerSel').value,
+    consultant: document.getElementById('consultSel').value,
+    approval,
     promo: document.getElementById('promoSel').value,
     disc: document.getElementById('tDisc').value,
   });
@@ -513,6 +579,9 @@ async function recallHeld(hid) {
   cart = h.cart || [];
   document.getElementById('tDisc').value = h.disc || 0;
   document.getElementById('sellerSel').value = h.seller || '';
+  document.getElementById('consultSel').value = h.consultant || '';
+  approval = h.approval || null;
+  if (approval && approval.status === 'pending') { clearInterval(approvalTimer); approvalTimer = setInterval(checkApproval, 4000); }
   document.getElementById('promoSel').value = h.promo || '';
   setCust(h.customer);
   document.getElementById('walkinName').value = h.walkin_name || '';

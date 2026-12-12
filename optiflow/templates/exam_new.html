@@ -4,6 +4,8 @@
   {% include "_shop_pick.html" %}
 </h1>
 <form method="post" action="/exams/new" id="examForm">
+  {% if visit %}<input type="hidden" name="visit_id" value="{{ visit.id }}">
+  <div class="alert ok">Test for <b>{{ visit_patient.name }}</b> <span class="mono">{{ visit_patient.mrd_no }}</span>, token {{ visit.token }}. <a href="/visits/{{ visit.id }}">Back to the visit</a></div>{% endif %}
   <div class="card">
     <h3>Visit</h3>
     <div class="form-row">

@@ -176,7 +176,7 @@ def create_purchases_for_order(
             user_id=user_id,
             lines=po_lines_payload,
             note=f"For {order.number}" + (f" / {order.note}" if order.note else ""),
-            expected=max(expected_dates) if expected_dates else None,
+            expected=max(expected_dates) if expected_dates else None, sales_order_id=order.id,
         )
         # stamp trace onto the PO lines
         po_lines = session.execute(

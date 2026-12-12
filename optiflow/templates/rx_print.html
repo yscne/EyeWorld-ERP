@@ -38,30 +38,32 @@
 
 <div class="meta">
   <div>
-    <b>Patient:</b> {{ cust.name if cust else '—' }}{% if cust and cust.code %} ({{ cust.code }}){% endif %}
-    &nbsp;·&nbsp; <b>Age:</b> {{ cust.birth_date|age if cust and cust.birth_date else '—' }}
+    <b>Patient:</b> {{ patient.name if patient else (cust.name if cust else '—') }}{% if patient and patient.mrd_no %} &nbsp;·&nbsp; <b>MRD:</b> {{ patient.mrd_no }}{% endif %}
+    &nbsp;·&nbsp; <b>Age:</b> {{ patient.birth_date|age if patient and patient.birth_date else (cust.birth_date|age if cust and cust.birth_date and not patient else '—') }}
     {% if cust and cust.phone %} &nbsp;·&nbsp; <b>Phone:</b> {{ cust.phone }}{% endif %}
   </div>
   <div><b>Date:</b> {{ exam.exam_date|dmy }}</div>
-  <div><b>Exam #:</b> {{ exam.id }}</div>
+  <div><b>Prescription no:</b> {{ rx.number if rx else exam.id }}</div>
 </div>
 
+{# the doctor may have corrected the power after the test #}
+{% set fin = {'od_sphere': rx.right_sphere, 'od_cylinder': rx.right_cylinder, 'od_axis': rx.right_axis, 'od_add': rx.right_add, 'os_sphere': rx.left_sphere, 'os_cylinder': rx.left_cylinder, 'os_axis': rx.left_axis, 'os_add': rx.left_add, 'pd': rx.pd} if rx else {'od_sphere': exam.od_sphere, 'od_cylinder': exam.od_cylinder, 'od_axis': exam.od_axis, 'od_add': exam.od_add, 'os_sphere': exam.os_sphere, 'os_cylinder': exam.os_cylinder, 'os_axis': exam.os_axis, 'os_add': exam.os_add, 'pd': exam.pd_distance} %}
 <div class="rxbox">
   <h2>SPECTACLE PRESCRIPTION</h2>
   <table>
     <tr><th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add Power</th><th>Prism</th><th>PD</th></tr>
     <tr><td><b>OD (Right)</b></td>
-        <td class="mono">{{ '%+.2f'|format(exam.od_sphere) if exam.od_sphere is not none else '—' }}</td>
-        <td class="mono">{{ '%+.2f'|format(exam.od_cylinder) if exam.od_cylinder is not none else '—' }}</td>
-        <td class="mono">{{ exam.od_axis if exam.od_axis is not none else '—' }}°</td>
-        <td class="mono">{{ '%+.2f'|format(exam.od_add) if exam.od_add is not none else '—' }}</td>
+        <td class="mono">{{ '%+.2f'|format(fin.od_sphere) if fin.od_sphere is not none else '—' }}</td>
+        <td class="mono">{{ '%+.2f'|format(fin.od_cylinder) if fin.od_cylinder is not none else '—' }}</td>
+        <td class="mono">{{ fin.od_axis if fin.od_axis is not none else '—' }}°</td>
+        <td class="mono">{{ '%+.2f'|format(fin.od_add) if fin.od_add is not none else '—' }}</td>
         <td>{{ exam.od_prism or '—' }}</td>
-        <td rowspan="2" class="mono">{{ exam.pd_distance or '—' }} mm</td></tr>
+        <td rowspan="2" class="mono">{{ fin.pd or '—' }} mm</td></tr>
     <tr><td><b>OS (Left)</b></td>
-        <td class="mono">{{ '%+.2f'|format(exam.os_sphere) if exam.os_sphere is not none else '—' }}</td>
-        <td class="mono">{{ '%+.2f'|format(exam.os_cylinder) if exam.os_cylinder is not none else '—' }}</td>
-        <td class="mono">{{ exam.os_axis if exam.os_axis is not none else '—' }}°</td>
-        <td class="mono">{{ '%+.2f'|format(exam.os_add) if exam.os_add is not none else '—' }}</td>
+        <td class="mono">{{ '%+.2f'|format(fin.os_sphere) if fin.os_sphere is not none else '—' }}</td>
+        <td class="mono">{{ '%+.2f'|format(fin.os_cylinder) if fin.os_cylinder is not none else '—' }}</td>
+        <td class="mono">{{ fin.os_axis if fin.os_axis is not none else '—' }}°</td>
+        <td class="mono">{{ '%+.2f'|format(fin.os_add) if fin.os_add is not none else '—' }}</td>
         <td>{{ exam.os_prism or '—' }}</td></tr>
   </table>
   <p style="font-size:12px;margin:10px 0 0">
@@ -70,6 +72,8 @@
     &nbsp;|&nbsp; Type: {{ exam.power_type|capitalize }}
   </p>
 </div>
+
+{% if visit and (visit.diagnosis or visit.advice) %}<p style="font-size:13px"><b>Diagnosis:</b> {{ visit.diagnosis or '—' }}{% if visit.advice %}<br><b>Advice:</b> {{ visit.advice }}{% endif %}</p>{% endif %}
 
 <div style="display:flex;justify-content:space-between;gap:24px;margin-top:18px">
   <div class="sign">{{ doctor.name if doctor else '—' }}<br><span style="font-size:11px">{{ 'Ophthalmologist — License / Signature' if doctor else 'Doctor' }}</span></div>

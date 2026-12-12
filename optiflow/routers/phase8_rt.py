@@ -218,6 +218,12 @@ def quotation_convert(qid: int, user=Depends(auth.require_user),
     ]
     if not items:
         raise HTTPException(400, "quotation has no product lines to convert")
+    from ..services import discounts
+    pct = discounts.cart_pct(db, q.shop_id, items, q.discount or 0.0)
+    if pct > discounts.limit_for(user) + discounts.SLACK:
+        raise HTTPException(409, f"This quotation gives up to {pct:g}% discount, above your "
+                                 f"{discounts.limit_for(user):g}% limit. Convert it to a sales order "
+                                 "instead: the order then goes for approval.")
     sale = sales_svc.create_sale(
         db, shop_id=q.shop_id, cashier_id=user.id, items=items,
         payments=[], customer_id=q.customer_id,
@@ -391,11 +397,19 @@ def approvals_page(request: Request, status: str = "pending",
                    user=Depends(auth.require_user),
                    db: Session = Depends(get_main_session)):
     from ..models import ApprovalRequest, ApprovalRule
-    rows = db.execute(select(ApprovalRequest).where(ApprovalRequest.status == status)
-                      .order_by(ApprovalRequest.created_at.desc()).limit(200)).scalars().all()
+    from ..models import User
+    from ..services import discounts
+    states = ("approved", "used") if status == "approved" else (status,)
+    stmt = select(ApprovalRequest).where(ApprovalRequest.status.in_(states))
+    if user.shop_id:
+        stmt = stmt.where(ApprovalRequest.shop_id.in_((user.shop_id, 0)))
+    rows = db.execute(stmt.order_by(ApprovalRequest.created_at.desc()).limit(200)).scalars().all()
     rules = db.execute(select(ApprovalRule)).scalars().all()
     return render(request, "approvals.html", {
         "user": user, "rows": rows, "rules": rules, "status": status,
+        "can": {r.id for r in rows if discounts.may_decide(user, r)
+                and (r.requested_by != user.id or user.role == "admin")},
+        "who": {u.id: u.full_name or u.username for u in db.execute(select(User)).scalars()},
         "page_title": "Approvals"})
 
 
@@ -422,6 +436,8 @@ async def approval_request_create(request: Request, user=Depends(auth.require_us
                                   db: Session = Depends(get_main_session)):
     from ..models import ApprovalRequest
     form = await request.form()
+    if form.get("trigger") == "discount_pct":
+        raise HTTPException(400, "Discount approvals are asked for from the sale itself")
     ar = ApprovalRequest(trigger=str(form.get("trigger", "")),
                          entity=str(form.get("entity", "")),
                          entity_id=int(form.get("entity_id", 0) or 0),
@@ -451,6 +467,11 @@ async def approval_decide(rid: int, request: Request, user=Depends(auth.require_
         raise HTTPException(409, "Approval request already decided")
     if ar.requested_by == user.id and user.role != "admin":
         raise HTTPException(403, "Requesters cannot approve their own request")
+    from ..services import discounts
+    if not discounts.may_decide(user, ar):
+        raise HTTPException(403, "More than 10% discount needs an admin's approval"
+                            if ar.trigger == discounts.TRIGGER and ar.amount > discounts.MANAGER_MAX
+                            else "This request is from another shop")
     decision = str(form.get("decision", "approved"))
     if decision not in ("approved", "rejected"):
         raise HTTPException(400, "Invalid decision")
@@ -458,6 +479,12 @@ async def approval_decide(rid: int, request: Request, user=Depends(auth.require_
     ar.decided_by = user.id
     ar.decided_at = datetime.utcnow()
     capture(db, ar, "update")
+    if ar.trigger == discounts.TRIGGER and ar.entity == "sales_order":
+        try:
+            discounts.decide_order(db, ar, user.id, decision == "approved")
+        except ValueError as e:
+            db.rollback()
+            raise HTTPException(409, str(e))
     db.commit()
     from fastapi.responses import RedirectResponse
     return RedirectResponse("/approvals", status_code=303)
@@ -657,6 +684,8 @@ def camp_lead_convert(lid: int, user=Depends(auth.require_user),
         lead.customer_id = c.id
         lead.converted = True
         capture(db, c)
+        from ..services.customers import holder_patient
+        holder_patient(db, c)
         capture(db, lead, "update")
         db.commit()
     from fastapi.responses import RedirectResponse
@@ -924,16 +953,22 @@ def duplicates_page(request: Request, user=Depends(auth.require_user),
 async def customers_merge(request: Request, user=Depends(auth.require_user),
                           db: Session = Depends(get_main_session)):
     """Merge source customer into target; re-point history."""
-    from ..models import (CampLead, Customer, CustomerAdvance, EyeExam,
-                          MessageLog, Prescription, Quotation, Referral, Sale)
+    from ..models import (CampLead, Customer, CustomerAdvance, EyeExam, LabJob,
+                          MessageLog, Patient, Prescription, Quotation, Referral, Sale, SalesOrder, Visit)
     form = await request.form()
     keep_id = int(form.get("keep_id", 0) or 0)
     drop_id = int(form.get("drop_id", 0) or 0)
     if not keep_id or not drop_id or keep_id == drop_id:
         raise HTTPException(400, "two different customers required")
+    # the dropped account's patients keep their MRD numbers; its holder is now
+    # one more person on the kept account
+    for p in db.execute(select(Patient).where(Patient.customer_id == drop_id, Patient.relation == "self")).scalars():
+        p.relation = "other"
     for model, col in [(Sale, Sale.customer_id), (EyeExam, EyeExam.customer_id),
                        (Prescription, Prescription.customer_id),
                        (Quotation, Quotation.customer_id),
+                       (Patient, Patient.customer_id), (Visit, Visit.customer_id),
+                       (SalesOrder, SalesOrder.customer_id), (LabJob, LabJob.customer_id),
                        (CustomerAdvance, CustomerAdvance.customer_id),
                        (MessageLog, MessageLog.customer_id),
                        (Referral, Referral.referrer_id),

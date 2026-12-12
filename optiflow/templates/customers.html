@@ -5,12 +5,12 @@
 </h1>
 <div class="card">
   <form method="get" action="/customers" class="pos-search">
-    <input name="q" value="{{ q }}" placeholder="Search name, phone or code…">
+    <input name="q" value="{{ q }}" placeholder="Search name, phone, MRD number or code…">
     <button class="btn">Search</button>
   </form>
-<table class="tbl"><thead><tr><th>ID</th><th>Code</th><th>Name</th><th>Age</th><th>Phone</th><th>Place</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>MRD number</th><th>Code</th><th>Name</th><th>Age</th><th>Phone</th><th>Place</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
 {% for c in rows %}
-<tr><td class="mono">#{{ c.id }}</td><td class="mono">{{ c.code or '—' }}</td><td>{{ c.name }}</td><td>{{ c.birth_date|age }}</td><td class="mono">{{ c.phone }}</td><td>{{ c.place or '—' }}</td><td class="muted">{{ c.email }}</td>
+<tr><td class="mono">{% for m in mrd.get(c.id, []) %}{{ m }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td><td class="mono">{{ c.code or '—' }}</td><td>{{ c.name }}</td><td>{{ c.birth_date|age }}</td><td class="mono">{{ c.phone }}</td><td>{{ c.place or '—' }}</td><td class="muted">{{ c.email }}</td>
 <td><span class="badge {{ 'ok' if c.active else 'muted' }}">{{ 'active' if c.active else 'inactive' }}</span></td>
 <td class="actions"><a class="btn sm secondary" href="/customers/{{ c.id }}">Open</a>
 <a class="btn sm ghost" href="/customers/{{ c.id }}/edit">Edit</a></td></tr>

@@ -60,6 +60,7 @@ class Shop(Base):
     gstin: Mapped[str] = mapped_column(String(20), default="")
     is_franchise: Mapped[bool] = mapped_column(Boolean, default=False)
     is_head_office: Mapped[bool] = mapped_column(Boolean, default=False)  # supplies the shops
+    order_prefix: Mapped[str] = mapped_column(String(6), default="")  # sales orders: MAL-00001; from the name
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -79,6 +80,12 @@ class Category(Base):
     name: Mapped[str] = mapped_column(String(80), unique=True)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # set on the Tax & HSN page; products in the category follow these
+    kind: Mapped[str] = mapped_column(String(20), default="")          # the Product.kind its items are
+    hsn_code: Mapped[str] = mapped_column(String(12), default="")
+    tax_rate_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    has_power: Mapped[bool] = mapped_column(Boolean, default=False)    # order lines ask for eye, SPH, CYL, axis…
+    sort: Mapped[int] = mapped_column(Integer, default=100)
 
 
 class Product(Base):
@@ -214,6 +221,7 @@ class Patient(Base):
     __tablename__ = "patients"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    mrd_no: Mapped[str] = mapped_column(String(30), default="", index=True)  # medical record number, MRD-000001
     customer_id: Mapped[int] = mapped_column(Integer, index=True)
     name: Mapped[str] = mapped_column(String(120))
     relation: Mapped[str] = mapped_column(String(20), default="self")  # self|spouse|child|parent|other
@@ -228,6 +236,8 @@ class Prescription(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     customer_id: Mapped[int] = mapped_column(Integer, index=True)
+    number: Mapped[str] = mapped_column(String(30), default="", index=True)  # PRX-000001
+    exam_id: Mapped[int | None] = mapped_column(Integer, nullable=True)     # the eye test it came from
     patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # who on the account
     shop_id: Mapped[int] = mapped_column(Integer, default=0)
     optometrist: Mapped[str] = mapped_column(String(120), default="")
@@ -257,6 +267,7 @@ class EyeExam(Base):
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     customer_id: Mapped[int] = mapped_column(Integer, index=True)
     shop_id: Mapped[int] = mapped_column(Integer, default=1)
+    patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # who on the account
     doctor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # staff/doctor
     # optometrist who performed refraction (doctors table, speciality=optometrist)
     optometrist_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -674,6 +685,7 @@ class PurchaseOrder(Base):
     sales_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     tracking_no: Mapped[str] = mapped_column(String(80), default="")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ref_no: Mapped[str] = mapped_column(String(30), default="")  # given to the shop to check the status
 
 
 class POLine(Base):
@@ -801,6 +813,7 @@ class Sale(Base):
     prescription_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="completed")  # completed|refunded|partially_refunded
     seller_id: Mapped[int | None] = mapped_column(Integer, nullable=True)      # staff who made the sale
+    consultant_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # lens consultant (staff)
     freelancer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # external promoter (if any)
     subtotal: Mapped[float] = mapped_column(Float, default=0.0)
     discount: Mapped[float] = mapped_column(Float, default=0.0)
@@ -827,6 +840,7 @@ class SaleLine(Base):
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
     serial_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     note: Mapped[str] = mapped_column(String(160), default="")
+    hsn_code: Mapped[str] = mapped_column(String(12), default="")  # as billed
     # optical Rx captured at POS (one line per lens / CL box)
     rx_eye: Mapped[str] = mapped_column(String(4), default="")   # od|os|ou
     rx_sph: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -934,6 +948,12 @@ class SalesOrder(Base):
     quotation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prescription_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Rx the lenses are made to
     patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # who the order is for
+    seller_id: Mapped[int | None] = mapped_column(Integer, nullable=True)      # salesman (staff)
+    consultant_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # lens consultant (staff)
+    # discount limits: "" within the limit, pending|approved|rejected above it
+    disc_state: Mapped[str] = mapped_column(String(12), default="")
+    disc_ok_pct: Mapped[float] = mapped_column(Float, default=0.0)   # highest discount % allowed so far
+    lab_wait: Mapped[str] = mapped_column(String(80), default="")    # lab to send to once approved
     status: Mapped[str] = mapped_column(String(20), default="open")  # open|partial|completed|cancelled
     delivery_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|partial|delivered
     order_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -1169,6 +1189,7 @@ class StockRequest(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     number: Mapped[str] = mapped_column(String(30), default="")       # REQ-000001
+    ref_no: Mapped[str] = mapped_column(String(30), default="", index=True)  # HO-MAL-00001, once head office acts
     shop_id: Mapped[int] = mapped_column(Integer, index=True)          # the shop asking
     from_shop: Mapped[int | None] = mapped_column(Integer, nullable=True)  # where it is sent from
     order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # sales order behind it
@@ -1191,6 +1212,57 @@ class StockRequestLine(Base):
     product_id: Mapped[int] = mapped_column(Integer)
     qty: Mapped[float] = mapped_column(Float, default=1.0)
     so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class MaterialReturn(Base):
+    """Ordered goods a shop gives back: damaged, wrong, not needed any more.
+    The head office accepts it (the goods leave the shop's stock) or not."""
+    __tablename__ = "material_returns"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    number: Mapped[str] = mapped_column(String(30), default="", index=True)  # RET-000001
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int] = mapped_column(Integer)
+    qty: Mapped[float] = mapped_column(Float, default=1.0)
+    unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    reason: Mapped[str] = mapped_column(String(30), default="")
+    wants: Mapped[str] = mapped_column(String(20), default="replace")  # replace|credit
+    outcome: Mapped[str] = mapped_column(String(20), default="")       # supplier|shop|scrap, once accepted
+    note: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|accepted|rejected|cancelled
+    reply: Mapped[str] = mapped_column(String(300), default="")
+    request_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    request_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    po_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    transfer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    replacement_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the new stock request
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    handled_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Visit(Base):
+    """One patient's visit: registered, eye test, doctor, shop, order."""
+    __tablename__ = "visits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    token: Mapped[int] = mapped_column(Integer, default=0)   # 1, 2, 3… per shop per day
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    customer_id: Mapped[int] = mapped_column(Integer, index=True)
+    patient_id: Mapped[int] = mapped_column(Integer, index=True)
+    stage: Mapped[str] = mapped_column(String(12), default="test")  # test|doctor|shop|ordered|done|left
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    exam_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prescription_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    doctor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diagnosis: Mapped[str] = mapped_column(String(300), default="")
+    advice: Mapped[str] = mapped_column(Text, default="")
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 # ---------------------------------------------------------------- sync engine
@@ -1398,6 +1470,7 @@ class TaxSettings(Base):
     next_tax_invoice_no: Mapped[int] = mapped_column(Integer, default=1)
     business_name: Mapped[str] = mapped_column(String(120), default="")
     vat_number: Mapped[str] = mapped_column(String(30), default="")
+    hsn_digits: Mapped[int] = mapped_column(Integer, default=4)   # 4 up to Rs 5 crore turnover, 6 above
 
 
 # ------------------------------------------------------- HR (7G)
@@ -1662,7 +1735,8 @@ class ApprovalRequest(Base):
     requested_by: Mapped[int] = mapped_column(Integer, default=0)
     amount: Mapped[float] = mapped_column(Float, default=0.0)
     detail: Mapped[str] = mapped_column(String(300), default="")
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|rejected
+    ref: Mapped[str] = mapped_column(String(64), default="", index=True)   # the till cart it is for
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|rejected|cancelled|used
     decided_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

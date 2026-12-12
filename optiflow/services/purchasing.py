@@ -11,6 +11,7 @@ from ..models import (GRN, GRNLine, POLine, PurchaseOrder, Payable,
                       PurchaseInvoice, PurchaseInvoiceLine)
 from . import accounting
 from .common import next_number, stock_map
+from .numbering import next_reference
 from .sync_capture import capture, txn
 
 
@@ -38,6 +39,8 @@ def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
             total += float(ln["qty"]) * float(ln.get("unit_cost", p.cost if p else 0))
         po.total = round(total, 2)
         po.status = status
+        if status != "draft":
+            po.ref_no = next_reference(session, shop_id)
         po.sales_order_id = sales_order_id
         session.flush()
         capture(session, po, "insert", t)

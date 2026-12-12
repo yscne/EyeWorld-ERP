@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}
+  {% if can_ask %}<a class="btn primary" href="/returns/new">+ Give goods back</a>{% endif %}
+  {% if is_ho %}<a class="btn secondary" href="/head-office">Head Office page</a>{% endif %}
+</h1>
+<p class="muted small">Goods that were ordered or sent and are damaged, wrong or not needed. They stay in the shop's stock until head office accepts.</p>
+{% macro card(x) %}
+{% set r = x.ret %}
+<article class="req-card" id="ret-{{ r.id }}">
+  <header><b class="mono">{{ r.number }}</b>
+    <span class="badge {{ {'pending': 'warn', 'accepted': 'ok', 'rejected': 'bad'}.get(r.status, 'muted') }}">{{ labels.get(r.status, r.status) }}</span>
+    <span class="req-from"><b>{{ x.shop.name if x.shop }}</b></span><span class="muted small">{{ r.created_at.strftime('%d/%m/%Y %H:%M') }}</span></header>
+  <p><b>{{ '%g' % r.qty }} × {{ x.product.name if x.product }}</b> <span class="muted small mono">{{ x.product.sku if x.product }}</span><br>
+    {{ reasons.get(r.reason, r.reason) }}{% if r.note %} <span class="muted">“{{ r.note }}”</span>{% endif %}</p>
+  <p class="muted small">{{ 'A replacement is wanted.' if r.wants == 'replace' else 'No replacement wanted.' }}
+    {% if x.req %}Came on <span class="mono">{{ x.req.ref_no or x.req.number }}</span>{% if x.po %}, purchase order <span class="mono">{{ x.po.number }}</span>{% endif %}.{% endif %}
+    {% if x.order %}For sales order <a class="mono" href="/orders/{{ x.order.id }}">{{ x.order.number }}</a>.{% endif %}
+    {% if r.outcome %}The goods: {{ outcome_label[r.outcome] }}{% if x.supplier %} ({{ x.supplier }}){% endif %}.{% endif %}
+    {% if x.replacement %}Replacement <a class="mono" href="/stock-requests?ref={{ x.replacement.number }}">{{ x.replacement.number }}</a>.{% endif %}</p>
+  {% if r.reply %}<p class="req-reply"><span class="muted small">Head office:</span> {{ r.reply }}</p>{% endif %}
+  {% if r.status == 'pending' and is_ho %}
+  <form method="post" class="req-do" autocomplete="off">
+    <div class="req-do-row">
+      <select name="outcome" aria-label="What happens to the goods">{% for o in x.outcomes %}<option value="{{ o }}">{{ {'supplier': 'Send back to the supplier' ~ (' (' ~ x.supplier ~ ')' if x.supplier else ''), 'shop': 'Send back to the shop it came from', 'scrap': 'Write it off as damage'}[o] }}</option>{% endfor %}</select>
+      <label class="check"><input type="checkbox" name="replace"{% if r.wants == 'replace' %} checked{% endif %}> Order a replacement</label>
+    </div>
+    <div class="req-do-row">
+      <input name="reply" maxlength="300" placeholder="Note to the shop (needed to refuse)" aria-label="Note to the shop">
+      <button class="btn primary sm" formaction="/returns/{{ r.id }}/accept">Accept</button>
+      <button class="btn secondary sm danger-txt" formaction="/returns/{{ r.id }}/reject">Refuse</button>
+    </div>
+  </form>
+  {% elif r.status == 'pending' and may_use_shop(user, r.shop_id) %}
+  <form method="post" action="/returns/{{ r.id }}/cancel" class="req-actions" onsubmit="return confirm('Cancel return {{ r.number }}?')"><button class="btn sm secondary">Cancel return</button></form>
+  {% endif %}
+</article>
+{% endmacro %}
+{% for x in waiting %}{{ card(x) }}{% endfor %}
+{% if done %}<h2 class="ho-h">Answered</h2>{% for x in done %}{{ card(x) }}{% endfor %}{% endif %}
+{% if not waiting and not done %}<div class="card"><div class="empty">Nothing has been given back yet.</div></div>{% endif %}
+{% endblock %}
