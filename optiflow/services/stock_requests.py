@@ -313,6 +313,12 @@ def _drop_draft(session: Session, req: StockRequest, t) -> None:
         capture(session, po, "update", t)
 
 
+def _no_lenses_bought(session: Session, req: StockRequest, t) -> None:
+    """Nothing will be bought for this request: its custom lens codes stop counting."""
+    from .barcodes import cancel_lens_codes
+    cancel_lens_codes(session, request_line_ids=[ln.id for ln in lines_of(session, req.id)], t=t)
+
+
 def _handled(req: StockRequest, user_id: int | None, reply: str) -> None:
     req.handled_by = user_id
     req.handled_at = datetime.utcnow()
@@ -357,6 +363,7 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
                                      qty=ln.qty, unit_cost=p.cost if p else 0.0))
         capture(session, tr, "insert", t)
         _drop_draft(session, req, t)
+        _no_lenses_bought(session, req, t)
         req.status, req.transfer_id, req.from_shop = "sent", tr.id, src.id
         req.ref_no = next_reference(session, req.shop_id)
         _handled(req, user_id, reply)
@@ -431,6 +438,10 @@ def order_together(session: Session, reqs: list[StockRequest], *, supplier_id: i
             draft.supplier_id, draft.shop_id, draft.total = sup.id, ho.id, round(total, 2)
             draft.expected_date = expected
             capture(session, draft, "update", t)
+            # a draft made on a shop computer has no lens codes yet: head office gives them now
+            from .barcodes import lens_codes_for_po_line
+            for pl in session.execute(select(POLine).where(POLine.po_id == draft.id)).scalars():
+                lens_codes_for_po_line(session, pl, t)
         po = draft
     else:
         po = create_po(session, shop_id=ho.id, supplier_id=sup.id, user_id=user_id or 0,
@@ -504,6 +515,7 @@ def reject(session: Session, req: StockRequest, *, user_id: int | None, reply: s
     order = session.get(SalesOrder, req.order_id) if req.order_id else None
     with txn() as t:
         _drop_draft(session, req, t)
+        _no_lenses_bought(session, req, t)
         req.status = "rejected"
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
@@ -566,6 +578,7 @@ def cancel(session: Session, req: StockRequest, *, user_id: int | None) -> None:
         raise ValueError("only a request the head office has not acted on can be cancelled")
     with txn() as t:
         _drop_draft(session, req, t)
+        _no_lenses_bought(session, req, t)
         req.status = "cancelled"
         req.handled_by, req.handled_at = user_id, datetime.utcnow()
         capture(session, req, "update", t)

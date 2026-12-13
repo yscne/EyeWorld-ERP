@@ -4,6 +4,7 @@
 <h1 class="page-title">Lab Job Queue
   {% include "_shop_pick.html" %}
 </h1>
+{% include "_scan_box.html" %}
 <div class="card">
   <details{% if f_customer %} open{% endif %}><summary class="muted">+ New lab job</summary>
     <form method="post" action="/lab/jobs" class="form-row mt" id="labForm">

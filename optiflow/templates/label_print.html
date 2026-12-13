@@ -43,7 +43,7 @@
   </div>
   <div style="display:flex;gap:8px">
     <a class="btn secondary" href="/inventory/labels/settings?shop={{ shop_id }}">⚙ Label Settings</a>
-    <a class="btn secondary" href="/inventory/labels?shop={{ shop_id }}&source={{ source }}{% if grn_id %}&grn={{ grn_id }}{% endif %}">↻ Refresh</a>
+    <a class="btn secondary" href="/inventory/labels?shop={{ shop_id }}&source={{ source }}{% if grn_id %}&grn={{ grn_id }}{% endif %}{% if transfer_id %}&transfer={{ transfer_id }}{% endif %}">↻ Refresh</a>
     <button class="btn primary" id="lpPrint" type="button" disabled>🖨 Print</button>
   </div>
 </div>
@@ -56,6 +56,7 @@
         <select name="source" onchange="this.form.submit()">
           <option value="stock"{% if source == 'stock' %} selected{% endif %}>In stock (copies = stock)</option>
           <option value="grn"{% if source == 'grn' %} selected{% endif %}>Goods receipt (copies = received)</option>
+          <option value="transfer"{% if source == 'transfer' %} selected{% endif %}>Transfer received (copies = received)</option>
           <option value="all"{% if source == 'all' %} selected{% endif %}>All products</option>
         </select></label>
       {% if source == 'grn' %}
@@ -63,6 +64,13 @@
         <select name="grn" onchange="this.form.submit()">
           {% for g in grns %}<option value="{{ g[0] }}"{% if g[0] == grn_id %} selected{% endif %}>{{ g[1] }} · {{ g[2]|dmy }}{% if g[3] %} · {{ g[3] }}{% endif %}</option>
           {% else %}<option value="0">No goods receipts in this shop yet</option>{% endfor %}
+        </select></label>
+      {% endif %}
+      {% if source == 'transfer' %}
+      <label>Transfer
+        <select name="transfer" onchange="this.form.submit()">
+          {% for x in transfers %}<option value="{{ x[0] }}"{% if x[0] == transfer_id %} selected{% endif %}>{{ x[1] }} · {{ x[2]|dmy }}{% if x[3] %} · from {{ x[3] }}{% endif %}</option>
+          {% else %}<option value="0">No transfers received in this shop yet</option>{% endfor %}
         </select></label>
       {% endif %}
       {% if shops|length > 1 %}
@@ -98,7 +106,7 @@
     <div class="lp-scroll">
       <table class="tbl" id="lpTable">
         <thead><tr><th style="width:34px"><input type="checkbox" id="lpHead" aria-label="Select shown"></th>
-          <th>Item code</th><th>Product</th><th>Brand</th><th>Category</th><th class="num">Stock</th><th class="num">Copies</th></tr></thead>
+          <th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th><th class="num">Stock</th><th class="num">Copies</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -106,6 +114,7 @@
     <p class="muted" style="margin:6px 0">
       {% if source == 'stock' %}No products in stock in this shop. Choose <b>All products</b> to print labels anyway.
       {% elif source == 'grn' %}Nothing on this goods receipt.
+      {% elif source == 'transfer' %}Nothing on this transfer.
       {% else %}No products yet.{% endif %}</p>
     {% endif %}
   </div>
@@ -148,7 +157,7 @@
     tbody.innerHTML = shown.slice(0, 1500).map(r => {
       const on = picked.has(r.id);
       return `<tr data-id="${r.id}" class="${on ? 'on' : ''}"><td><input type="checkbox" class="lpChk"${on ? ' checked' : ''} aria-label="Select ${esc(r.code)}"></td>`
-        + `<td class="mono">${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.brand)}</td><td>${esc(r.cat)}</td>`
+        + `<td class="mono">${esc(r.barcode)}</td><td>${esc(r.name)}</td><td>${esc(r.brand)}</td><td>${esc(r.cat)}</td>`
         + `<td class="num">${r.stock}</td><td class="num"><input type="number" class="lp-copies" min="1" max="${MAX}" value="${on ? picked.get(r.id) : r.copies}"></td></tr>`;
     }).join('') + (shown.length > 1500 ? `<tr><td colspan="7" class="muted">Showing 1,500 of ${shown.length}: search to narrow the list.</td></tr>` : '');
     count();

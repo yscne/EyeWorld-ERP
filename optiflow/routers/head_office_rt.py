@@ -113,8 +113,20 @@ def head_office_page(request: Request, user=Depends(auth.require_perm("transfers
     for x in checks:
         x["supplier"] = db.get(Supplier, x["grn"].supplier_id) if x["grn"] else None
     franchises = list(db.execute(select(Franchise).order_by(Franchise.active.desc(), Franchise.name)).scalars())
+    # just received a purchase order: offer its labels
+    raw = request.query_params.get("received_po") or ""
+    received_po = db.get(PurchaseOrder, int(raw)) if raw.isdigit() else None
+    received_grn = received_lens = None
+    if received_po is not None:
+        from ..models import GRN
+        from ..services.barcodes import lens_codes_of
+        received_grn = db.execute(select(GRN).where(GRN.po_id == received_po.id)
+                                  .order_by(GRN.id.desc())).scalars().first()
+        received_lens = any(c.status == "active" for cs in lens_codes_of(db, po_id=received_po.id).values()
+                            for c in cs)
     return render(request, "head_office.html", {
         "user": user, "shops": shops, "all_shops": all_shops,
+        "received_po": received_po, "received_grn": received_grn, "received_lens": received_lens,
         "labels": req_svc.STATUS_LABEL,
         "suppliers": db.execute(select(Supplier).where(Supplier.active == True)  # noqa: E712
                                 .order_by(Supplier.name)).scalars().all(),
@@ -419,7 +431,7 @@ def po_receive_at_ho(po_id: int, user=Depends(auth.require_perm("purchasing")),
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/head-office#receiving")
+    return redirect(f"/head-office?received_po={po.id}#receiving")
 
 
 @router.post("/head-office/requests/{rid}/check")

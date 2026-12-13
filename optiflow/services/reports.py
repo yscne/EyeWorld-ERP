@@ -152,8 +152,14 @@ def datewise_stock(db: Session, shop_id: int | None, since, until,
         prods = [p for p in prods if p.brand_id == brand_id]
     bc = (barcode or "").strip().lower()
     if bc:
-        prods = [p for p in prods
-                 if bc in (p.barcode or "").lower() or bc in (p.sku or "").lower()]
+        from .barcodes import resolve
+        hit = resolve(db, bc)
+        if hit is not None and hit.product is not None and hit.lens is None:
+            prods = [p for p in prods if p.id == hit.product.id]
+        else:
+            prods = [p for p in prods
+                     if bc in (p.barcode or "").lower() or bc in (p.sku or "").lower()
+                     or bc in (p.item_no or "")]
     cats = {c.id: c for c in db.execute(select(Category)).scalars()}
     by_cat: dict[int, list[Product]] = {}
     for p in prods:

@@ -316,6 +316,10 @@ def create_app() -> FastAPI:
     # every save is recorded for the other computers; ids come from this computer's block
     from .services import replicate as _replicate
     _replicate.install()
+    # new shops and products get their barcode numbers (head office numbers the catalog)
+    if not config.is_shop():
+        from .services import barcodes as _barcodes
+        _barcodes.install()
 
     from .seed import seed_if_empty
     if config.is_shop():
@@ -332,6 +336,11 @@ def create_app() -> FastAPI:
             if ensure_head_office(_db):
                 _db.commit()
         # ledger accounts added since this database was made (franchise receivable)
+        # shop numbers and item numbers for barcodes, once
+        from .services.barcodes import backfill as _barcode_numbers
+        with _gsm("main")() as _db:
+            if _barcode_numbers(_db):
+                _db.commit()
         from .services.supply import ensure_accounts
         with _gsm("main")() as _db:
             if ensure_accounts(_db):

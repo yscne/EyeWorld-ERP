@@ -3,6 +3,7 @@
 <h1 class="page-title">{{ page_title }}
   {% if can_move %}<a class="btn" href="/transfers/new">Move stock</a>{% endif %}
 </h1>
+{% include "_scan_box.html" %}
 {% if not can_move %}<p class="muted">Stock moves between shops are made by head office. Need stock? <a href="/stock-requests/new">Ask head office</a>. When a parcel reaches your shop, open it here, count and check it, and receive it.</p>{% endif %}
 <div class="card">
 <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Number</th><th>Tracking</th><th>From</th><th>To</th><th>Where it is</th><th>Sent</th><th></th></tr></thead><tbody>

@@ -209,7 +209,7 @@ def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, c
               "price": round(p.price or 0.0, 2), "tax": p.tax_rate or 0.0,
               "brand": p.brand.name if p.brand else "", "model": p.model or "",
               "colour": p.colour or "", "size": p.size or "",
-              "barcode": p.barcode or "",
+              "barcode": p.barcode or "", "item": p.item_no or "",
               "cat": cat_of[p.id].id if cat_of[p.id] else 0, "power": look.has_power(p),
               "offer": round(max((p.price or 0.0) - discounts.promo_off(db, p, shop_id), 0.0), 2)}
              for p in products]
@@ -224,6 +224,8 @@ def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, c
                    "consultant_id": edit_order.consultant_id if edit_order else None,
                    "disc_limit": discounts.limit_for(user),
                    "shops": shops, "shop_id": shop_id, "shop_form": "orderForm",
+                   "shop_nos": {s.id: s.barcode_no for s in shops if s.barcode_no},
+                   "all_shop_nos": sorted(n for n in db.execute(select(Shop.barcode_no)).scalars() if n),
                    "stock": stock_by_shop(db, [s.id for s in shops]),
                    "cust": cust,
                    "cust_json": {"id": cust.id, "name": cust.name, "phone": cust.phone,
@@ -489,8 +491,11 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..models import Patient, Staff
     patient = db.get(Patient, order.patient_id) if order.patient_id else None
     from ..services import stock_requests as req_svc
+    from ..services.barcodes import lens_codes_of
+    lens = lens_codes_of(db, order_id=order.id)
     return render(request, "order_view.html",
                   {"user": user, "order": order, "lines": lines, "cust": cust,
+                   "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                    "shop": db.get(Shop, order.shop_id),
                    "deliveries": deliveries, "quote": quote,
                    "money": money, "payments": payments, "in_shop": in_shop,

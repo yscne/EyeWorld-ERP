@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier
+from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier, Transfer, TransferLine
 from ..services import labels
+from ..services.barcodes import code_for
 from ..web import current_shop_id, redirect, render, stock_shops
 
 router = APIRouter()
@@ -63,9 +64,10 @@ def _form_dict(form) -> dict:
 
 def _sample(db: Session, code: str = "") -> Product | None:
     if code:
-        p = db.execute(select(Product).where((Product.sku == code) | (Product.barcode == code))).scalars().first()
-        if p:
-            return p
+        from ..services.barcodes import resolve
+        hit = resolve(db, code)
+        if hit is not None and hit.product is not None:
+            return hit.product
     stocked = select(StockMove.product_id).group_by(StockMove.product_id).having(func.sum(StockMove.qty) > 0)
     return (db.execute(select(Product).where(Product.id.in_(stocked), Product.price > 0).order_by(Product.id)).scalars().first()
             or db.execute(select(Product).order_by(Product.id)).scalars().first())
@@ -128,9 +130,10 @@ async def settings_preview(request: Request, user=Depends(_require_stock), db: S
     shop_id = _shop_arg(form.get("shop"), shops)
     s = labels.clean(_form_dict(form))
     product = _sample(db, (form.get("sample") or "").strip()) or _Demo()
-    branch = next((x.name for x in shops if x.id == shop_id), shops[0].name if shops else "")
+    shop = next((x for x in shops if x.id == shop_id), shops[0] if shops else None)
+    branch = shop.name if shop else ""
     try:
-        lab = labels.label(product, s, company=_company(), branch=branch)
+        lab = labels.label(product, s, company=_company(), branch=branch, value=code_for(shop, product))
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     g = labels.fit(s)
@@ -146,15 +149,27 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
     shops = stock_shops(db, user)
     qp = request.query_params
     shop_id = _shop_arg(qp.get("shop") or current_shop_id(request, shops), shops) or shops[0].id
-    source = qp.get("source") if qp.get("source") in ("stock", "all", "grn") else "stock"
+    source = qp.get("source") if qp.get("source") in ("stock", "all", "grn", "transfer") else "stock"
+    here = db.get(Shop, shop_id)
     stock = dict(db.execute(select(StockMove.product_id, func.sum(StockMove.qty))
                             .where(StockMove.shop_id == shop_id).group_by(StockMove.product_id)).all())
     grns = db.execute(select(GRN.id, GRN.number, GRN.received_date, Supplier.name)
                       .join(Supplier, Supplier.id == GRN.supplier_id, isouter=True)
                       .where(GRN.shop_id == shop_id).order_by(GRN.id.desc()).limit(100)).all()
     grn_id = int(qp.get("grn") or (grns[0][0] if grns else 0)) if source == "grn" else 0
+    # transfers received into this shop: their goods get this shop's labels
+    transfers = db.execute(select(Transfer.id, Transfer.number, Transfer.received_at, Shop.name)
+                           .join(Shop, Shop.id == Transfer.from_shop, isouter=True)
+                           .where(Transfer.to_shop == shop_id, Transfer.status == "received")
+                           .order_by(Transfer.id.desc()).limit(100)).all()
+    transfer_id = int(qp.get("transfer") or (transfers[0][0] if transfers else 0)) if source == "transfer" else 0
     copies: dict[int, float] = {}
-    if source == "grn":
+    if source == "transfer":
+        for pid, qty in db.execute(select(TransferLine.product_id, func.sum(TransferLine.qty))
+                                   .where(TransferLine.transfer_id == transfer_id)
+                                   .group_by(TransferLine.product_id)):
+            copies[pid] = qty
+    elif source == "grn":
         for pid, qty in db.execute(select(GRNLine.product_id, func.sum(GRNLine.qty))
                                    .where(GRNLine.grn_id == grn_id).group_by(GRNLine.product_id)):
             copies[pid] = qty
@@ -165,7 +180,7 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
         q = q.where(Product.id.in_(list(copies) or [0]))
     rows = []
     for p in db.execute(q).scalars():
-        rows.append({"id": p.id, "code": p.sku, "barcode": p.barcode or p.sku, "name": p.name,
+        rows.append({"id": p.id, "code": p.sku, "barcode": code_for(here, p), "name": p.name,
                      "brand": p.brand.name if p.brand else "", "cat": p.category.name if p.category else "",
                      "stock": _qty(stock.get(p.id, 0) or 0),
                      "copies": max(1, int(round(copies.get(p.id, 1) or 1)))})
@@ -174,6 +189,7 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
     per.update({k: labels.fit(labels.clean(s | {"layout": k}))["per_sheet"] for k in labels.PRESETS})
     return render(request, "label_print.html", {
         "user": user, "shops": shops, "shop_id": shop_id, "source": source, "grns": grns, "grn_id": grn_id,
+        "transfers": transfers, "transfer_id": transfer_id,
         "rows": rows, "presets": labels.PRESETS, "s": s, "fit": labels.fit(s), "settings_source": source_of, "per": per,
         "max_labels": MAX_LABELS, "page_title": "Generate Barcode Labels"})
 
@@ -205,9 +221,59 @@ async def sheets(request: Request, user=Depends(_require_stock), db: Session = D
     for pid, n in wanted.items():
         if pid in products and n:
             try:
-                items.append((labels.label(products[pid], s, company=company, branch=shop.name if shop else ""), n))
+                items.append((labels.label(products[pid], s, company=company, branch=shop.name if shop else "",
+                                           value=code_for(shop, products[pid])), n))
             except ValueError as e:
                 raise HTTPException(400, f"{products[pid].sku}: {e}")
     preview = form.get("preview") == "1"
     return HTMLResponse(labels.sheets_html(items, s, start=start, auto_print=not preview, only_first=preview,
                                            title=f"Barcode labels — {shop.name if shop else ''}"))
+
+
+# ------------------------------------------------------------ custom lenses
+class _Lens:
+    """A custom lens on a label: its own code and the order number, nothing else."""
+    name = brand = category = kind = hsn_code = size = colour = barcode = item_no = ""
+    price = tax_rate = 0.0
+
+    def __init__(self, order_no: str):
+        self.sku = order_no
+
+
+@router.get("/inventory/labels/lens")
+def lens_labels(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    """Labels for the packets of custom lenses: of one purchase order (as it
+    reaches head office) or one sales order (a reprint)."""
+    from ..models import LensCode, POLine, PurchaseOrder, SalesOrder
+    qp = request.query_params
+    try:
+        po_id, order_id = int(qp.get("po") or 0), int(qp.get("order") or 0)
+    except ValueError:
+        raise HTTPException(400, "Open the labels from the purchase order or the sales order.")
+    stmt = select(LensCode).where(LensCode.status == "active").order_by(LensCode.order_id, LensCode.id)
+    if po_id:
+        po = db.get(PurchaseOrder, po_id)
+        if po is None:
+            raise HTTPException(404)
+        stmt = stmt.where(LensCode.po_line_id.in_(select(POLine.id).where(POLine.po_id == po_id)))
+        shop_id, title = po.shop_id, f"Lens labels — {po.number}"
+    elif order_id:
+        order = db.get(SalesOrder, order_id)
+        if order is None:
+            raise HTTPException(404)
+        stmt = stmt.where(LensCode.order_id == order_id)
+        shop_id, title = order.shop_id, f"Lens labels — {order.number}"
+    else:
+        raise HTTPException(400, "Open the labels from the purchase order or the sales order.")
+    codes = list(db.execute(stmt).scalars())
+    if not codes:
+        raise HTTPException(404, "No custom lens barcodes to print here.")
+    s, _ = labels.load(db, shop_id)
+    # the code under the bars and the order number above them
+    s = labels.clean(s | {"fields": ["product_code"], "show_number": True, "extra_line": ""})
+    numbers = {o.id: o.number for o in db.execute(select(SalesOrder).where(
+        SalesOrder.id.in_({c.order_id for c in codes if c.order_id}))).scalars()}
+    shop = db.get(Shop, shop_id)
+    items = [(labels.label(_Lens(numbers.get(c.order_id, "")), s, company=_company(),
+                           branch=shop.name if shop else "", value=c.code), 1) for c in codes]
+    return HTMLResponse(labels.sheets_html(items, s, auto_print=qp.get("preview") != "1", title=title))

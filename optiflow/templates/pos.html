@@ -34,8 +34,9 @@
         <div id="searchResults" class="pos-search-grid"></div>
       </div>
       <div class="pos-quick-grid" id="quickAdd" aria-label="Quick add">
+        {% set shop_no = (shops | selectattr('id', 'equalto', shop_id) | map(attribute='barcode_no') | first) if shops else '' %}
         {% for p in products[:12] %}
-        <script>META[{{ p.id }}] = {{ {"barcode": p.barcode or p.sku, "brand": p.brand.name if p.brand else ""} | tojson }};</script>
+        <script>META[{{ p.id }}] = {{ {"barcode": (shop_no ~ p.item_no) if (shop_no and p.item_no) else (p.barcode or p.sku), "brand": p.brand.name if p.brand else ""} | tojson }};</script>
         <button class="btn secondary pos-tile" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, stockOf({{ p.id }}), {{ p.tax_rate }})'><span>{{ p.name }}</span><small class="pos-price">{{ p.price|money }}</small></button>
         {% else %}<span class="muted">No products yet — <a href="/products">add products</a> to start selling.</span>
         {% endfor %}

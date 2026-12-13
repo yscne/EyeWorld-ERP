@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_lens_codes.html" import lens_codes %}
 {% block content %}
 <h1 class="page-title">{{ po.number }}
   <span class="badge {{ 'ok' if po.status == 'received' else ('info' if po.status == 'partial' else ('warn' if po.status == 'draft' else 'muted')) }}">{{ po.status }}</span>
@@ -10,7 +11,8 @@
   {% for l in lines %}
   {% set p = products.get(l.product_id) %}
   <tr><td>{{ p.name if p else 'Deleted product #%s' % l.product_id }}
-        {% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size, p.barcode]|select|join(' · ') }}</div>{% endif %}</td>
+        {% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size, p.barcode]|select|join(' · ') }}</div>{% endif %}
+        {{ lens_codes(lens.get(l.id)) }}</td>
       <td class="num">{{ l.qty }}</td><td class="num">{{ l.received_qty }}</td>
       <td class="num">{{ l.unit_cost|money }}</td>
       <td class="num">{{ (l.qty * l.unit_cost)|money }}</td></tr>
@@ -19,6 +21,7 @@
   {% if po.status in ('submitted', 'partial') and may_use_shop(user, po.shop_id) %}
   <a class="btn mt" href="/purchasing/grn/{{ po.id }}">Receive goods</a>
   {% endif %}
+  {% if lens_active %}<a class="btn mt secondary" href="/inventory/labels/lens?po={{ po.id }}" target="_blank" rel="noopener">🏷 Print lens labels</a>{% endif %}
 </div>
 
 <div class="card mt">
@@ -30,7 +33,8 @@
       <td>{{ g.created_at.strftime('%d/%m/%Y') if g.created_at else '' }}</td>
       <td>{{ shops[g.shop_id].name if g.shop_id in shops else g.shop_id }}</td>
       <td class="num">{{ g.total|money }}</td>
-      <td>{% if may_use_shop(user, g.shop_id) %}<a class="btn sm secondary" href="/purchasing/invoices/new?grn_id={{ g.id }}">Raise invoice</a>{% endif %}</td></tr>
+      <td>{% if may_use_shop(user, g.shop_id) %}<a class="btn sm secondary" href="/purchasing/invoices/new?grn_id={{ g.id }}">Raise invoice</a>
+        <a class="btn sm secondary" href="/inventory/labels?shop={{ g.shop_id }}&source=grn&grn={{ g.id }}">🏷 Labels</a>{% endif %}</td></tr>
   {% endfor %}
   </tbody></table>
   {% else %}<p class="muted">Nothing received yet — goods receipts will appear here.</p>{% endif %}

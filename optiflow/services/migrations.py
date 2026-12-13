@@ -172,12 +172,18 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("prescriptions", "diagnosis", "VARCHAR(300)", "''"),
     ("prescriptions", "advice", "TEXT", "''"),
     ("prescriptions", "prescribed_at", "DATETIME", "NULL"),
+    # shop-numbered barcodes
+    ("shops", "barcode_no", "VARCHAR(2)", "''"),
+    ("products", "item_no", "VARCHAR(6)", "''"),
 ]
 
 # one number, one patient: the database itself refuses a second one
 UNIQUE_INDEXES = [
     ("patients", "mrd_no", "ux_patients_mrd_no"),
     ("prescriptions", "number", "ux_prescriptions_number"),
+    # a barcode must name one shop and one product
+    ("shops", "barcode_no", "ux_shops_barcode_no"),
+    ("products", "item_no", "ux_products_item_no"),
 ]
 
 

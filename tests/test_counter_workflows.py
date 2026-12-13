@@ -614,11 +614,15 @@ def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
         brand = Brand(name="Splitvue")
         db.add(brand)
         db.flush()
-        db.add(Product(sku="BRAND-POS", barcode="8900001112223", name="Brand frame",
-                       price=100, brand_id=brand.id))
+        p = Product(sku="BRAND-POS", barcode="8900001112223", name="Brand frame",
+                    price=100, brand_id=brand.id)
+        db.add(p)
         db.commit()
-    hit = client.get("/api/products/search", params={"q": "8900001112223"}).json()[0]
-    assert (hit["barcode"], hit["brand"]) == ("8900001112223", "Splitvue")
+        item = p.item_no
+        shop = db.execute(select(Shop).where(Shop.barcode_no == "01")).scalars().first()
+    # the maker's code on the box finds it; the cart shows the shop's own barcode
+    hit = client.get("/api/products/search", params={"q": "8900001112223", "shop_id": shop.id}).json()
+    assert len(hit) == 1 and (hit[0]["barcode"], hit[0]["brand"]) == ("01" + item, "Splitvue")
     page = client.get("/pos").text
     assert "<th>Barcode</th><th>Item</th><th>Brand</th><th>Qty</th>" in page
     assert 'data-m="wallet"' in page and 'data-m="transfer"' not in page and 'data-m="credit"' not in page

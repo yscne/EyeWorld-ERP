@@ -13,6 +13,9 @@
     <div class="field"><label for="sPre">Order IDs of this branch start with</label>
       <input id="sPre" name="order_prefix" class="mono" maxlength="6" pattern="[A-Za-z][A-Za-z0-9]{1,5}" style="max-width:140px;text-transform:uppercase" value="{{ prefix }}" title="2 to 6 letters or digits, beginning with a letter">
       <div class="muted small">Taken from the branch name, so the next orders read {{ prefix }}-00001, {{ prefix }}-00002… Orders already made keep their IDs.</div></div>
+    <div class="field"><label>Barcode shop number</label>
+      <input class="mono" value="{{ shop.barcode_no }}" readonly style="max-width:80px" title="Fixed: labels already printed carry it">
+      <div class="muted small">Every barcode printed in this branch starts with {{ shop.barcode_no or '…' }}, e.g. {{ shop.barcode_no }}100578.</div></div>
     <div class="field"><label for="sAddr">Address / place</label>
       <input id="sAddr" name="address" maxlength="200" value="{{ shop.address or '' }}" placeholder="Building, road, town, PIN"></div>
     <div class="form-row">

@@ -399,12 +399,18 @@ def pos_stock(shop_id: int = 0, ids: str = "", user=Depends(auth.require_user),
 
 @router.get("/api/products/search")
 def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    from ..services import barcodes
     stmt = select(Product).where(Product.active == True)  # noqa: E712
-    if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like),
-                              Product.barcode.ilike(like)))
-    rows = db.execute(stmt.order_by(Product.name).limit(20)).scalars().all()
+    hit = barcodes.resolve(db, q) if q else None
+    if hit is not None and hit.lens is None and hit.product is not None and hit.product.active:
+        rows = [hit.product]        # a scanned code names one product, in whichever shop it was printed
+    else:
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like),
+                                  Product.barcode.ilike(like), Product.item_no.ilike(like)))
+        rows = db.execute(stmt.order_by(Product.name).limit(20)).scalars().all()
+    here = db.get(Shop, shop_id) if shop_id else None
     from ..web import _product_img
     from ..services.common import stock_map
     from ..services.phase7 import best_promotion_for
@@ -418,7 +424,7 @@ def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user
         stock = round(qty.get(p.id, 0.0), 2)
         promo = best_promotion_for(db, p, 1)
         out.append({"id": p.id, "sku": p.sku, "name": p.name, "price": p.price,
-                    "tax_rate": p.tax_rate, "kind": p.kind, "barcode": p.barcode,
+                    "tax_rate": p.tax_rate, "kind": p.kind, "barcode": barcodes.code_for(here, p),
                     "brand": p.brand.name if p.brand else "",
                     "stock": stock, "unit": p.unit,
                     "track_serial": bool(p.track_serial),

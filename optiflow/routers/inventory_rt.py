@@ -100,11 +100,11 @@ def barcodes_page(request: Request, user=Depends(auth.require_user),
                   db: Session = Depends(get_main_session)):
     if not auth.has_perm(user, "inventory"):
         raise HTTPException(403)
-    from ..services import barcodes as bsvc
-    rows = db.execute(select(Product).order_by(Product.sku)).scalars().all()
-    missing = sum(1 for p in rows if not p.barcode)
+    rows = db.execute(select(Product).order_by(Product.item_no, Product.sku)).scalars().all()
+    missing = sum(1 for p in rows if not p.item_no)
+    shops = db.execute(select(Shop).where(Shop.barcode_no != "").order_by(Shop.barcode_no)).scalars().all()
     return render(request, "barcodes.html", {
-        "user": user, "rows": rows, "missing": missing,
+        "user": user, "rows": rows, "missing": missing, "shops": shops,
         "page_title": "Barcode Management"})
 
 
@@ -115,7 +115,7 @@ def barcodes_generate(user=Depends(auth.require_user),
         raise HTTPException(403)
     from ..services import barcodes as bsvc
     try:
-        bsvc.generate_missing(db)
+        bsvc.number_missing(db)
         db.commit()
     except ValueError as e:
         raise HTTPException(409, str(e))
@@ -126,18 +126,21 @@ def barcodes_generate(user=Depends(auth.require_user),
 async def barcode_set(product_id: int, request: Request,
                       user=Depends(auth.require_user),
                       db: Session = Depends(get_main_session)):
+    """The maker's barcode on the box: a second code that finds the product."""
     if not auth.has_perm(user, "inventory"):
         raise HTTPException(403)
     from ..services import barcodes as bsvc
     form = await request.form()
-    code = (form.get("barcode") or "").strip()
+    code = (form.get("barcode") or "").strip()[:40]
     p = db.get(Product, product_id)
     if not p:
         raise HTTPException(404)
-    err = bsvc.validate_unique(db, code, p.id)
+    err = bsvc.maker_code_problem(db, code, p.id)
     if err:
         raise HTTPException(409, err)
-    p.barcode = code
+    with txn() as t:
+        p.barcode = code
+        capture(db, p, "update", t)
     db.commit()
     return redirect("/inventory/barcodes")
 
