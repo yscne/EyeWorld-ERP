@@ -29,7 +29,9 @@ def register_sync_models() -> None:
 
 
 def capture(session: Session, instance, op: str = "insert", txn: str | None = None) -> None:
-    """Record a row change into the outbox (same DB transaction)."""
+    """Kept for older code: every change is now recorded automatically when it
+    is saved (services/replicate.py), so there is nothing to do here."""
+    return
     table = instance.__tablename__
     if table in {"change_log", "sync_state", "merge_log", "user_sessions"}:
         return

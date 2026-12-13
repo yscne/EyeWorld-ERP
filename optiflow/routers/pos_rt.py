@@ -128,6 +128,9 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
         raise HTTPException(403, str(e)[:1].upper() + str(e)[1:] + ".")
     redeem_pts = int(payload.get("redeem_points", 0) or 0)
     redeem_used = 0
+    if redeem_pts > 0:
+        from ..services import node
+        node.require_main("Spending loyalty points")
     if redeem_pts > 0 and customer_id:
         c_obj = db.get(Customer, customer_id)
         avail = int(getattr(c_obj, "loyalty_points", 0) or 0) if c_obj else 0

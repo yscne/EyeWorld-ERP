@@ -151,7 +151,8 @@ def transfer_new(request: Request, user=Depends(auth.require_perm("transfers")),
 @router.post("/transfers/new")
 async def transfer_create(request: Request, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
     """A user tied to one shop sends only from it, to any other shop."""
-    from ..services import supply
+    from ..services import node, supply
+    node.require_main("Sending stock to another shop")
     form = await request.form()
     lines = parse_lines_json(form.get("lines"))
     src = posted_shop_id(request, db, user, form.get("from_shop"), stock=True)

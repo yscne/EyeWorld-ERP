@@ -16,6 +16,7 @@ from .routers import (accounting_rt, assets_rt, backorders_rt, clinical_rt, head
                       inventory_rt, labels_rt, orders_rt, phase7_rt, phase8_rt, pos_rt,
                       purchasing_rt, reports_rt, returns_rt, settings_rt, shop_rt,
                       sync_api, sync_rt, tax_rt, visits_rt, users_rt, vouchers_rt)
+from .routers import setup_rt
 from .services import merge
 from .services.sync_capture import register_sync_models
 from .web import templates
@@ -131,6 +132,14 @@ def create_app() -> FastAPI:
     # purpose: the app is same-origin only, so cross-origin browser calls
     # are denied. All data access uses SQLAlchemy bound parameters (no
     # string-built SQL), so SQL injection is structurally mitigated.
+    @app.middleware("http")
+    async def first_start(request: Request, call_next):
+        # a brand-new install asks first whether it is the main computer or a shop computer
+        p = request.url.path
+        if not p.startswith(("/setup", "/static", "/healthz", "/sync/")) and setup_rt.setup_needed():
+            return RedirectResponse("/setup", status_code=307)
+        return await call_next(request)
+
     @app.middleware("http")
     async def harden(request: Request, call_next):
         from .security import SECURITY_HEADERS, origin_ok, client_ip, api_limiter
@@ -276,6 +285,14 @@ def create_app() -> FastAPI:
             return _error_page(request, 400, "; ".join(parts) or "invalid input")
         return JSONResponse({"detail": exc.errors()}, status_code=400)
 
+    from .services.node import MainOnly as _MainOnly
+
+    @app.exception_handler(_MainOnly)
+    async def main_only(request: Request, exc: _MainOnly):
+        if _wants_html(request):
+            return _error_page(request, 409, f"{exc} Open the main computer to do this.")
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     @app.exception_handler(Exception)
     async def unhandled_exception(request: Request, exc: Exception):
         import logging
@@ -296,8 +313,16 @@ def create_app() -> FastAPI:
     merge.MAPPER = dict(_syncable_models())
     _load_known_screens()
 
+    # every save is recorded for the other computers; ids come from this computer's block
+    from .services import replicate as _replicate
+    _replicate.install()
+
     from .seed import seed_if_empty
-    seed_if_empty()
+    if config.is_shop():
+        with _replicate.local_upkeep():
+            seed_if_empty()
+    else:
+        seed_if_empty()
 
     # the head office warehouse: holds stock, never sells
     if not config.is_shop():
@@ -343,22 +368,13 @@ def create_app() -> FastAPI:
             import logging as _logging
             _logging.getLogger("optiflow").exception("could not add orders for earlier POS sales")
 
-    # Background sync timer on shop nodes when sync.interval_sec > 0
+    # a shop computer swaps changes with the main computer every few seconds
     if config.is_shop():
-        _interval = int(config.sync_config().get("interval_sec") or 0)
-        if _interval > 0:
-            import threading as _thr, time as _time, logging as _log
-            from .services import sync_client as _sc
-            def _sync_loop():
-                _time.sleep(min(_interval, 15))
-                while True:
-                    try:
-                        _sc.push_to_hq()
-                        _sc.pull_from_hq()
-                    except Exception:
-                        _log.getLogger("optiflow").exception("background sync tick failed")
-                    _time.sleep(_interval)
-            _thr.Thread(target=_sync_loop, name="optiflow-sync", daemon=True).start()
+        from .services import sync_client as _sc
+        _sc.start_loop()
+    # a copy of the database every day, kept two weeks
+    from .services import backups as _backups
+    _backups.start()
 
     from .services import training_doc
     training_doc.init(Path(__file__).parent / "templates")
@@ -432,7 +448,7 @@ def create_app() -> FastAPI:
                vouchers_rt.router, backorders_rt.router, head_office_rt.router, returns_rt.router, visits_rt.router,
                assets_rt.router, hr_rt.router, reports_rt.router,
                phase7_rt.router, phase8_rt.router, sync_api.router,
-               sync_rt.router, users_rt.router, shop_rt.router,
+               sync_rt.router, setup_rt.router, users_rt.router, shop_rt.router,
                settings_rt.router, tax_rt.router):
         app.include_router(rt)
 

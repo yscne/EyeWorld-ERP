@@ -61,6 +61,7 @@ class Shop(Base):
     is_franchise: Mapped[bool] = mapped_column(Boolean, default=False)
     is_head_office: Mapped[bool] = mapped_column(Boolean, default=False)  # supplies the shops
     order_prefix: Mapped[str] = mapped_column(String(6), default="")  # sales orders: MAL-00001; from the name
+    own_computer: Mapped[bool] = mapped_column(Boolean, default=False)  # works on its own shop computer
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -1349,6 +1350,17 @@ class UserSession(Base):
     role: Mapped[str] = mapped_column(String(30))
     expires_at: Mapped[float] = mapped_column(Float, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class FieldVersion(Base):
+    """When each field of a row was last changed, and on which computer
+    ("2026-12-13T10:04:05.123456|SH02"). The latest change to a field wins on
+    every computer, whatever order the changes arrive in."""
+    __tablename__ = "field_versions"
+    entity: Mapped[str] = mapped_column(String(40), primary_key=True)
+    row_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field: Mapped[str] = mapped_column(String(60), primary_key=True)
+    ts: Mapped[str] = mapped_column(String(60), default="")
 
 
 class SyncState(Base):

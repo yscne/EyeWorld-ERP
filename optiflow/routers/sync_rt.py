@@ -16,29 +16,109 @@ from ..web import render, redirect, bind
 router = APIRouter()
 
 
+def _admin_or_manager(user) -> None:
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Only an admin or manager can open the Sync page")
+
+
+def _addresses(port: int) -> list[dict]:
+    """Addresses the shop computers can use to reach this computer."""
+    import socket
+    import subprocess
+    out = []
+    try:
+        r = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=2)
+        for ip in r.stdout.split():
+            out.append({"how": "Over Tailscale (from any shop)", "url": f"http://{ip}:{port}"})
+    except Exception:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip.startswith("100.") and any(ip in a["url"] for a in out):
+            pass
+        elif ip.startswith("100."):
+            out.append({"how": "Over Tailscale (from any shop)", "url": f"http://{ip}:{port}"})
+        else:
+            out.append({"how": "On this shop's own network only", "url": f"http://{ip}:{port}"})
+    except Exception:
+        pass
+    return out
+
+
 @router.get("/sync")
 def sync_console(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can access the Sync Console")
-    pushed_seq = int(get_cursor(db, "pushed_seq") or 0)
-    pending = db.execute(select(func.count(ChangeLog.seq)).where(ChangeLog.seq > pushed_seq)).scalar() or 0
-    merges = db.execute(select(MergeLog).order_by(MergeLog.id.desc()).limit(50)).scalars().all()
-    shops = db.execute(select(Shop)).scalars().all()
-    cursors = db.execute(select(SyncState)).scalars().all()
-    return render(request, "sync.html", {
-        "user": user, "pending": pending, "merges": merges, "shops": shops,
-        "cursors": cursors, "mode": config.mode(),
-        "sync_cfg": config.sync_config(), "page_title": "Sync Console",
-    })
+    from datetime import datetime as _dt
+    from ..services import backups, node
+    from ..services.sync_client import waiting
+    _admin_or_manager(user)
+    problems = db.execute(select(MergeLog).where(MergeLog.status == "rejected")
+                          .order_by(MergeLog.id.desc()).limit(30)).scalars().all()
+    ctx = {"user": user, "page_title": "Sync", "node": node.status(), "problems": problems,
+           "backup": backups.last(), "backup_extra": backups.extra_folder(), "now": _dt.utcnow()}
+    if node.is_shop():
+        ctx["waiting"] = waiting(db)
+        ctx["shop"] = db.get(Shop, node.node_number())
+    else:
+        seen = node.seen()
+        rows = []
+        for s in db.execute(select(Shop).where(Shop.active == True, Shop.is_head_office == False)  # noqa: E712
+                            .order_by(Shop.id)).scalars():
+            st = seen.get(s.code)
+            rows.append({"shop": s, "seen": st["at"] if st else None, "waiting": st["waiting"] if st else 0,
+                         "online": bool(st and (_dt.utcnow() - st["at"]).total_seconds() < 75)})
+        ctx.update(rows=rows, addresses=_addresses(request.url.port or 8001),
+                   code=request.query_params.get("code", ""), code_shop=request.query_params.get("shop", ""))
+    return render(request, "sync.html", ctx)
+
+
+@router.get("/sync/status")
+def sync_status(user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    from ..services import node
+    from ..services.sync_client import waiting
+    st = node.status()
+    return {"shop": st["shop"], "paired": st["paired"], "online": st["online"],
+            "waiting": waiting(db) if st["shop"] else 0,
+            "error": st.get("error") or "",
+            "last_ok": st["last_ok"].isoformat() if st.get("last_ok") else None}
 
 
 @router.post("/sync/run")
 def sync_run(user=Depends(auth.require_user)):
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can trigger sync")
-    sync_client.push_to_hq()
-    sync_client.pull_from_hq()
+    _admin_or_manager(user)
+    sync_client.sync_now()
     return redirect("/sync")
+
+
+@router.post("/sync/pair-code/{shop_id}")
+def sync_pair_code(shop_id: int, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    """Admin, on the main computer: a code to connect a new computer for this shop."""
+    from ..routers.sync_api import new_pair_code
+    from ..services import node
+    if user.role != "admin":
+        raise HTTPException(403, "Only an admin can connect a new computer")
+    if node.is_shop():
+        raise HTTPException(409, "Make the pairing code on the main computer.")
+    shop = db.get(Shop, shop_id)
+    if not shop or shop.is_head_office:
+        raise HTTPException(404)
+    code = new_pair_code(db, shop)
+    db.commit()
+    return redirect(f"/sync?code={code}&shop={shop.id}")
+
+
+@router.post("/sync/backup-now")
+def sync_backup_now(user=Depends(auth.require_user)):
+    from ..services import backups
+    if user.role != "admin":
+        raise HTTPException(403, "Only an admin can make a backup")
+    try:
+        backups.make()
+    except Exception as e:
+        raise HTTPException(409, f"The backup could not be made: {e}")
+    return redirect("/sync#backups")
 
 
 @router.post("/sync/simulate-fanout")

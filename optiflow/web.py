@@ -59,6 +59,25 @@ templates.env.filters["vchtype"] = lambda s: {
 templates.env.globals["identity"] = _Identity()
 templates.env.globals["bg"] = lambda: __import__("optiflow.config", fromlist=["config"]).bg_theme()
 templates.env.globals["now"] = datetime.utcnow()
+
+# pages only the main computer may change things on (read-only on a shop computer)
+MAIN_PAGES = ("/head-office", "/users", "/products", "/shops", "/suppliers", "/coa", "/taxes", "/tax-settings",
+              "/settings", "/access", "/franchise", "/sync/pair-code", "/password")
+
+
+def _node_view(path: str = "") -> dict:
+    from .services import node
+    st = node.status()
+    st["main_page"] = st["shop"] and any(path == p or path.startswith(p + "/") for p in MAIN_PAGES)
+    if st["shop"]:
+        from .db import session_scope
+        from .services.sync_client import waiting
+        with session_scope() as db:
+            st["waiting"] = waiting(db)
+    return st
+
+
+templates.env.globals["node_view"] = _node_view
 templates.env.globals["today"] = lambda: __import__("datetime").date.today()  # called each time, never stale
 templates.env.globals["app_mode"] = lambda: __import__("optiflow.config", fromlist=["config"]).mode()
 templates.env.globals["pimg"] = lambda sku, kind="": _product_img(sku, kind)
@@ -122,6 +141,13 @@ def selling_shops(db, user) -> list:
     from sqlalchemy import select
     from .models import Shop
     stmt = select(Shop).where(Shop.active == True, Shop.is_head_office == False).order_by(Shop.id)  # noqa: E712
+    from .services import node
+    if node.is_shop():
+        # a shop computer sells only for its own shop
+        stmt = stmt.where(Shop.id == node.node_number())
+    else:
+        # a shop with its own computer sells there, not here (keeps bill numbers apart)
+        stmt = stmt.where(Shop.own_computer == False)  # noqa: E712
     if user.shop_id:
         own = db.get(Shop, user.shop_id)
         if own is not None and own.is_head_office:
@@ -129,6 +155,8 @@ def selling_shops(db, user) -> list:
         stmt = stmt.where(Shop.id == user.shop_id)
     shops = list(db.execute(stmt).scalars())
     if not shops:
+        if not node.is_shop() and user.shop_id and (own := db.get(Shop, user.shop_id)) is not None and own.own_computer:
+            raise HTTPException(409, f"{own.name} has its own computer: sell there, so its bill numbers stay in one series.")
         raise HTTPException(409, "Your account has no active shop. Ask an administrator to check it.")
     return shops
 
@@ -139,6 +167,9 @@ def stock_shops(db, user) -> list:
     from sqlalchemy import select
     from .models import Shop
     stmt = select(Shop).where(Shop.active == True).order_by(Shop.is_head_office.desc(), Shop.id)  # noqa: E712
+    from .services import node
+    if node.is_shop():
+        stmt = stmt.where(Shop.id == node.node_number())
     if user.shop_id:
         stmt = stmt.where(Shop.id == user.shop_id)
     shops = list(db.execute(stmt).scalars())

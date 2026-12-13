@@ -41,10 +41,26 @@ def _make_engine(url: str):
     return engine
 
 
+def _take_waiting_copy(path) -> None:
+    """A new shop computer downloaded its starting copy from the main computer:
+    put it in place before the database is opened."""
+    import os
+    waiting = f"{path}.pending"
+    if not os.path.exists(waiting):
+        return
+    for extra in ("-wal", "-shm"):
+        if os.path.exists(f"{path}{extra}"):
+            os.remove(f"{path}{extra}")
+    if os.path.exists(path):
+        os.replace(path, f"{path}.before-pairing")
+    os.replace(waiting, path)
+
+
 def get_engine(which: str = "main"):
     with _lock:
         if which not in _engines:
             if which == "main":
+                _take_waiting_copy(config.db_path())
                 url = f"sqlite:///{config.db_path()}"
             elif which == "engines":
                 url = f"sqlite:///{config.engine_path()}"

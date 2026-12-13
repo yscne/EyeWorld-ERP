@@ -1,134 +1,81 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Sync Console <span class="badge info">{{ mode }}</span></h1>
+<h1 class="page-title">Sync <span class="badge {{ 'info' if node.shop else 'ok' }}">{{ 'Shop computer · ' ~ node.code if node.shop else 'Main computer' }}</span></h1>
 
-<p class="muted page-desc">OptiFlow keeps every shop and head office in agreement with a
-<b>store-and-forward change ledger</b>: every create/update is captured into an outbox
-(<span class="mono">change_log</span>) in the same transaction as the business change, a sync agent
-moves batches over HTTPS with a shop token, and the merge engine on HQ folds them in with
-domain-aware conflict rules. Nothing is deleted until HQ acknowledges, so a dropped network
-never loses a sale.</p>
+{% if node.shop %}
+<p class="muted page-desc">This computer keeps its own full copy of the data, so the shop keeps working when the
+  internet is down. Every few seconds it sends what was done here to the main computer and takes back what the
+  other shops and head office did.</p>
 
-{% if mode == 'shop' %}
+<div class="sync-grid">
+  <div class="sync-stat"><span class="muted small">Connection</span>
+    <b><span class="dot {{ 'ok' if node.online else 'down' }}"></span>{% if not node.paired %}Not paired{% elif node.online %}Online{% else %}Offline{% endif %}</b>
+    <span class="small muted">{% if node.last_ok %}Last synced {{ node.last_ok.strftime('%H:%M:%S') }} UTC{% else %}Not synced yet{% endif %}</span></div>
+  <div class="sync-stat"><span class="muted small">Changes made here, waiting to be sent</span><b>{{ waiting }}</b>
+    <span class="small muted">{{ 'They go up by themselves when the connection is back.' if waiting else 'Everything has been sent.' }}</span></div>
+  <div class="sync-stat"><span class="muted small">This computer works for</span><b>{{ shop.name if shop else node.code }}</b>
+    <span class="small muted">Main computer: <span class="mono">{{ node.main_url or 'not set' }}</span></span></div>
+</div>
+{% if node.error and not node.online %}<p class="alert warn small" style="margin-top:12px">Last try: {{ node.error }}.</p>{% endif %}
+<form method="post" action="/sync/run" style="margin-top:12px"><button class="btn primary">Sync now</button></form>
+
 <div class="card">
-  <h3>Shop node — this branch (one-to-one link to HQ)</h3>
-  <p>Central URL: <span class="mono">{{ sync_cfg.get('central_url', 'not set') }}</span> ·
-     Shop ID: <span class="mono">{{ sync_cfg.get('shop_id', 'not set') }}</span></p>
-  <p>Pending changes in outbox: <b>{{ pending }}</b></p>
-  <form method="post" action="/sync/run"><button class="btn">Run sync now (push + pull)</button></form>
+  <h3>While the connection is down</h3>
+  <ul class="small">
+    <li><b>Keeps working:</b> the till, sales orders, eye tests, prescriptions, payments, receiving parcels, stock requests to head office.</li>
+    <li><b>Waits for the connection</b> (greyed out): spending loyalty points, sending stock to another shop, cancelling a request to head office.</li>
+    <li><b>Always on the main computer:</b> products and prices, users, suppliers, shops, settings and head office work.</li>
+  </ul>
 </div>
 
-<div class="card">
-  <h3>How this shop talks to HQ (push, then pull)</h3>
-  <ol>
-    <li><b>Push (shop → HQ, one-to-one).</b> The agent reads outbox rows after the last
-      acknowledged sequence and POSTs them to <span class="mono">/sync/push</span> with this shop's
-      token. HQ replays them through the merge engine: append-only documents (sales, GRNs,
-      stock moves, journals…) are inserted verbatim and idempotently by UUID; HQ-owned
-      masters (products, prices, accounts, users…) are <b>rejected</b> with a review entry;
-      shop-owned masters (customers, serials, assets, staff) merge
-      <b>last-writer-wins</b> using the write stamp captured on each change.</li>
-    <li><b>Pull (HQ → this shop, one-to-one).</b> The agent asks
-      <span class="mono">/sync/pull</span> for everything HQ has published since this shop's
-      cursor — HQ-owned masters plus staff and assets. Coming back <em>down</em>, HQ wins any
-      clash, so a central price change always lands here.</li>
-    <li><b>Cursors.</b> <span class="mono">pushed_seq</span> and <span class="mono">hqlast_seq</span>
-      are the two bookmarks; on success they advance, on failure nothing advances and the
-      next run retries — that is what makes the link safe on flaky shop internet.</li>
-  </ol>
-</div>
 {% else %}
+<p class="muted page-desc">The main computer holds the company's data and is the admin. Each shop computer keeps its
+  own copy, works on its own when the internet is down, and swaps changes with this computer every few seconds when
+  it is up. Keep this computer switched on.</p>
+
 <div class="card">
-  <h3>HQ node — central server (one-to-many hub)</h3>
-  <p>Registered shops: {{ shops|length }} · Total captured change rows: {{ pending }}</p>
-  <table class="tbl"><thead><tr><th>Shop</th><th>Name</th><th>Token (for shop config)</th></tr></thead><tbody>
-  {% for s in shops %}
-  <tr><td class="mono">{{ s.code }}</td><td>{{ s.name }}</td><td class="mono muted">{{ s.token }}</td></tr>
+  <h3>Shop computers</h3>
+  {% if code %}<div class="alert ok"><b>Pairing code for {% for r in rows if r.shop.id|string == code_shop %}{{ r.shop.name }}{% endfor %}:</b>
+    <div style="margin:8px 0"><span class="pair-code">{{ code }}</span></div>
+    On the new computer, open Silvan Eye World, choose <b>Shop computer</b>, and type this computer's address (below) and this code.
+    The code works once, for one day.</div>{% endif %}
+  <table class="tbl"><thead><tr><th>Shop</th><th>Its computer</th><th>Last heard from</th><th>Changes waiting there</th><th></th></tr></thead><tbody>
+  {% for r in rows %}{% set s = r.shop %}
+  <tr><td><b>{{ s.name }}</b> <span class="mono muted small">{{ s.code }}</span></td>
+    <td>{% if s.own_computer %}<span class="dot {{ 'ok' if r.online else 'down' }}"></span>{{ 'Online' if r.online else 'Offline' }}{% else %}<span class="muted">Works on this computer</span>{% endif %}</td>
+    <td>{% if r.seen %}{{ r.seen.strftime('%d/%m %H:%M:%S') }} UTC{% elif s.own_computer %}<span class="muted">not since this computer started</span>{% else %}—{% endif %}</td>
+    <td>{{ r.waiting if r.seen else '—' }}</td>
+    <td>{% if user.role == 'admin' %}<form method="post" action="/sync/pair-code/{{ s.id }}" data-confirm="Make a pairing code for a computer at {{ s.name }}?{{ ' It already has one: the new computer replaces it.' if s.own_computer }}"><button class="btn sm secondary">{{ 'Connect a new computer' if s.own_computer else 'Connect its computer' }}</button></form>{% endif %}</td></tr>
   {% endfor %}
   </tbody></table>
+  <p class="small muted">Once a shop has its own computer, its sales, orders and visits are made there, so each shop keeps one series of bill numbers.</p>
 </div>
 
 <div class="card">
-  <h3>Fan-out simulator — what will each shop receive from HQ? (one-to-many)</h3>
-  <p class="muted">Read-only dry run of the pull each shop would make right now. Full bootstrap =
-    a brand-new shop installing for the first time (cursor 0). Run it after ingesting a shop's
-    push to see how HQ-approved master data propagates to <em>every</em> other branch.</p>
-  <button class="btn" id="fanout-run">Run fan-out check</button>
-  <div id="fanout-result" style="margin-top:14px"></div>
-</div>
-
-<div class="card">
-  <h3>What HQ propagates after a shop pushes (the one-to-many cases)</h3>
-  <table class="tbl">
-    <thead><tr><th>Case</th><th>Created by</th><th>Who receives it</th><th>Why</th></tr></thead>
-    <tbody>
-      <tr><td>Price / cost / product edits, new frames, new services</td><td>HQ (or approved push)</td><td><b>All shops</b></td><td>Customers must see one price list chain-wide</td></tr>
-      <tr><td>Suppliers, brands, categories, chart of accounts, users</td><td>HQ</td><td><b>All shops</b></td><td>Shared reference data keeps books comparable</td></tr>
-      <tr><td>Staff records &amp; transfers, asset registers</td><td>HQ</td><td><b>All shops</b> (target shop for transfers)</td><td>Any branch can verify an employee; assets move with people</td></tr>
-      <tr><td>Shop A's sales, payments, GRNs, stock moves</td><td>Shop A</td><td><b>HQ only</b> — never shop B</td><td>Each branch's stock is its own ledger; B doesn't need A's receipts</td></tr>
-      <tr><td>Stock rebalancing A → B</td><td>HQ creates a transfer</td><td><b>Shop B</b> (receives on pull), A already counted out</td><td>Inventory moves are HQ-approved so quantities can't fork</td></tr>
-      <tr><td>Customers &amp; prescriptions of shop A</td><td>Shop A</td><td><b>HQ only</b></td><td>Customer master is shop-owned; cross-shop sharing is a deliberate future flag, not an accident</td></tr>
-      <tr><td>Rejected shop edits to HQ-owned data</td><td>Any shop</td><td>Nobody — logged for review</td><td>One pricing authority; disputes surface in the merge log</td></tr>
-    </tbody>
-  </table>
+  <h3>This computer's address</h3>
+  {% for a in addresses %}<p><span class="mono"><b>{{ a.url }}</b></span> <span class="muted small">· {{ a.how }}</span></p>
+  {% else %}<p class="muted">Could not find this computer's address. Install Tailscale, then open this page again.</p>{% endfor %}
+  <p class="small muted">The shops type the Tailscale address. Install Tailscale on this computer and on every shop computer, signed in to the same account.</p>
 </div>
 {% endif %}
 
-<div class="card">
-  <h3>Recent merge activity</h3>
-  <table class="tbl"><thead><tr><th>When</th><th>Shop</th><th>Entity</th><th>Op</th><th>Status</th><th>Detail</th></tr></thead><tbody>
-  {% for m in merges %}
-  <tr><td class="muted">{{ m.created_at.strftime('%d/%m/%Y %H:%M:%S') }}</td>
-      <td><span class="badge info">{{ m.shop_code }}</span></td>
-      <td class="mono">{{ m.entity }}</td><td>{{ m.op }}</td>
-      <td><span class="badge {{ 'ok' if m.status == 'applied' else 'bad' }}">{{ m.status }}</span></td>
-      <td class="muted">{{ m.detail }}</td></tr>
-  {% else %}<tr><td colspan="6" class="empty">No merges yet.</td></tr>{% endfor %}
-  </tbody></table>
+<div class="card" id="backups">
+  <h3>Backups</h3>
+  <p class="small">This computer copies its data every day and keeps the last 14 copies in <span class="mono">data/backups</span>.
+    {% if backup.at %}Last copy: <b>{{ backup.at.strftime('%d/%m/%Y %H:%M') }}</b>.{% else %}No copy yet (the first is made a minute after start).{% endif %}
+    {% if backup_extra %}Each copy also goes to <span class="mono">{{ backup_extra }}</span>.{% else %}To keep a second copy on a USB drive or a Google Drive / OneDrive folder, set <span class="mono">backup.extra_folder</span> in config.yaml.{% endif %}</p>
+  {% if backup.error %}<p class="alert warn small">{{ backup.error }}</p>{% endif %}
+  {% if user.role == 'admin' %}<form method="post" action="/sync/backup-now"><button class="btn sm secondary">Back up now</button></form>{% endif %}
 </div>
 
+{% if problems %}
 <div class="card">
-  <h3>Sync cursors</h3>
-  <table class="tbl"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>
-  {% for c in cursors %}<tr><td class="mono">{{ c.key }}</td><td class="mono">{{ c.value }}</td></tr>
-  {% else %}<tr><td colspan="2" class="empty">No cursors.</td></tr>{% endfor %}
+  <h3>Changes that could not be applied <span class="muted small">{{ problems|length }}</span></h3>
+  <p class="small muted">Rare: usually the same thing changed on two computers at once. The rest of the data is not affected.</p>
+  <table class="tbl"><thead><tr><th>When</th><th>From</th><th>What</th><th>Why</th></tr></thead><tbody>
+  {% for m in problems %}<tr><td class="small">{{ m.created_at.strftime('%d/%m %H:%M') if m.created_at else '' }}</td><td class="mono">{{ m.shop_code }}</td>
+    <td class="small">{{ m.entity }} {{ m.op }}</td><td class="small">{{ m.detail }}</td></tr>{% endfor %}
   </tbody></table>
 </div>
-
-{% if mode != 'shop' %}
-<script>
-(function () {
-  const btn = document.getElementById('fanout-run');
-  if (!btn) return;
-  btn.addEventListener('click', async function () {
-    btn.disabled = true; btn.textContent = 'Checking…';
-    try {
-      const r = await fetch('sync/simulate-fanout', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({since: 0})
-      });
-      const data = await r.json();
-      if (!data.ok) throw new Error(data.detail || 'failed');
-      let html = '<table class="tbl"><thead><tr><th>Shop</th><th>Would receive now (since 0)</th>' +
-                 '<th>Full bootstrap</th></tr></thead><tbody>';
-      for (const s of data.per_shop) {
-        const fmt = (c) => Object.keys(c || {}).length
-          ? Object.entries(c).map(([k, v]) => `<span class="badge info">${k} ×${v}</span>`).join(' ')
-          : '<span class="muted">nothing pending</span>';
-        html += `<tr><td class="mono">${s.code}</td><td>${fmt(s.would_receive)}</td><td>${fmt(s.bootstrap)}</td></tr>`;
-      }
-      html += '</tbody></table>';
-      html += '<p class="muted">Entities HQ publishes: ' + data.entities_propagated.join(', ') +
-              ' · HQ change-log head: seq ' + data.latest + '</p>';
-      document.getElementById('fanout-result').innerHTML = html;
-    } catch (exc) {
-      document.getElementById('fanout-result').innerHTML =
-        '<p class="badge bad">Simulator failed: ' + exc.message + '</p>';
-    } finally {
-      btn.disabled = false; btn.textContent = 'Run fan-out check';
-    }
-  });
-})();
-</script>
 {% endif %}
 {% endblock %}

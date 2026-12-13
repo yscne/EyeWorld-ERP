@@ -96,6 +96,8 @@ def sync_config() -> dict:
         sc["token"] = os.environ["OPTIFLOW_SHOP_TOKEN"]
     if os.environ.get("OPTIFLOW_SHOP_ID"):
         sc["shop_id"] = os.environ["OPTIFLOW_SHOP_ID"]
+    if os.environ.get("OPTIFLOW_SYNC_NODE"):
+        sc["node"] = int(os.environ["OPTIFLOW_SYNC_NODE"])
     if os.environ.get("OPTIFLOW_SYNC_INTERVAL"):
         sc["interval_sec"] = int(os.environ["OPTIFLOW_SYNC_INTERVAL"])
     return sc

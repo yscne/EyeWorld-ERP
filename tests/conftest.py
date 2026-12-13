@@ -7,6 +7,7 @@ _TMP = tempfile.mkdtemp(prefix="optiflow_test_")
 os.environ["OPTIFLOW_DATA_DIR"] = _TMP
 os.environ["OPTIFLOW_DB"] = os.path.join(_TMP, "test_hq.db")
 os.environ["OPTIFLOW_TEST_MODE"] = "1"
+os.environ["OPTIFLOW_NO_BACKUP"] = "1"
 os.environ["OPTIFLOW_SEED"] = "demo"
 
 

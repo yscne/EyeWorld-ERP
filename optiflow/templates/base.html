@@ -11,6 +11,12 @@
     </span>
   </a>
   <span class="spacer"></span>
+  {% set nv = node_view(request.url.path) %}
+  {% if nv.shop %}
+  <a class="tb-link {{ 'ok' if nv.online else 'down' }}" id="tbLink" href="/sync" data-paired="{{ 1 if nv.paired else 0 }}"
+     title="{{ 'Connected to the main computer' if nv.online else ('Not connected yet: open Sync to pair this computer' if not nv.paired else 'Working offline: changes are kept here and sent when the connection is back') }}">
+    <i></i><span id="tbLinkText">{% if not nv.paired %}Not paired{% elif nv.online %}Online{% else %}Offline{% endif %}</span>{% if nv.waiting %} · <b id="tbWaiting">{{ nv.waiting }}</b> to send{% endif %}</a>
+  {% endif %}
   <form class="topsearch" action="/search" method="get" role="search">
     <svg class="tb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     <input type="search" name="q" placeholder="Search…" aria-label="Global search">
@@ -101,8 +107,53 @@ document.addEventListener('change', function (e) {
       <script>OFTree.rail(document.getElementById("rail-toggle"));</script>
     </div>
   </aside>
-  <main class="content">
+  <main class="content{{ ' main-page' if nv.main_page }}">
+    {% if nv.main_page %}<div class="alert info main-only no-print"><b>This is a shop computer.</b> Products, prices, users, suppliers, shops, settings and head office work are changed on the main computer, so this page is for looking only.
+      {% if nv.main_url %}<a href="{{ nv.main_url }}{{ request.url.path }}" target="_blank" rel="noopener">Open it on the main computer</a>{% endif %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>
+{% if nv.shop %}
+<script>
+(function () {
+  // a shop computer: show whether the main computer can be reached, and grey out
+  // what is only safe with it (marked data-needs-main) while it cannot
+  var link = document.getElementById("tbLink"), txt = document.getElementById("tbLinkText");
+  function apply(online, paired, waiting) {
+    document.body.classList.toggle("main-down", !online);
+    if (link) {
+      link.className = "tb-link " + (online ? "ok" : "down");
+      txt.textContent = !paired ? "Not paired" : (online ? "Online" : "Offline");
+      var w = document.getElementById("tbWaiting");
+      if (w) w.textContent = waiting || 0;
+    }
+    document.querySelectorAll("[data-needs-main]").forEach(function (el) {
+      var why = el.getAttribute("data-needs-main") || "This";
+      el.disabled = !online;
+      if (!online && el.tagName === "INPUT" && el.type === "number" && +el.value) {
+        el.value = 0; el.dispatchEvent(new Event("input"));
+      }
+      el.classList.toggle("needs-main-off", !online);
+      if (!online) el.title = why + " needs the main computer, which cannot be reached right now.";
+      else if (el.title && el.title.indexOf("needs the main computer") > -1) el.title = "";
+    });
+  }
+  function check() {
+    fetch("/sync/status", {credentials: "same-origin"}).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) { if (s) apply(s.online, s.paired, s.waiting); }).catch(function () {});
+  }
+  apply({{ 'true' if nv.online else 'false' }}, {{ 'true' if nv.paired else 'false' }}, {{ nv.waiting or 0 }});
+  setInterval(check, 20000);
+  {% if nv.main_page %}
+  // this page is for looking only on a shop computer
+  document.querySelectorAll("main.content form[method=post], main.content form[method=POST]").forEach(function (f) {
+    if (f.hasAttribute("data-local")) return;
+    f.querySelectorAll("button, input[type=submit]").forEach(function (b) {
+      b.disabled = true; b.title = "Change this on the main computer";
+    });
+  });
+  {% endif %}
+})();
+</script>
+{% endif %}
 {% endblock %}

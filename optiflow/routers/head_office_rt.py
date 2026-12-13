@@ -23,6 +23,9 @@ router = APIRouter()
 
 
 def _ho_or_403(user) -> None:
+    from ..services import node
+    if node.is_shop():
+        raise HTTPException(409, "Head office work is done on the main computer.")
     if not req_svc.is_head_office_user(user):
         raise HTTPException(403, "Only the head office can deal with the shops' stock requests.")
 
@@ -590,6 +593,8 @@ def request_cancel(rid: int, user=Depends(auth.require_perm("pos")),
                    db: Session = Depends(get_main_session)):
     req = _req_or_404(db, rid)
     require_shop(user, req.shop_id)
+    from ..services import node
+    node.require_main("Cancelling a request to head office")   # head office may be buying it right now
     try:
         req_svc.cancel(db, req, user_id=user.id)
     except ValueError as e:

@@ -29,7 +29,8 @@ def next_in_series(session: Session, column, prefix: str, width: int = 5) -> str
 def _company_prefix(kind: str) -> str:
     if not config.is_shop():
         return f"{kind}-"
-    return f"{kind}-S{config.sync_config().get('shop_id') or 0}-"
+    from .node import node_number
+    return f"{kind}-S{node_number()}-"
 
 
 def next_mrd(session: Session) -> str:
@@ -94,6 +95,8 @@ def next_reference(session: Session, shop_id: int) -> str:
     sent for it, e.g. HO-MAL-00007."""
     from ..models import PurchaseOrder, StockRequest
     prefix = f"HO-{shop_prefix(session, shop_id)}-"
+    if config.is_shop():                 # the shop's own computer has its own series
+        prefix += "S"
     return max(next_in_series(session, StockRequest.ref_no, prefix),
                next_in_series(session, PurchaseOrder.ref_no, prefix), key=lambda n: int(n[len(prefix):]))
 

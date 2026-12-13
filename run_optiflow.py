@@ -101,6 +101,13 @@ def main() -> None:
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
 
+    if os.environ.pop("OPTIFLOW_WAIT_PORT", "") == "1":
+        # restarting itself (a new shop computer was just paired): wait for the old one to stop
+        for _ in range(60):
+            if not _port_open(args.port):
+                break
+            time.sleep(0.5)
+
     if _port_open(args.port):
         if not args.no_browser and os.environ.get("OPTIFLOW_NO_BROWSER") != "1":
             webbrowser.open(f"http://127.0.0.1:{args.port}")

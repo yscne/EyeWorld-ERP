@@ -152,7 +152,13 @@ def login(db, username: str, password: str) -> User | None:
     from . import security as _sec
     stmt = select(User).where(User.username == username, User.active == True)  # noqa: E712
     user = db.execute(stmt).scalar_one_or_none()
-    if user and _sec.legacy_verify_and_upgrade(db, user, password):
+    from .services import node, replicate
+    if node.is_shop():
+        # an old-style password is upgraded on this computer only; the main computer does its own
+        with replicate.local_upkeep():
+            if user and _sec.legacy_verify_and_upgrade(db, user, password):
+                return user
+    elif user and _sec.legacy_verify_and_upgrade(db, user, password):
         return user
     if user and _sec.verify_password(password, user.password_hash):
         return user

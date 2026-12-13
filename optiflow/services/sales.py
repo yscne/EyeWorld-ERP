@@ -17,7 +17,10 @@ from .tax_categories import Lookup
 
 
 def _branch_code(session: Session) -> str:
-    return config.mode()
+    """Bills made on the main computer start HQ-; a shop computer's start with
+    its shop code, so each computer has its own series."""
+    from .node import shop_code
+    return shop_code()
 
 
 _RX_FIELDS = ("eye", "sph", "cyl", "axis", "add", "dia", "bc")
@@ -62,7 +65,7 @@ def create_sale(
             prescription_id=prescription_id, ref_sale_id=ref_sale_id,
             seller_id=seller_id, freelancer_id=freelancer_id, consultant_id=consultant_id,
             created_at=when or datetime.utcnow(),
-            number=next_number(session, Sale, _branch_code(session).upper()),
+            number=next_number(session, Sale, _branch_code(session).upper(), tag=False),
         )
         session.add(sale)
         session.flush()
@@ -410,7 +413,7 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
             prescription_id=orig.prescription_id, ref_sale_id=orig.id,
             payment_method="cash", status="refunded",
             created_at=datetime.utcnow(),
-            number=next_number(session, Sale, _branch_code(session).upper()),
+            number=next_number(session, Sale, _branch_code(session).upper(), tag=False),
         )
         session.add(refund)
         session.flush()

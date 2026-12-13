@@ -1,0 +1,48 @@
+{% extends "base_head.html" %}
+{% block body %}
+<main class="content" style="max-width:860px;margin:48px auto;padding:0 20px">
+  <h1 class="page-title">Set up this computer</h1>
+  {% if step == 'done' %}
+  <div class="card">
+    <h3>Paired with the main computer{% if shop_name %} as {{ shop_name }}{% endif %}</h3>
+    <p>This computer downloaded its copy of the data. It is restarting as a shop computer; this page opens the
+      sign-in screen by itself when it is ready. Sign in with the same user names and passwords as on the main computer.</p>
+    <p class="muted small" id="wait">Restarting…</p>
+    <p class="small">If nothing happens within a minute, close Silvan Eye World and open it again.</p>
+  </div>
+  <script>
+  (function () {
+    var n = 0;
+    function tick() {
+      n++;
+      fetch("/healthz", {cache: "no-store"}).then(function (r) {
+        if (r.ok && n > 3) { location.href = "/login"; } else { setTimeout(tick, 1500); }
+      }).catch(function () { setTimeout(tick, 1500); });
+    }
+    setTimeout(tick, 2500);
+  })();
+  </script>
+  {% else %}
+  <p class="muted page-desc">Each shop can have its own computer that keeps working when the internet is down.
+    One computer, at the main shop, is the <b>main computer</b>: it holds the company's data and is the admin.</p>
+  {% if error %}<div class="alert danger">{{ error }}</div>{% endif %}
+  <div class="setup-choice">
+    <div class="card">
+      <h3>Main computer</h3>
+      <p class="small">The computer at the main shop. Stays switched on. Products, prices, users and head office work are managed here.</p>
+      <form method="post" action="/setup/main"><button class="btn primary">This is the main computer</button></form>
+    </div>
+    <div class="card">
+      <h3>Shop computer</h3>
+      <p class="small">A computer at one of the shops. On the main computer, open <b>Sync</b> and press <b>Connect its computer</b> for this shop to get a pairing code.</p>
+      <form method="post" action="/setup/shop" autocomplete="off" class="stack">
+        <label>Main computer's address <input name="address" required placeholder="100.101.102.103" value="{{ address or '' }}"></label>
+        <label>Pairing code <input name="code" required maxlength="12" placeholder="ABCD2345" value="{{ code or '' }}" style="text-transform:uppercase;letter-spacing:2px"></label>
+        <button class="btn primary">Pair and download the data</button>
+      </form>
+      <p class="small muted">Downloading can take a minute.</p>
+    </div>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

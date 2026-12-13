@@ -61,12 +61,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
           Copy-Item "dist\OptiFlow.exe" "$bundle\OptiFlow.exe"
           Copy-Item "config.yaml" "$bundle\config.yaml"
-          Copy-Item "config-shop.yaml" "$bundle\config-shop.yaml"
           if (Test-Path "RUN-WINDOWS-EXE.txt") { Copy-Item "RUN-WINDOWS-EXE.txt" "$bundle\RUN-WINDOWS-EXE.txt" }
-          Set-Content "$bundle\start-hq.bat" "@echo off`r`ntitle OptiFlow HQ`r`ncd /d `"%~dp0`"`r`nOptiFlow.exe --mode hq --port 8001`r`npause`r`n"
-          Set-Content "$bundle\start-shop.bat" "@echo off`r`ntitle OptiFlow Shop`r`ncd /d `"%~dp0`"`r`nOptiFlow.exe --mode shop --port 8002 --config config-shop.yaml`r`npause`r`n"
-          Set-Content "$bundle\register-startup-hq.bat" "@echo off`r`nschtasks /create /tn `"OptiFlowHQ`" /tr `"`"%~dp0OptiFlow.exe`" --mode hq --port 8001`" /sc onstart /ru SYSTEM /rl HIGHEST /f`r`necho Registered OptiFlowHQ to start automatically on Windows boot.`r`npause`r`n"
-          Set-Content "$bundle\register-startup-shop.bat" "@echo off`r`nschtasks /create /tn `"OptiFlowShop`" /tr `"`"%~dp0OptiFlow.exe`" --mode shop --port 8002 --config `"%~dp0config-shop.yaml`"`" /sc onstart /ru SYSTEM /rl HIGHEST /f`r`necho Registered OptiFlowShop to start automatically on Windows boot.`r`npause`r`n"
+          if (Test-Path "SETUP-SHOP-COMPUTERS.md") { Copy-Item "SETUP-SHOP-COMPUTERS.md" "$bundle\SETUP-SHOP-COMPUTERS.md" }
+          # one way to start, on every computer: whether it is the main computer or a shop
+          # computer is chosen on the first-start screen and kept in config.yaml
+          Set-Content "$bundle\start.bat" "@echo off`r`ntitle Silvan Eye World`r`ncd /d `"%~dp0`"`r`nOptiFlow.exe --port 8001`r`n"
+          Set-Content "$bundle\register-startup.bat" "@echo off`r`nschtasks /create /tn `"SilvanEyeWorld`" /tr `"`"%~dp0OptiFlow.exe`" --port 8001 --no-browser`" /sc onstart /ru SYSTEM /rl HIGHEST /f`r`necho Silvan Eye World now starts by itself when Windows starts.`r`npause`r`n"
           $zipName = "OptiFlow-Windows-$label.zip"
           Compress-Archive -Path "$bundle\*" -DestinationPath $zipName -Force
           "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append
