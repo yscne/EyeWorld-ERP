@@ -27,6 +27,7 @@ from .. import config as app_config
 AUDIENCES = ("customer", "manager", "director", "vendor", "auditor")
 
 COMPANY_DEFAULTS: dict = {
+    "adaptation_window_days": "30",
     "legal_name": "",
     "trade_name": "",
     "tagline": "",

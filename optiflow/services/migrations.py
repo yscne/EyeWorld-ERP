@@ -151,6 +151,21 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # the reference number head office gives a shop
     ("stock_requests", "ref_no", "VARCHAR(30)", "''"),
     ("purchase_orders", "ref_no", "VARCHAR(30)", "''"),
+    # head office warehouse, quality checks, remakes and cancellations
+    ("sales_orders", "workflow_stage", "VARCHAR(24)", "'draft'"),
+    ("sales_orders", "is_customer_own_frame", "BOOLEAN", "0"),
+    ("sales_orders", "cof_details", "VARCHAR(300)", "''"),
+    ("sales_orders", "parent_order_id", "INTEGER", "NULL"),
+    ("sales_orders", "remake_type", "VARCHAR(20)", "''"),
+    ("sales_orders", "remake_reason", "VARCHAR(200)", "''"),
+    ("sales_orders", "cancel_state", "VARCHAR(12)", "''"),
+    ("sales_orders", "cancel_reason", "VARCHAR(300)", "''"),
+    ("sales_orders", "cut_lens_fee", "FLOAT", "0"),
+    ("lab_jobs", "remake_count", "INTEGER", "0"),
+    ("lab_jobs", "lab_shop_id", "INTEGER", "NULL"),
+    ("po_lines", "request_line_id", "INTEGER", "NULL"),
+    ("transfers", "order_id", "INTEGER", "NULL"),
+    ("visits", "recheck_order_id", "INTEGER", "NULL"),
 ]
 
 # one number, one patient: the database itself refuses a second one

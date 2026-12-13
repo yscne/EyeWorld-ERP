@@ -87,7 +87,9 @@ def short_lines(session: Session, order: SalesOrder) -> list[dict]:
             stock = 0.0
             to_buy = max(0.0, min(outstanding, float(ln.qty) - brought_in(session, ln.id)))
         else:
-            stock = max(0.0, stock_on_hand(session, ln.product_id, order.shop_id))
+            from .reservations import held
+            others = held(session, order.shop_id, except_order=order.id).get(ln.product_id, 0.0)
+            stock = max(0.0, stock_on_hand(session, ln.product_id, order.shop_id) - others)
             to_buy = max(0.0, outstanding - on_order - stock)
         if to_buy <= 0:
             continue

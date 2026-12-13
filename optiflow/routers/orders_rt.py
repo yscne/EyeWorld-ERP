@@ -3,13 +3,13 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import (Customer, Product, Quotation, QuotationLine, SalesOrder,
-                      SalesOrderLine, Sale, CustomerAdvance, Payment, POLine, Shop, Supplier)
+from ..models import (Customer, MessageLog, Product, Quotation, QuotationLine, SalesOrder,
+                      SalesOrderLine, Sale, CustomerAdvance, Payment, POLine, Shop, Supplier, Transfer)
 from ..services import customers as cust_svc
 from ..services import notices as notices_svc
 from ..services import discounts
@@ -217,7 +217,7 @@ def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, c
     return render(request, "order_new.html",
                   {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
                    # the item types a line can be: frame, sunglass, lens…
-                   "types": [{"id": c.id, "name": c.name, "power": bool(c.has_power)}
+                   "types": [{"id": c.id, "name": c.name, "power": bool(c.has_power), "kind": c.kind}
                              for c in look.active if c.kind],
                    **sales_svc.sale_team(db),
                    "seller_id": (edit_order or quote).seller_id if (edit_order or quote) else None,
@@ -300,7 +300,8 @@ async def order_update(order_id: int, request: Request, user=Depends(auth.requir
             expected_date=exp_dt, order_date=ord_dt, prescription_id=rx_id,
             patient_id=patient.id if patient else None, user=user,
             seller_id=sales_svc.staff_pick(db, form.get("seller_id")),
-            consultant_id=sales_svc.staff_pick(db, form.get("consultant_id")))
+            consultant_id=sales_svc.staff_pick(db, form.get("consultant_id")),
+            own_frame=bool(form.get("own_frame")), own_frame_details=form.get("own_frame_details", ""))
         from ..services import stock_requests as req_svc
         req_svc.request_for_order(db, order, user.id)
     except ValueError as e:
@@ -362,6 +363,7 @@ async def order_create(request: Request, user=Depends(auth.require_user),
             order_date=ord_dt, patient_id=patient.id if patient else None, user=user,
             seller_id=sales_svc.staff_pick(db, form.get("seller_id")),
             consultant_id=sales_svc.staff_pick(db, form.get("consultant_id")),
+            own_frame=bool(form.get("own_frame")), own_frame_details=form.get("own_frame_details", ""),
         )
         # whatever the shop cannot fill from its shelf goes to the head office
         from ..services import stock_requests as req_svc
@@ -371,6 +373,61 @@ async def order_create(request: Request, user=Depends(auth.require_user),
         raise HTTPException(409, str(e))
     db.commit()
     return redirect(f"/orders/{order.id}")
+
+
+def _flow_context(db: Session, order: SalesOrder, lab_job) -> dict:
+    """Where the order is between the shop, head office and the lab."""
+    import json as _json
+    from ..services import quality, reservations, workflow
+    from ..services import stock_requests as req_svc
+    holds = []
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    for r in reservations.of_order(db, order.id):
+        p = db.get(Product, r.product_id)
+        holds.append({"product": p, "qty": r.qty, "shop": shops.get(r.shop_id)})
+    frame_here = any(h["shop"] and h["shop"].id == order.shop_id and h["product"] and h["product"].kind == "frame"
+                     for h in holds)
+    # the lenses come to head office: the frame can join them there
+    via_ho = any(r.status in ("ordered", "at_ho") and r.po_id and not req_svc.draft_of(db, r)
+                 for r in req_svc.for_order(db, order.id)) or bool(
+        lab_job and lab_job.lab_shop_id)
+    checks = []
+    for qc in quality.history(db, order.id):
+        try:
+            bad = _json.loads(qc.measured_rx_json or "{}").get("out_of_tolerance") or []
+        except ValueError:
+            bad = []
+        checks.append({"qc": qc, "bad": bad})
+    fitting_sent = db.execute(select(Transfer).where(
+        Transfer.order_id == order.id, Transfer.from_shop == order.shop_id)).scalars().first()
+    from ..services import aftercare
+    care = None
+    if order.status == "completed" and order.delivered_at:
+        care = {"window": aftercare.window(order), "remakes": aftercare.remakes(db, order),
+                "new_power": aftercare.new_power(db, order) if not any(
+                    r.remake_type == "doctor_remake" for r in aftercare.remakes(db, order)) else None,
+                "waiting": next((v for v in aftercare.rechecks(db, order) if v.stage in ("test", "doctor")), None)}
+    return {"aftercare": care, "remake_kinds": aftercare.KINDS,
+            "parent_order": db.get(SalesOrder, order.parent_order_id) if order.parent_order_id else None,
+            "cancel_needs_ok": order.status in ("open", "partial") and aftercare.needs_approval(db, order),
+            "stages": workflow.STAGES, "stage_labels": workflow.LABELS, "stage_short": workflow.SHORT,
+            "holds": holds, "parcels": quality.parcels(db, order), "qc_rows": checks,
+            # only until the lab starts on the lenses
+            "can_send_frame": order.status in ("open", "partial") and frame_here and via_ho and not fitting_sent
+            and order.workflow_stage in ("submitted_to_ho", "sourcing", "inward_qc", "sent_to_lab")
+            and not (lab_job and lab_job.status not in ("ordered", "cancelled")),
+            "fitting_sent": fitting_sent,
+            "wa_ready": quality.whatsapp_link(db, order) if order.workflow_stage == "ready_for_pickup" else "",
+            "ready_msgs": db.execute(select(func.count(MessageLog.id)).where(
+                MessageLog.template_code == "order_ready",
+                MessageLog.customer_id == (order.customer_id or 0))).scalar() or 0}
+
+
+def _split_from(db: Session, order: SalesOrder):
+    note = order.note or ""
+    if not note.startswith("Split from "):
+        return None
+    return db.execute(select(SalesOrder).where(SalesOrder.number == note[11:])).scalars().first()
 
 
 @router.get("/orders/{order_id}")
@@ -447,6 +504,12 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "patient_age": cust_svc.age_years(patient.birth_date) if patient else None,
                    "requests": req_svc.for_order(db, order.id),
                    "edit_block": order_svc.edit_block(db, order),
+                   "split_block": order_svc.split_block(db, order),
+                   **_flow_context(db, order, lab_job),
+                   "fixed_lines": order_svc.fixed_lines(db, order),
+                   "split_from": _split_from(db, order),
+                   "split_into": db.execute(select(SalesOrder).where(
+                       SalesOrder.note == f"Split from {order.number}").order_by(SalesOrder.id)).scalars().all(),
                    "notices": [n for n in notices_svc.unread(db, [order.shop_id], 50)
                                if n.link == f"/orders/{order.id}"],
                    "req_labels": req_svc.STATUS_LABEL,
@@ -644,16 +707,146 @@ async def order_deliver(order_id: int, request: Request, user=Depends(auth.requi
     return redirect(f"/orders/{order_id}")
 
 
-@router.post("/orders/{order_id}/cancel")
-async def order_cancel(order_id: int, request: Request, user=Depends(auth.require_user),
+@router.post("/orders/{order_id}/parcel")
+async def order_parcel(order_id: int, request: Request, user=Depends(auth.require_user),
                        db: Session = Depends(get_main_session)):
-    _order_to_change(db, user, order_id)
+    """The shop opens the parcel from head office: intact, or damaged on the way."""
+    from ..services import quality
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
     try:
-        order_svc.cancel_order(db, order_id, user_id=user.id)
+        quality.receive_parcel(db, order, intact=form.get("result") != "damaged",
+                               reason=form.get("reason", ""), user_id=user.id)
     except ValueError as e:
+        db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
     return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/{order_id}/send-for-fitting")
+def order_send_for_fitting(order_id: int, user=Depends(auth.require_user),
+                           db: Session = Depends(get_main_session)):
+    """The frame held for the order goes to the head office lab."""
+    from ..services import stock_requests as req_svc
+    order = _order_to_change(db, user, order_id)
+    try:
+        req_svc.send_for_fitting(db, order, user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.get("/orders/{order_id}/tag")
+@router.get("/head-office/orders/{order_id}/tag")
+def order_tag(order_id: int, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    """The dispatch tag for the parcel: order number as a barcode, the shop,
+    the customer and what is inside. The shop scans it to find the order."""
+    from fastapi.responses import HTMLResponse
+    from html import escape
+    from ..services import labels
+    from ..services.stock_requests import is_head_office_user
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    if not is_head_office_user(user):
+        require_shop(user, order.shop_id)
+    shop = db.get(Shop, order.shop_id)
+    cust = db.get(Customer, order.customer_id) if order.customer_id else None
+    job = order_svc.order_lab_job(db, order.id)
+    bars = labels.svg(labels.code128_modules(order.number), 60, 14)
+    rows = "".join(f"<li>{escape(l.description)}</li>" for l in db.execute(
+        select(SalesOrderLine).where(SalesOrderLine.order_id == order.id)).scalars())
+    if order.is_customer_own_frame:
+        rows += f"<li>Customer's own frame: {escape(order.cof_details or '')}</li>"
+    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Tag {escape(order.number)}</title>
+<style>body{{font:13px system-ui,sans-serif;margin:0}}.tag{{width:90mm;border:1px dashed #999;padding:5mm;margin:6mm}}
+h1{{font-size:20px;margin:0 0 2mm}}.to{{font-size:15px;font-weight:700}}ul{{margin:2mm 0 0 4mm;padding:0}}
+@media print{{.tag{{border:0;margin:0}}button{{display:none}}}}</style></head><body>
+<div class="tag"><div class="to">To: {escape(shop.name if shop else '')}</div>
+<h1>{escape(order.number)}</h1>{bars}
+<div>{escape(cust.name if cust else '')} {escape(cust.phone if cust and cust.phone else '')}</div>
+{f'<div>Lab job {escape(job.number)}</div>' if job else ''}<ul>{rows}</ul></div>
+<button onclick="print()">Print</button></body></html>"""
+    return HTMLResponse(page)
+
+
+@router.post("/orders/{order_id}/split")
+async def order_split(order_id: int, request: Request, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    """Move some lines, or part of a line, to a new order for the same customer."""
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    moves = {}
+    for key, val in form.items():
+        if key.startswith("move_") and key[5:].isdigit():
+            try:
+                moves[int(key[5:])] = float(val or 0)
+            except ValueError:
+                raise HTTPException(400, "enter the quantities as numbers")
+    try:
+        new = order_svc.split_order(db, order, moves, user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{new.id}")
+
+
+@router.post("/orders/{order_id}/cancel")
+async def order_cancel(order_id: int, request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    """Cancelled at once, or (once head office or the lab has started) sent to
+    head office to approve."""
+    from ..services import aftercare
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    try:
+        aftercare.ask_cancel(db, order, form.get("reason", ""), user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/{order_id}/aftercare/{action}")
+async def order_aftercare(order_id: int, action: str, request: Request, user=Depends(auth.require_user),
+                          db: Session = Depends(get_main_session)):
+    """Free adjustment, or a free recheck with the doctor."""
+    from ..services import aftercare
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    try:
+        if action == "alignment":
+            aftercare.alignment(db, order, str(form.get("note") or "").strip()[:150], user.id)
+        elif action == "recheck":
+            aftercare.recheck(db, order, " ".join(str(form.get("complaint") or "").split())[:150], user.id)
+        else:
+            raise HTTPException(404)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}#aftercare")
+
+
+@router.post("/orders/{order_id}/remake")
+async def order_remake(order_id: int, request: Request, user=Depends(auth.require_user),
+                       db: Session = Depends(get_main_session)):
+    """A free remake order: the doctor's new power, or a warranty defect."""
+    from ..services import aftercare
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    try:
+        new = aftercare.remake_order(db, order, str(form.get("kind") or ""), form.get("reason", ""), user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{new.id}")
 
 
 # ------------------------------------------------------------------ advances

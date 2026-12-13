@@ -15,6 +15,7 @@ from optiflow.db import get_sessionmaker
 from optiflow.models import (Brand, POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                              ShopNotice, StockRequest, Supplier)
 from optiflow.services import pricing
+from optiflow.services import stock_requests as req_svc
 
 
 def _supplier() -> int:
@@ -95,7 +96,10 @@ def test_back_order_becomes_a_draft_po_that_head_office_sends():
             {"product_id": pid, "qty": 2, "unit_price": 500}])))
         (req,) = _requests(o.id)
         draft = _draft(o.id)
-        assert draft and (draft.status, draft.supplier_id, draft.shop_id) == ("draft", 0, 1)
+        with get_sessionmaker("main")() as db:
+            ho_id = req_svc.head_office_shop(db).id
+        # head office buys into its own warehouse
+        assert draft and (draft.status, draft.supplier_id, draft.shop_id) == ("draft", 0, ho_id)
         assert req.po_id == draft.id
         # a draft cannot be received
         assert shop.post(f"/stock-requests/{req.id}/receive", follow_redirects=False).status_code == 409
@@ -231,7 +235,12 @@ def test_line_marked_to_order_is_not_asked_for_again_once_its_goods_arrive():
         (req,) = _requests(o.id)
         assert ho.post(f"/head-office/requests/{req.id}/order", follow_redirects=False,
                        data={"supplier_id": str(sup)}).status_code == 303
-        assert shop.post(f"/stock-requests/{req.id}/receive", follow_redirects=False).status_code == 303
+        # the goods come to head office first, not to the shop
+        assert shop.post(f"/stock-requests/{req.id}/receive", follow_redirects=False).status_code == 409
+        from ho_helpers import through_ho
+        with get_sessionmaker("main")() as db:
+            through_ho(db, db.get(StockRequest, req.id))
+            db.commit()
         # goods are in: nothing more to ask head office for
         assert shop.post(f"/orders/{o.id}/request-stock", follow_redirects=False).status_code == 409
         assert "Ask head office for what this shop is short of" not in shop.get(f"/orders/{o.id}").text

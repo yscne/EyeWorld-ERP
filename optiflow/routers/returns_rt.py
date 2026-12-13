@@ -53,7 +53,7 @@ def return_new(request: Request, request_id: int = 0, user=Depends(auth.require_
         raise HTTPException(404, "request not found")
     if req:
         require_shop(user, req.shop_id)
-    ctx = shop_context(request, db, user, "retForm")
+    ctx = shop_context(request, db, user, "retForm", stock=True)
     stock = stock_by_shop(db, [s.id for s in ctx["shops"]])
     held = {pid for by in stock.values() for pid, q in by.items() if q > 0}
     prods = [] if req else [{"id": p.id, "name": p.name, "sku": p.sku} for p in db.execute(select(Product).where(
@@ -86,7 +86,7 @@ async def return_create(request: Request, user=Depends(auth.require_perm("pos"))
             require_shop(user, req.shop_id)
             shop_id = req.shop_id
         else:
-            shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
+            shop_id = posted_shop_id(request, db, user, form.get("shop_id"), stock=True)
         try:
             qty = float(form.get("qty") or 0)
         except ValueError:

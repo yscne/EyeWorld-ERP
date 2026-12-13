@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
                       Prescription, Product, Quotation, Receivable, Sale,
                       SaleLine, SalesOrder, SalesOrderLine)
-from . import accounting, discounts, pricing, visits
+from . import accounting, discounts, pricing, reservations, visits
 from .sync_capture import capture, txn
+from .workflow import set_stage
 from .tax_categories import Lookup
 from .finance import next_number
 from .numbering import next_in_series, shop_prefix
@@ -204,7 +205,8 @@ def make_lab_job(session: Session, order: SalesOrder, lab_name: str = "in-store"
         rx_summary=rx_summary(rx) or _lines_rx_summary(session, order),
         lab_name=(lab_name or "in-store").strip()[:80] or "in-store",
         promised_on=order.expected_date, status="ordered",
-        notes=f"For {order.number}"[:200],
+        notes=(f"For {order.number}" + (f" · Customer's own frame: {order.cof_details or 'yes'}"
+                                        if order.is_customer_own_frame else ""))[:200],
     )
     session.add(job)
     session.flush()
@@ -217,9 +219,23 @@ def make_lab_job(session: Session, order: SalesOrder, lab_name: str = "in-store"
 
 
 def set_lab_status(session: Session, job: LabJob, status: str) -> LabJob:
+    """A head office lab's glasses become ready only through their final check
+    and the shop receiving the parcel."""
     if status not in LAB_STAGES + ["cancelled"]:
         raise ValueError(f"unknown lab status {status!r}")
+    if status == "ready" and job.lab_shop_id and job.status != "ready":
+        from .quality import outward_state
+        if job.status != "fitted" or outward_state(session, job) != "passed":
+            raise ValueError("glasses made at head office pass their final check there, then the shop "
+                             "receives the parcel; that makes them ready")
     job.status = status
+    order = session.get(SalesOrder, job.order_id) if job.order_id else None
+    if status == "fitted":
+        set_stage(session, order, "outward_qc")
+    elif status in ("surfaced", "edged", "ordered") and order is not None and job.lab_shop_id:
+        set_stage(session, order, "sent_to_lab", back=order.workflow_stage == "outward_qc")
+    elif status == "ready" and not job.lab_shop_id:
+        set_stage(session, order, "ready_for_pickup")
     if status == "ready" and not job.ready_at:
         job.ready_at = datetime.utcnow()
     if status == "delivered" and not job.delivered_at:
@@ -247,7 +263,8 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
         if not pid or qty <= 0:
             continue
         p = session.get(Product, pid)
-        price = float(ln.get("unit_price", 0) or 0) or (p.price if p else 0.0)
+        # a remake costs the customer nothing
+        price = 0.0 if order.remake_type else float(ln.get("unit_price", 0) or 0) or (p.price if p else 0.0)
         # tax rate stored as a fraction (0.18 = 18%), same as Sale lines;
         # an explicit 0 means zero-rated, omit it to use the product's rate
         raw_rate = ln.get("tax_rate")
@@ -286,7 +303,7 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
         ))
         subtotal += amt["net"]
         tax_total += amt["tax"]
-    if subtotal <= 0:
+    if subtotal <= 0 and not order.remake_type:
         raise ValueError("order has no value")
     # subtotal is the taxable value; order.discount (already in the lines)
     # is kept only to show how much came off the whole order
@@ -310,10 +327,14 @@ def create_sales_order(
     prescription_id: int | None = None, lab_name: str | None = None,
     order_date: datetime | None = None, patient_id: int | None = None,
     seller_id: int | None = None, consultant_id: int | None = None, user=None,
+    own_frame: bool = False, own_frame_details: str = "",
+    remake_of: SalesOrder | None = None, remake_type: str = "", remake_reason: str = "",
 ) -> SalesOrder:
     """user: when given, their discount limit applies; an order above it is
     saved but held until the discount is approved.
-    lab_name: when given, a lab job is made for the order (needs a customer)."""
+    lab_name: when given, a lab job is made for the order (needs a customer).
+    own_frame: the customer brought their own frame for the lenses; it is no
+    stock of ours, only described (own_frame_details)."""
     if not lines:
         raise ValueError("no lines")
     if prescription_id:
@@ -332,11 +353,17 @@ def create_sales_order(
             prescription_id=prescription_id or None, expected_date=expected_date, discount=round(discount, 2),
             seller_id=seller_id, consultant_id=consultant_id,
             note=note, created_by=user_id, created_at=when, order_date=order_date or when,
-            status="open",
+            status="open", workflow_stage="draft",
+            is_customer_own_frame=bool(own_frame),
+            cof_details=str(own_frame_details or "").strip()[:300] if own_frame else "",
+            parent_order_id=remake_of.id if remake_of is not None else None,
+            remake_type=remake_type if remake_of is not None else "",
+            remake_reason=str(remake_reason or "").strip()[:300] if remake_of is not None else "",
         )
         session.add(order)
         session.flush()
         _add_lines(session, order, lines)
+        reservations.sync_shop(session, order, t)
         if quotation_id:
             q = session.get(Quotation, quotation_id)
             if q:
@@ -377,6 +404,7 @@ def update_sales_order(
     customer_id: int | None = None, expected_date=None, order_date: datetime | None = None,
     prescription_id: int | None = None, patient_id: int | None = None, note: str | None = None,
     seller_id: int | None = None, consultant_id: int | None = None, user=None,
+    own_frame: bool | None = None, own_frame_details: str = "",
 ) -> SalesOrder:
     """Replace a saved order's lines and header. Its waiting back-order request
     and draft PO are withdrawn; the caller raises fresh ones for the new lines."""
@@ -403,10 +431,14 @@ def update_sales_order(
                 req.status, req.reply = "cancelled", "Sales order edited"
                 req.handled_by, req.handled_at = user_id, datetime.utcnow()
                 capture(session, req, "update", t)
+        reservations.release_order(session, order, t)
         for ln in session.execute(select(SalesOrderLine).where(
                 SalesOrderLine.order_id == order.id)).scalars():
             session.delete(ln)
         session.flush()
+        if own_frame is not None:
+            order.is_customer_own_frame = bool(own_frame)
+            order.cof_details = str(own_frame_details or "").strip()[:300] if own_frame else ""
         order.customer_id = customer_id
         order.expected_date = expected_date
         if order_date:
@@ -418,6 +450,7 @@ def update_sales_order(
             order.note = note
         order.discount = 0.0   # the old order discount now sits in the line discounts
         _add_lines(session, order, lines)
+        reservations.sync_shop(session, order, t)
         capture(session, order, "update", t)
         if user is not None:
             discounts.judge_order(session, order, user, before=before, was=was)
@@ -441,7 +474,7 @@ def order_for_pos_sale(session: Session, sale: Sale,
         order = SalesOrder(
             number=next_order_number(session, sale.shop_id), shop_id=sale.shop_id,
             customer_id=sale.customer_id, prescription_id=sale.prescription_id,
-            status="completed", delivery_status="delivered",
+            status="completed", delivery_status="delivered", workflow_stage="delivered",
             order_date=when, delivered_at=when, created_at=when,
             discount=round(sale.discount or 0.0, 2), tax=round(sale.tax or 0.0, 2),
             total=round(sale.total or 0.0, 2), amount_paid=round(sale.total or 0.0, 2),
@@ -708,6 +741,8 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
                 created_at=when,
             ))
         # update delivered quantities + order status
+        reservations.consume(session, order, {ln.id: round(float(qtys.get(ln.id, 0) or 0), 2)
+                                              for ln in lines if float(qtys.get(ln.id, 0) or 0) > 0}, t)
         for ln in lines:
             q = round(float(qtys.get(ln.id, 0) or 0), 2)
             if q > 0:
@@ -717,6 +752,8 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
         if total_qty and done_qty >= total_qty - 1e-6:
             order.status, order.delivery_status = "completed", "delivered"
             order.delivered_at = when
+            order.workflow_stage = "delivered"
+            reservations.release_order(session, order, t)
             job = order_lab_job(session, order.id)
             if job and job.status not in ("delivered", "cancelled"):
                 job.status, job.delivered_at = "delivered", when
@@ -726,7 +763,162 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
         visits.order_changed(session, order, t)
         order.amount_paid = round((order.amount_paid or 0) + sale.total, 2)
         capture(session, order, "update", t)
+        if order.status != "completed":
+            session.flush()
+            reservations.sync_shop(session, order, t)
     return sale
+
+
+def split_block(session: Session, order: SalesOrder) -> str:
+    """Why an order cannot be split, or '' when it can."""
+    if order.status not in ("open", "partial"):
+        return f"the order is {order.status}"
+    if (order.note or "").startswith(POS_NOTE):
+        return "a till sale cannot be split"
+    if not disc_in_lines(order):
+        return "it was made before discounts came off each line"
+    return ""
+
+
+def fixed_lines(session: Session, order: SalesOrder) -> dict[int, str]:
+    """Lines that must stay on their order: head office is already getting
+    goods for them, and those goods are booked to this order."""
+    from ..models import POLine, PurchaseOrder, StockRequest, StockRequestLine
+    out = {}
+    for line_id, number in session.execute(
+            select(StockRequestLine.so_line_id, StockRequest.number)
+            .join(StockRequest, StockRequest.id == StockRequestLine.request_id)
+            .where(StockRequest.order_id == order.id,
+                   StockRequest.status.not_in(("cancelled", "rejected")))):
+        if line_id:
+            out[line_id] = f"head office request {number}"
+    for line_id, number in session.execute(
+            select(POLine.source_so_line_id, PurchaseOrder.number)
+            .join(PurchaseOrder, PurchaseOrder.id == POLine.po_id)
+            .where(PurchaseOrder.status != "cancelled", POLine.source_so_line_id.in_(
+                select(SalesOrderLine.id).where(SalesOrderLine.order_id == order.id)))):
+        if line_id:
+            out.setdefault(line_id, f"purchase order {number}")
+    return out
+
+
+def _line_amounts(ln: SalesOrderLine, qty: float, disc: float) -> None:
+    amt = pricing.amounts(qty, ln.unit_price, disc, ln.tax_rate)
+    ln.qty, ln.discount, ln.line_total = qty, amt["disc"], amt["total"]
+
+
+def _retotal(session: Session, order: SalesOrder) -> None:
+    sub = tax = 0.0
+    for ln in session.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == order.id)).scalars():
+        a = pricing.amounts(ln.qty, ln.unit_price, ln.discount, ln.tax_rate)
+        sub, tax = sub + a["net"], tax + a["tax"]
+    order.subtotal, order.tax, order.total = round(sub, 2), round(tax, 2), round(sub + tax, 2)
+    order.discount = 0.0
+
+
+def split_order(session: Session, order: SalesOrder, moves: dict[int, float],
+                user_id: int | None = None) -> SalesOrder:
+    """Move some lines (or part of their quantity) to a new order for the same
+    customer, e.g. a second pair to bill or deliver apart. Each part keeps its
+    discount. Money held on the order beyond what is left to bill on it goes
+    with the new order. The lab job and head office requests stay."""
+    why = split_block(session, order)
+    if why:
+        raise ValueError(f"this order cannot be split: {why}")
+    lines = {l.id: l for l in session.execute(select(SalesOrderLine).where(
+        SalesOrderLine.order_id == order.id).order_by(SalesOrderLine.id)).scalars()}
+    fixed = fixed_lines(session, order)
+    picked = []
+    for lid, raw in moves.items():
+        ln = lines.get(int(lid))
+        q = round(float(raw or 0), 2)
+        if ln is None:
+            raise ValueError("that line is not on this order")
+        if q <= 0:
+            continue
+        left = round(ln.qty - (ln.delivered_qty or 0), 2)
+        if q > left + 1e-6:
+            raise ValueError(f"only {left:g} of {ln.description} is still to deliver")
+        if ln.id in fixed:
+            raise ValueError(f"{ln.description} stays on this order: {fixed[ln.id]} is for it")
+        picked.append((ln, q))
+    if not picked:
+        raise ValueError("enter how many of each line go to the new order")
+    stays = sum(l.qty - (l.delivered_qty or 0) for l in lines.values()) - sum(q for _, q in picked)
+    if stays <= 1e-6 and not any((l.delivered_qty or 0) > 0 for l in lines.values()):
+        raise ValueError("that is the whole order — leave at least one item on it")
+    held_before = order_money(session, order)["held"]
+    with txn() as t:
+        new = SalesOrder(
+            number=next_order_number(session, order.shop_id), shop_id=order.shop_id,
+            customer_id=order.customer_id, patient_id=order.patient_id,
+            prescription_id=order.prescription_id, seller_id=order.seller_id,
+            consultant_id=order.consultant_id, disc_state=order.disc_state,
+            disc_ok_pct=order.disc_ok_pct, expected_date=order.expected_date,
+            order_date=order.order_date, note=f"Split from {order.number}"[:300],
+            created_by=user_id, status="open")
+        session.add(new)
+        session.flush()
+        from ..models import StockReservation
+        for ln, q in picked:
+            if q >= ln.qty - 1e-6 and not (ln.delivered_qty or 0):
+                ln.order_id = new.id          # the whole line moves, and what is held for it
+                for res in session.execute(select(StockReservation).where(
+                        StockReservation.so_line_id == ln.id, StockReservation.status == "active")).scalars():
+                    res.order_id = new.id
+                    capture(session, res, "update", t)
+                continue
+            part = round((ln.discount or 0) * q / ln.qty, 2) if ln.qty else 0.0
+            copy = SalesOrderLine(**{c.name: getattr(ln, c.name) for c in SalesOrderLine.__table__.columns
+                                     if c.name not in ("id", "order_id")})
+            copy.order_id, copy.delivered_qty = new.id, 0.0
+            _line_amounts(copy, q, part)
+            _line_amounts(ln, round(ln.qty - q, 2), round((ln.discount or 0) - part, 2))
+            session.add(copy)
+        session.flush()
+        _retotal(session, order)
+        _retotal(session, new)
+        new.amount_paid = 0.0
+        lines_now = list(session.execute(select(SalesOrderLine).where(
+            SalesOrderLine.order_id == order.id)).scalars())
+        if lines_now and all((l.delivered_qty or 0) >= l.qty - 1e-6 for l in lines_now):
+            order.status, order.delivery_status = "completed", "delivered"
+            order.delivered_at = datetime.utcnow()
+        session.flush()
+        # money held beyond what is left to bill here goes to the new order
+        extra = round(held_before - max(order.total - (order.amount_paid or 0), 0.0)
+                      if order.status in ("open", "partial") else held_before, 2)
+        extra = min(extra, new.total)
+        if extra > 0.009:
+            for adv in sorted(session.execute(select(CustomerAdvance).where(
+                    CustomerAdvance.order_id == order.id)).scalars(), key=lambda a: -a.id):
+                free = _free(adv)
+                if free <= 0.009 or extra <= 0.009:
+                    continue
+                take = round(min(free, extra), 2)
+                if take >= adv.amount - adv.applied - adv.refunded - 0.009 and not adv.applied and not adv.refunded:
+                    adv.order_id = new.id
+                else:
+                    # part of a payment: the rest of it moves as its own row (no new money)
+                    adv.amount = round(adv.amount - take, 2)
+                    moved = CustomerAdvance(customer_id=adv.customer_id, shop_id=adv.shop_id,
+                                            order_id=new.id, amount=take, method=adv.method,
+                                            note=f"{adv.note} (moved from {order.number})"[:200],
+                                            created_at=adv.created_at)
+                    session.add(moved)
+                    session.flush()
+                    capture(session, moved, "insert", t)
+                capture(session, adv, "update", t)
+                extra = round(extra - take, 2)
+        visits.order_changed(session, order, t)
+        new.workflow_stage = order.workflow_stage if order.workflow_stage != "delivered" else "draft"
+        new.is_customer_own_frame, new.cof_details = order.is_customer_own_frame, order.cof_details
+        capture(session, order, "update", t)
+        capture(session, new, "insert", t)
+        session.flush()
+        reservations.sync_shop(session, order, t)
+        reservations.sync_shop(session, new, t)
+    return new
 
 
 def cancel_order(session: Session, order_id: int, user_id: int | None = None) -> SalesOrder:
@@ -741,6 +933,7 @@ def cancel_order(session: Session, order_id: int, user_id: int | None = None) ->
         raise ValueError("order has deliveries — refund the invoice instead")
     with txn() as t:
         order.status = "cancelled"
+        reservations.release_order(session, order, t)
         visits.order_changed(session, order, t)
         discounts.drop_requests(session, order, t)
         job = order_lab_job(session, order.id)

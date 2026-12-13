@@ -111,11 +111,33 @@ templates.env.filters["inr_plain"] = lambda v: __import__(
 SHOP_COOKIE = "of_shop"
 
 
+HO_NO_SALE = ("The head office warehouse buys, checks and sends stock; it does not sell. "
+              "Take sales, orders, quotations and visits at a shop.")
+
+
 def selling_shops(db, user) -> list:
-    """Active shops this user may work in; a shop-scoped user has only theirs."""
+    """Active shops this user may sell in; a shop-scoped user has only theirs.
+    The head office warehouse never sells, so it is never one of them."""
     from sqlalchemy import select
     from .models import Shop
-    stmt = select(Shop).where(Shop.active == True).order_by(Shop.id)  # noqa: E712
+    stmt = select(Shop).where(Shop.active == True, Shop.is_head_office == False).order_by(Shop.id)  # noqa: E712
+    if user.shop_id:
+        own = db.get(Shop, user.shop_id)
+        if own is not None and own.is_head_office:
+            raise HTTPException(403, HO_NO_SALE)
+        stmt = stmt.where(Shop.id == user.shop_id)
+    shops = list(db.execute(stmt).scalars())
+    if not shops:
+        raise HTTPException(409, "Your account has no active shop. Ask an administrator to check it.")
+    return shops
+
+
+def stock_shops(db, user) -> list:
+    """Active places that hold stock, the head office warehouse included: for
+    stock, purchasing, goods received, transfers and labels."""
+    from sqlalchemy import select
+    from .models import Shop
+    stmt = select(Shop).where(Shop.active == True).order_by(Shop.is_head_office.desc(), Shop.id)  # noqa: E712
     if user.shop_id:
         stmt = stmt.where(Shop.id == user.shop_id)
     shops = list(db.execute(stmt).scalars())
@@ -132,11 +154,12 @@ def current_shop_id(request: Request, shops: list) -> int:
     return wanted if wanted in ids else min(ids, default=1)
 
 
-def shop_context(request: Request, db, user, form_id: str = "") -> dict:
-    """What _shop_pick.html needs, plus every shop by id for naming the shop in lists."""
+def shop_context(request: Request, db, user, form_id: str = "", stock: bool = False) -> dict:
+    """What _shop_pick.html needs, plus every shop by id for naming the shop in lists.
+    stock: the head office warehouse is offered too (it holds stock but never sells)."""
     from sqlalchemy import select
     from .models import Shop
-    shops = selling_shops(db, user)
+    shops = stock_shops(db, user) if stock else selling_shops(db, user)
     return {"shops": shops, "shop_id": current_shop_id(request, shops), "shop_form": form_id,
             "all_shops": {s.id: s for s in db.execute(select(Shop).order_by(Shop.id)).scalars()}}
 
@@ -185,13 +208,18 @@ def require_shop(user, shop_id) -> None:
         raise HTTPException(403, "This belongs to another shop. Your account can only make changes in its own shop.")
 
 
-def posted_shop_id(request: Request, db, user, raw) -> int:
+def posted_shop_id(request: Request, db, user, raw, stock: bool = False) -> int:
     """Shop a new document or record is being saved for. Never swaps a refused shop for
-    another one: that would move the wrong shop's stock and cash."""
-    shops = selling_shops(db, user)
+    another one: that would move the wrong shop's stock and cash. Selling records
+    never go to the head office warehouse; stock records may (stock=True)."""
+    shops = stock_shops(db, user) if stock else selling_shops(db, user)
     if raw in (None, "", 0, "0"):
         return current_shop_id(request, shops)
     if str(raw) not in {str(s.id) for s in shops}:
+        from .models import Shop
+        shop = db.get(Shop, int(raw)) if str(raw).isdigit() else None
+        if shop is not None and shop.is_head_office and not stock:
+            raise HTTPException(403, HO_NO_SALE)
         raise HTTPException(403, "Your account cannot use that shop. Reload the page and pick the shop again.")
     return int(raw)
 
@@ -245,7 +273,7 @@ def _top_shop_context(request: Request, user) -> dict:
     from .db import session_scope
     try:
         with session_scope("main") as db:
-            shops = selling_shops(db, user)
+            shops = stock_shops(db, user)
             return {"top_shops": [{"id": s.id, "code": s.code, "name": s.name} for s in shops],
                     "top_shop_id": current_shop_id(request, shops)}
     except HTTPException:  # account with no active shop: no switcher

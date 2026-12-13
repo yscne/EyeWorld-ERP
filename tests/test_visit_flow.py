@@ -268,7 +268,8 @@ def _received(sku: str, kind: str = "frame") -> tuple[int, int]:
     with _db() as db:
         req = db.get(StockRequest, rid)
         assert req.ref_no.startswith("HO-") and db.get(PurchaseOrder, req.po_id).ref_no == req.ref_no
-        req_svc.receive(db, req)
+        from ho_helpers import through_ho
+        through_ho(db, req)
         db.commit()
     return rid, pid
 

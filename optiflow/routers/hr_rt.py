@@ -120,7 +120,7 @@ def transfers(request: Request, user=Depends(auth.require_user), db: Session = D
 @router.get("/transfers/new")
 def transfer_new(request: Request, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
     products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
-    ctx = shop_context(request, db, user)
+    ctx = shop_context(request, db, user, stock=True)
     return render(request, "transfer_new.html", {"user": user, **ctx, "products": products,
                                                  "stock": stock_by_shop(db, [s.id for s in ctx["shops"]]),
                                                  "page_title": "New Transfer"})
@@ -131,7 +131,7 @@ async def transfer_create(request: Request, user=Depends(auth.require_perm("tran
     """A user tied to one shop sends only from it, to any other shop."""
     form = await request.form()
     lines = parse_lines_json(form.get("lines"))
-    src = posted_shop_id(request, db, user, form.get("from_shop"))
+    src = posted_shop_id(request, db, user, form.get("from_shop"), stock=True)
     to_raw = str(form.get("to_shop") or "")
     dest = db.get(Shop, int(to_raw)) if to_raw.isascii() and to_raw.isdigit() else None
     if not dest or not dest.active or dest.id == src:

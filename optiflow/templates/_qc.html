@@ -1,0 +1,39 @@
+{# Quality check forms. outward_form: the finished glasses on the lensometer against what was ordered. #}
+{% macro rx_cell(v, kind) -%}
+{%- if v is none -%}—{%- elif kind == 'axis' -%}{{ '%g'|format(v) }}°{%- else -%}{{ '%+.2f'|format(v) }}{%- endif -%}
+{%- endmacro %}
+
+{% macro outward_form(job, target, back, last=none) %}
+<form method="post" action="/lab/jobs/{{ job.id }}/check" class="qc-form" autocomplete="off">
+  <input type="hidden" name="back" value="{{ back }}">
+  <p class="qc-h"><b>Final check</b> <span class="muted small">— read each lens on the lensometer. A reading outside tolerance cannot pass.</span>
+    {% if job.remake_count %}<span class="badge warn">remade {{ job.remake_count }}×</span>{% endif %}</p>
+  {% if last and not last.passed %}<p class="small pay-short">Last check failed: {{ last.failure_reason }}</p>{% endif %}
+  <div class="tbl-wrap"><table class="tbl qc-rx">
+    <thead><tr><th>Eye</th><th></th><th class="num">SPH</th><th class="num">CYL</th><th class="num">AXIS</th><th class="num">ADD</th></tr></thead>
+    <tbody>
+    {% for eye, name in (('od', 'Right'), ('os', 'Left')) %}{% set w = target[eye] or {} %}
+    <tr class="qc-want"><td rowspan="2"><b>{{ name }}</b></td><td class="muted small">Ordered</td>
+      {% for k in ('sph', 'cyl', 'axis', 'add') %}<td class="num mono">{{ rx_cell(w.get(k), k) }}</td>{% endfor %}</tr>
+    <tr><td class="muted small">Measured</td>
+      {% for k in ('sph', 'cyl', 'axis', 'add') %}<td class="num"><input type="number" name="{{ eye }}_{{ k }}" step="{{ '1' if k == 'axis' else '0.01' }}" aria-label="{{ name }} {{ k|upper }} measured"
+        {% if w.get(k) is none and k != 'sph' %}placeholder="—"{% endif %}></td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="qc-row">
+    <label class="qc-pd">PD <span class="muted small">ordered {{ target.pd if target.pd else '—' }}</span>
+      <input type="number" name="pd" step="0.5" aria-label="PD measured"></label>
+    {% for k, label in [('edge_polish', 'Edges polished'), ('no_scratch', 'No scratches from fitting'), ('alignment', 'Frame balanced and aligned')] %}
+    <label class="check"><input type="checkbox" name="tick" value="{{ k }}"> {{ label }}</label>{% endfor %}
+  </div>
+  <div class="qc-row">
+    <button class="btn primary sm" name="result" value="pass">Pass{{ ' and dispatch' if job.lab_shop_id else '' }}</button>
+    <span class="qc-or muted small">or</span>
+    <input name="reason" maxlength="300" placeholder="What is wrong (needed to fail)" aria-label="What is wrong">
+    <select name="remake" aria-label="Send back for"><option value="lenses">Remake the lenses</option><option value="edging">Re-edge or refit</option></select>
+    <label class="check small"><input type="checkbox" name="wasted" value="1"> Lenses spoilt: write off and order new</label>
+    <button class="btn secondary sm danger-txt" name="result" value="fail">Fail — back to the lab</button>
+  </div>
+</form>
+{% endmacro %}

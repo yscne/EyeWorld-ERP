@@ -95,9 +95,9 @@ def returnable(session: Session, req: StockRequest) -> list[dict]:
 def _source_grn(session: Session, ret: MaterialReturn) -> tuple[GRN, GRNLine] | None:
     """The goods receipt the item came in on."""
     stmt = (select(GRN, GRNLine).join(GRNLine, GRNLine.grn_id == GRN.id)
-            .where(GRNLine.product_id == ret.product_id, GRN.shop_id == ret.shop_id))
-    if ret.po_id:
-        stmt = stmt.where(GRN.po_id == ret.po_id)
+            .where(GRNLine.product_id == ret.product_id))
+    # bought for the shop through head office: received at head office on that PO
+    stmt = stmt.where(GRN.po_id == ret.po_id) if ret.po_id else stmt.where(GRN.shop_id == ret.shop_id)
     return session.execute(stmt.order_by(GRN.id.desc()).limit(1)).first()
 
 
@@ -119,7 +119,9 @@ def create(session: Session, *, shop_id: int, product_id: int, qty: float, reaso
     if request_line_id:
         line = session.get(StockRequestLine, request_line_id)
         req = session.get(StockRequest, line.request_id) if line else None
-        if not req or req.shop_id != shop_id or req.status != "received":
+        from .stock_requests import is_ho_shop
+        at_ho = req is not None and req.status == "at_ho" and is_ho_shop(session, shop_id)
+        if not req or not (at_ho or (req.shop_id == shop_id and req.status == "received")):
             raise ValueError("only goods that arrived at this shop can be given back")
         product_id = line.product_id
         left = round(line.qty - given_back(session, line.id), 3)
@@ -133,7 +135,7 @@ def create(session: Session, *, shop_id: int, product_id: int, qty: float, reaso
         raise ValueError(f"this shop holds only {max(free, 0):g} of {p.name}. If the customer has it, "
                          "refund the sale first so it is back in stock")
     cost = float(p.cost or 0.0)
-    if req and req.po_id:
+    if req and req.po_id and session.get(PurchaseOrder, req.po_id) is not None:
         row = session.execute(select(POLine.unit_cost).where(
             POLine.po_id == req.po_id, POLine.product_id == p.id).limit(1)).scalar()
         cost = float(row if row is not None else cost)
@@ -145,7 +147,7 @@ def create(session: Session, *, shop_id: int, product_id: int, qty: float, reaso
         number=next_number(session, MaterialReturn, "RET"), shop_id=shop_id, product_id=p.id, qty=qty,
         unit_cost=cost, reason=reason, wants="credit" if wants == "credit" else "replace", note=note,
         request_id=req.id if req else None, request_line_id=line.id if line else None,
-        order_id=req.order_id if req else None, po_id=req.po_id if req and not req.transfer_id else None,
+        order_id=req.order_id if req else None, po_id=req.po_id if req else None,
         transfer_id=req.transfer_id if req else None, created_by=user_id)
     with txn() as t:
         session.add(ret)
@@ -264,7 +266,8 @@ def _replacement(session: Session, ret: MaterialReturn, user_id: int | None) -> 
     order = session.get(SalesOrder, ret.order_id) if ret.order_id else None
     line = session.get(StockRequestLine, ret.request_line_id) if ret.request_line_id else None
     open_order = order if order and order.status in ("open", "partial") else None
-    req = create_request(session, shop_id=ret.shop_id, user_id=ret.created_by or user_id,
+    asked = session.get(StockRequest, ret.request_id) if ret.request_id else None
+    req = create_request(session, shop_id=asked.shop_id if asked else ret.shop_id, user_id=ret.created_by or user_id,
                          order_id=open_order.id if open_order else None, note=f"Replacement for {ret.number}",
                          lines=[{"product_id": ret.product_id, "qty": ret.qty,
                                  "so_line_id": line.so_line_id if line and open_order else None}])

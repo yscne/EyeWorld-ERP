@@ -28,6 +28,10 @@
         <td class="num">{{ '%g'|format((l.tax_rate or 0) * 100) }}</td>
         <td class="num">{{ "%.2f"|format(l.line_total) }}</td></tr>
       {% endfor %}
+      {% if order.is_customer_own_frame %}
+      <tr><td></td><td><b>Customer's own frame</b> (not supplied by us){% if order.cof_details %}<div class="muted small">{{ order.cof_details }}</div>{% endif %}</td><td></td>
+        <td class="num">1</td><td class="num">—</td><td class="num">—</td><td class="num">0.00</td></tr>
+      {% endif %}
     </tbody>
     <tfoot>
       <tr><td colspan="6" class="num">Subtotal</td><td class="num">{{ "%.2f"|format(order.subtotal or 0) }}</td></tr>

@@ -295,17 +295,25 @@ def create_app() -> FastAPI:
     from .seed import seed_if_empty
     seed_if_empty()
 
-    # the head office is a person now, not a shop: retire any shop marked as it
+    # the head office warehouse: holds stock, never sells
     if not config.is_shop():
         from .db import get_sessionmaker as _gsm
-        from .services.stock_requests import retire_head_office_shops
+        from .services.stock_requests import ensure_head_office
         with _gsm("main")() as _db:
-            if retire_head_office_shops(_db):
+            if ensure_head_office(_db):
+                _db.commit()
+        from .services.workflow import backfill as _stages
+        with _gsm("main")() as _db:
+            if _stages(_db):
                 _db.commit()
         # the usual optical categories with their HSN codes and GST rates, once
         from .services.tax_categories import seed_defaults
         with _gsm("main")() as _db:
             if seed_defaults(_db):
+                _db.commit()
+        from .services.tax_categories import reading_glasses_power
+        with _gsm("main")() as _db:
+            if reading_glasses_power(_db):
                 _db.commit()
         # shops, patients and prescriptions from before they had numbers
         try:

@@ -12,7 +12,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier
 from ..services import labels
-from ..web import current_shop_id, redirect, render, selling_shops
+from ..web import current_shop_id, redirect, render, stock_shops
 
 router = APIRouter()
 MAX_LABELS = 5000
@@ -86,7 +86,7 @@ class _Demo:
 # ----------------------------------------------------------------- settings
 @router.get("/inventory/labels/settings")
 def settings_page(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
-    shops = selling_shops(db, user)
+    shops = stock_shops(db, user)
     raw = request.query_params.get("shop")
     shop_id = _shop_arg(raw if raw is not None else (current_shop_id(request, shops) if user.shop_id else 0), shops)
     s, source = labels.load(db, shop_id)
@@ -102,7 +102,7 @@ def settings_page(request: Request, user=Depends(_require_stock), db: Session = 
 @router.post("/inventory/labels/settings")
 async def settings_save(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     form = await request.form()
-    shop_id = _shop_arg(form.get("shop"), selling_shops(db, user))
+    shop_id = _shop_arg(form.get("shop"), stock_shops(db, user))
     if not _may_edit(user, shop_id):
         raise HTTPException(403, "Only an administrator or the shop's manager can change label settings.")
     labels.save(db, shop_id, _form_dict(form))
@@ -113,7 +113,7 @@ async def settings_save(request: Request, user=Depends(_require_stock), db: Sess
 @router.post("/inventory/labels/settings/reset")
 async def settings_reset(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     form = await request.form()
-    shop_id = _shop_arg(form.get("shop"), selling_shops(db, user))
+    shop_id = _shop_arg(form.get("shop"), stock_shops(db, user))
     if shop_id is None or not _may_edit(user, shop_id):
         raise HTTPException(403)
     labels.reset(db, shop_id)
@@ -124,7 +124,7 @@ async def settings_reset(request: Request, user=Depends(_require_stock), db: Ses
 @router.post("/inventory/labels/settings/preview")
 async def settings_preview(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     form = await request.form()
-    shops = selling_shops(db, user)
+    shops = stock_shops(db, user)
     shop_id = _shop_arg(form.get("shop"), shops)
     s = labels.clean(_form_dict(form))
     product = _sample(db, (form.get("sample") or "").strip()) or _Demo()
@@ -143,7 +143,7 @@ async def settings_preview(request: Request, user=Depends(_require_stock), db: S
 # ----------------------------------------------------------------- printing
 @router.get("/inventory/labels")
 def print_page(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
-    shops = selling_shops(db, user)
+    shops = stock_shops(db, user)
     qp = request.query_params
     shop_id = _shop_arg(qp.get("shop") or current_shop_id(request, shops), shops) or shops[0].id
     source = qp.get("source") if qp.get("source") in ("stock", "all", "grn") else "stock"
@@ -181,7 +181,7 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
 @router.post("/inventory/labels/sheets")
 async def sheets(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     form = await request.form()
-    shops = selling_shops(db, user)
+    shops = stock_shops(db, user)
     shop_id = _shop_arg(form.get("shop_id"), shops) or shops[0].id
     try:
         wanted = json.loads(form.get("items") or "[]")

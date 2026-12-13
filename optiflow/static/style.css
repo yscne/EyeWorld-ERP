@@ -1209,6 +1209,34 @@ tr.dg-lunch .dg-cell.dg-free { background: repeating-linear-gradient(45deg, #f6f
 .ho-tab { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: #fff; font-weight: 600; font-size: 13px; text-decoration: none; color: var(--ink); }
 .ho-tab b { margin-left: 4px; color: var(--brand); }
 .ho-h { font-size: 16px; margin: 18px 0 10px; }
+.so-split summary { cursor: pointer; }
+.so-cof { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.so-cof input[name="own_frame_details"] { flex: 1 1 320px; max-width: 560px; }
+.so-flow { margin: 4px 0 14px; }
+.ho-together .req-do-row { margin-top: 8px; }
+.ho-pick { margin: 6px 0 0; }
+.qc-form { border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 10px; }
+.qc-h { margin: 0 0 6px; }
+.qc-row { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.qc-row input[name="reason"] { flex: 1 1 220px; min-width: 180px; width: auto; }
+.qc-row select { width: auto; flex: 0 0 auto; }
+.qc-rx { max-width: 560px; }
+.qc-rx input { width: 78px; }
+.qc-rx .qc-want td { border-bottom: 0; }
+.qc-pd input { width: 72px; margin-left: 6px; }
+.qc-under > td { background: var(--panel-2, #f6f4f0); }
+.ho-lab header { margin-bottom: 6px; }
+.ac-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
+.ac-box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.ac-box p { margin: 0; }
+.ac-box input { width: 100%; }
+.ac-box .btn { align-self: flex-start; }
+.so-rx-pick { display: flex; gap: 6px; align-items: center; }
+.so-rx-pick select { flex: 1 1 auto; min-width: 0; }
+.so-rx-eye { flex: 0 0 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.so-rx-eye[hidden] { display: none; }
+.so-rx-card h3 { margin: 0; }
+.so-rx-tbl { width: 100%; margin-top: 6px; }
 .so-rx-sum { margin-top: 5px; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
 .so-lab { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 40px; }
 .so-lab .check { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; margin: 0; }

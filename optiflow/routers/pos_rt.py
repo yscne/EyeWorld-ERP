@@ -51,7 +51,9 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         .order_by(Freelancer.name)).scalars().all()
     from ..services.common import stock_by_shop
     tile_ids = {p.id for p in products}
-    stock = {sid: {pid: q for pid, q in by_pid.items() if pid in tile_ids}
+    from ..services.reservations import held
+    holds = held(db)
+    stock = {sid: {pid: q - holds.get((sid, pid), 0.0) for pid, q in by_pid.items() if pid in tile_ids}
              for sid, by_pid in stock_by_shop(db, [s.id for s in shops]).items()}
     return render(request, "pos.html", {
         "user": user, "products": products,
@@ -87,6 +89,7 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     if not items:
         raise HTTPException(400, "empty cart")
     shop_id = posted_shop_id(request, db, user, payload.get("shop_id"))
+    _not_held(db, shop_id, items)
     # Every sale belongs to a till shift, so the cash count at close adds up.
     if _open_shift(db, shop_id) is None:
         raise HTTPException(409, "No shift is open for this shop. Open a shift on the "
@@ -154,6 +157,31 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     visits.sold(db, sale.customer_id, sale.shop_id)
     db.commit()
     return redirect(f"/pos/receipt/{sale.id}")
+
+
+def _not_held(db: Session, shop_id: int, items: list) -> None:
+    """The till cannot sell stock held for a customer's sales order."""
+    from ..services.common import stock_map
+    from ..services.reservations import held, holders
+    holds = held(db, shop_id)
+    if not holds:
+        return
+    want: dict[int, float] = {}
+    for it in items:
+        try:
+            pid, q = int(it.get("product_id") or 0), float(it.get("qty") or 0)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        want[pid] = want.get(pid, 0.0) + q
+    have = stock_map(db, shop_id=shop_id)
+    for pid, q in want.items():
+        h = holds.get(pid, 0.0)
+        if h > 1e-9 and q > have.get(pid, 0.0) - h + 1e-6:
+            p = db.get(Product, pid)
+            free = max(have.get(pid, 0.0) - h, 0.0)
+            raise HTTPException(409, f"{p.name if p else pid}: {h:g} in this shop {'is' if h == 1 else 'are'} held for "
+                                     f"sales order {', '.join(holders(db, shop_id, pid))}, so only {free:g} can be sold. "
+                                     "Deliver it on the order, or pick another piece.")
 
 
 @router.post("/api/pos/discount-approval")
@@ -356,7 +384,11 @@ def pos_stock(shop_id: int = 0, ids: str = "", user=Depends(auth.require_user),
     if not pids:
         return {}
     from ..services.common import stock_map
+    from ..services.reservations import held
     qty = stock_map(db, shop_id or None)
+    if shop_id:
+        for pid, h in held(db, shop_id).items():
+            qty[pid] = qty.get(pid, 0.0) - h
     kinds = dict(db.execute(select(Product.id, Product.kind).where(Product.id.in_(pids))).all())
     return {pid: (None if kinds.get(pid) == "service" else round(qty.get(pid, 0.0), 2))
             for pid in pids if pid in kinds}
@@ -374,6 +406,10 @@ def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user
     from ..services.common import stock_map
     from ..services.phase7 import best_promotion_for
     qty = stock_map(db, shop_id or None)
+    if shop_id:
+        from ..services.reservations import held
+        for pid, h in held(db, shop_id).items():
+            qty[pid] = qty.get(pid, 0.0) - h
     out = []
     for p in rows:
         stock = round(qty.get(p.id, 0.0), 2)

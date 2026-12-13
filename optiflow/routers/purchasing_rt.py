@@ -49,7 +49,7 @@ def po_new(request: Request, user=Depends(auth.require_user), db: Session = Depe
         "id": p.id, "name": p.name, "sku": p.sku, "cost": round(p.cost or 0.0, 2),
     } for p in products])
     return render(request, "po_new.html", {"user": user, "prods_json": prods_json,
-                                           **shop_context(request, db, user),
+                                           **shop_context(request, db, user, stock=True),
                                            "suppliers": suppliers, "page_title": "New Purchase Order"})
 
 
@@ -73,7 +73,7 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
     if not raw_sup.isdigit() or not db.get(Supplier, int(raw_sup)):
         raise HTTPException(400, "pick the supplier to order from")
     po = purch_svc.create_po(
-        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")), supplier_id=int(raw_sup),
+        db, shop_id=posted_shop_id(request, db, user, form.get("shop_id"), stock=True), supplier_id=int(raw_sup),
         user_id=user.id, lines=lines, note=form.get("note", ""),
     )
     from ..services import notices
@@ -149,7 +149,7 @@ async def grn_post(po_id: int, request: Request,
         shop_id = po.shop_id or 1
         require_shop(user, shop_id)
     else:
-        shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
+        shop_id = posted_shop_id(request, db, user, form.get("shop_id"), stock=True)
     try:
         grn = purch_svc.receive_grn(
             db, po_id=po_id or None, supplier_id=po.supplier_id if po else int(form.get("supplier_id", 1)),
@@ -234,7 +234,7 @@ def invoice_new(request: Request, user=Depends(auth.require_user),
     return render(request, "purchase_invoice_new.html",
                   {"user": user, "products": products, "suppliers": suppliers,
                    "open_pos": open_pos, "grn": grn, "po": po, "prefill": prefill,
-                   "po_data": po_data, **shop_context(request, db, user, "pinvForm"),
+                   "po_data": po_data, **shop_context(request, db, user, "pinvForm", stock=True),
                    "source_shop": db.get(Shop, source.shop_id or 1) if source else None,
                    "page_title": "New Purchase Invoice"})
 
@@ -279,7 +279,7 @@ async def invoice_create(request: Request, user=Depends(auth.require_user),
         shop_id = source.shop_id or 1
         require_shop(user, shop_id)
     else:
-        shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
+        shop_id = posted_shop_id(request, db, user, form.get("shop_id"), stock=True)
     try:
         inv = purch_svc.create_purchase_invoice(
             db, shop_id=shop_id,

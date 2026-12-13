@@ -1,5 +1,7 @@
-"""Head office: the person who answers every shop's stock requests, orders from
-suppliers and moves stock between shops. Shops ask on Stock Requests."""
+"""Head office: the warehouse and the person who answers every shop's stock
+requests, orders from suppliers (several requests on one PO), checks what
+arrives, runs the lab's final check, dispatches to the shops and moves stock
+between shops. Shops ask on Stock Requests."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -33,7 +35,8 @@ def _req_or_404(db: Session, rid: int) -> StockRequest:
 
 
 def _active_shops(db: Session) -> list[Shop]:
-    return list(db.execute(select(Shop).where(Shop.active == True).order_by(Shop.id)).scalars())  # noqa: E712
+    return list(db.execute(select(Shop).where(Shop.active == True)  # noqa: E712
+                           .order_by(Shop.is_head_office.desc(), Shop.id)).scalars())
 
 
 def _free_stock(db: Session, shop_ids: list[int]) -> dict:
@@ -91,7 +94,10 @@ def head_office_page(request: Request, user=Depends(auth.require_perm("transfers
                      db: Session = Depends(get_main_session)):
     _ho_or_403(user)
     shops = _active_shops(db)
+    ho = req_svc.head_office_shop(db)
+    db.commit()
     reqs = list(db.execute(select(StockRequest).order_by(StockRequest.id.desc()).limit(300)).scalars())
+    at_ho = _at_ho_rows(db, [r for r in reqs if r.status == "at_ho"])
     open_rows = _rows(db, [r for r in reqs if r.status in ("pending", "ordering")], with_buying=True)
     open_rows.sort(key=lambda x: x["req"].id)   # oldest first: first come, first served
     moving = list(db.execute(select(Transfer).where(Transfer.status == "in_transit")
@@ -112,7 +118,48 @@ def head_office_page(request: Request, user=Depends(auth.require_perm("transfers
         "moving": moving, "tr_lines": tr_lines,
         "returns_waiting": db.execute(select(func.count(MaterialReturn.id)).where(
             MaterialReturn.status == "pending")).scalar() or 0,
+        "ho": ho, "at_ho_rows": at_ho, "lab_rows": _lab_rows(db, ho),
+        "cancel_rows": _cancel_rows(db),
+        "stage_labels": __import__("optiflow.services.workflow", fromlist=["LABELS"]).LABELS,
+        "pay_methods": __import__("optiflow.services.orders", fromlist=["COLLECT_METHODS"]).COLLECT_METHODS,
         "page_title": "Head Office"})
+
+
+def _at_ho_rows(db: Session, reqs: list[StockRequest]) -> list[dict]:
+    """Goods waiting at head office: their check, and whether they can go on."""
+    from ..services import quality
+    rows = _rows(db, reqs)
+    for x in rows:
+        x["checks"] = quality.inward_checks(db, x["req"])
+        x["qc"] = quality.inward_state(db, x["req"])
+        x["last_qc"] = quality._latest(db, stage="inward", stock_request_id=x["req"].id)
+        x["why_not"] = req_svc.dispatchable(db, x["req"])
+    return rows
+
+
+def _lab_rows(db: Session, ho: Shop) -> list[dict]:
+    """Glasses being made at the head office lab, and their final check."""
+    from ..models import LabJob
+    from ..services import quality
+    out = []
+    for job in db.execute(select(LabJob).where(LabJob.lab_shop_id == ho.id, LabJob.status.in_(
+            ("ordered", "surfaced", "edged", "fitted"))).order_by(LabJob.id)).scalars():
+        order = db.get(SalesOrder, job.order_id) if job.order_id else None
+        out.append({"job": job, "order": order, "target": quality.target(db, job),
+                    "customer": db.get(Customer, job.customer_id) if job.customer_id else None,
+                    "last": quality._latest(db, stage="outward", lab_job_id=job.id)})
+    return out
+
+
+def _cancel_rows(db: Session) -> list[dict]:
+    from ..services import orders as order_svc
+    out = []
+    for o in db.execute(select(SalesOrder).where(SalesOrder.cancel_state == "pending_ho")
+                        .order_by(SalesOrder.id)).scalars():
+        out.append({"order": o, "money": order_svc.order_money(db, o),
+                    "customer": db.get(Customer, o.customer_id) if o.customer_id else None,
+                    "job": order_svc.order_lab_job(db, o.id)})
+    return out
 
 
 async def _ho_action(request: Request, rid: int, user, db: Session, act) -> object:
@@ -155,6 +202,115 @@ async def request_order(rid: int, request: Request, user=Depends(auth.require_pe
                                     reply=form.get("reply", ""),
                                     tracking=form.get("tracking", ""))
     return await _ho_action(request, rid, user, db, act)
+
+
+@router.post("/head-office/order-together")
+async def order_together(request: Request, user=Depends(auth.require_perm("purchasing")),
+                         db: Session = Depends(get_main_session)):
+    """Several shops' requests on one purchase order, delivered to head office."""
+    _ho_or_403(user)
+    form = await request.form()
+    ids = [int(v) for v in form.getlist("req_id") if str(v).isdigit()]
+    reqs = [r for r in (db.get(StockRequest, i) for i in ids) if r is not None]
+    raw = str(form.get("supplier_id") or "")
+    try:
+        costs = {int(k[5:]): v for k, v in form.items() if k.startswith("cost_") and k[5:].isdigit()}
+        try:
+            expected = parse_date(form.get("expected"))
+        except ValueError:
+            raise ValueError("enter the expected date as dd/mm/yyyy")
+        req_svc.order_together(db, reqs, supplier_id=int(raw) if raw.isdigit() else 0, user_id=user.id,
+                               costs=costs, expected=expected, tracking=form.get("tracking", ""),
+                               reply=form.get("reply", ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#on-the-way")
+
+
+@router.post("/head-office/orders/{order_id}/cancel")
+async def order_cancel_decide(order_id: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                              db: Session = Depends(get_main_session)):
+    """Approve a shop's request to cancel an order in progress (keeping a fee
+    for cut lenses, refunding the rest) or refuse it."""
+    from ..services import aftercare
+    _ho_or_403(user)
+    order = db.get(SalesOrder, order_id)
+    if not order:
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        if form.get("decision") == "approve":
+            aftercare.approve_cancel(db, order, fee=form.get("cut_lens_fee") or 0,
+                                     method=str(form.get("method") or "cash"), reply=form.get("reply", ""),
+                                     user_id=user.id)
+        else:
+            aftercare.reject_cancel(db, order, form.get("reply", ""), user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#cancellations")
+
+
+@router.post("/head-office/po/{po_id}/receive")
+def po_receive_at_ho(po_id: int, user=Depends(auth.require_perm("purchasing")),
+                     db: Session = Depends(get_main_session)):
+    """The goods of a purchase order reached the head office warehouse."""
+    _ho_or_403(user)
+    po = db.get(PurchaseOrder, po_id)
+    if not po or not req_svc.is_ho_shop(db, po.shop_id):
+        raise HTTPException(404, "purchase order not found")
+    try:
+        req_svc.receive_po(db, po, user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#at-ho")
+
+
+@router.post("/head-office/requests/{rid}/check")
+async def request_check(rid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                        db: Session = Depends(get_main_session)):
+    """The goods check as they reach head office: pass them on, or send them
+    back to the supplier and ask for a replacement."""
+    from ..services import quality
+
+    def act(req, form):
+        failed = {}
+        for k, v in form.items():
+            if k.startswith("fail_") and k[5:].isdigit() and str(v).strip():
+                failed[int(k[5:])] = float(v)
+        quality.inward(db, req, passed=form.get("result") == "pass", ticks=form.getlist("tick"),
+                       reason=form.get("reason", ""), failed_lines=failed or None, user_id=user.id,
+                       return_reason=str(form.get("return_reason") or "defect"))
+    _ho_or_403(user)
+    req = _req_or_404(db, rid)
+    form = await request.form()
+    try:
+        act(req, form)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#at-ho")
+
+
+@router.post("/head-office/requests/{rid}/dispatch")
+def request_dispatch(rid: int, user=Depends(auth.require_perm("transfers")),
+                     db: Session = Depends(get_main_session)):
+    """Checked goods leave head office for the shop that asked."""
+    _ho_or_403(user)
+    req = _req_or_404(db, rid)
+    try:
+        req_svc.dispatch(db, req, user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#on-the-way")
 
 
 @router.post("/head-office/po/{po_id}/tracking")

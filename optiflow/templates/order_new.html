@@ -33,7 +33,8 @@
       <div class="field"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ ord_date or today }}" max="{{ today }}"></div>
       <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ exp_date if exp_date is defined and exp_date is not none else today }}"></div>
       <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New ↗</a></span></label>
-        <select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">None</option></select>
+        <div class="so-rx-pick"><select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">None</option></select>
+          <button type="button" class="btn sm secondary so-rx-eye" id="rxView" title="See the prescription" aria-label="See the prescription" hidden><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
         <div class="so-rx-sum muted small" id="rxSum"></div></div>
     </div>
     <div class="so-grid so-team">
@@ -42,11 +43,15 @@
       <div class="field"><label for="consultSel">Lens consultant</label>
         <select id="consultSel" name="consultant_id"><option value="">None</option>{% for s in consultants %}<option value="{{ s.id }}"{% if s.id == consultant_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
     </div>
+    <div class="so-cof">
+      <label class="check"><input type="checkbox" id="cofBox" name="own_frame" value="1"{% if edit_order and edit_order.is_customer_own_frame %} checked{% endif %}> Customer's own frame</label>
+      <input id="cofDetails" name="own_frame_details" maxlength="300" placeholder="Brand, model, colour, scratches or damage already on it" aria-label="Customer's own frame details" value="{{ edit_order.cof_details if edit_order else '' }}"{% if not (edit_order and edit_order.is_customer_own_frame) %} hidden{% endif %}>
+    </div>
     <div class="so-lab"{% if edit_order %} hidden{% endif %}>
       <label class="check"><input type="checkbox" id="labJob" name="lab_job" value="1"> Send to lab</label>
       <div class="so-lab-row" id="labRow" hidden>
         <input id="labName" name="lab_name" maxlength="80" value="in-store" aria-label="Lab name" placeholder="Lab name">
-        <button type="button" class="btn sm secondary" id="rxFill" hidden>Copy Rx to lens lines</button>
+        <button type="button" class="btn sm secondary" id="rxFill" hidden title="Write the prescription over every lens line again">Copy Rx to lens lines</button>
       </div>
     </div>
   </div>
@@ -363,6 +368,8 @@
       : 'No prescriptions on file for this patient.';
     // choosing a prescription usually means lenses to make: tick "Send to lab"
     if (byUser && rx && !$('labJob').dataset.touched) $('labJob').checked = true;
+    $('rxView').hidden = !rx;
+    if (rx) fillAll(false);
     labState();
   }
   function labState() {
@@ -375,22 +382,73 @@
   });
   rxSel.addEventListener('change', () => { rxSel.dataset.touched = 1; rxPicked(true); });
   $('labJob').addEventListener('change', () => { $('labJob').dataset.touched = 1; labState(); });
+  $('cofBox').addEventListener('change', () => { $('cofDetails').hidden = !$('cofBox').checked; if ($('cofBox').checked) $('cofDetails').focus(); });
   /* lens lines get the prescription's values: a line's own eye decides which,
      otherwise the first lens line is the right eye and the second the left */
   $('rxFill').addEventListener('click', () => {
-    const rx = rxList.find(x => x.id === +rxSel.value);
-    if (!rx) return;
-    const lens = lines.filter(l => l.power() && !isBlank(l));
-    if (!lens.length) { showErr($('formErr'), 'Add the lens lines first, then copy the prescription to them.'); return; }
+    if (!rxNow()) return;
+    if (!lines.some(l => l.power() && !isBlank(l))) { showErr($('formErr'), 'Add the lens lines first, then copy the prescription to them.'); return; }
     showErr($('formErr'), '');
-    let n = 0;
-    lens.forEach(l => {
-      let eye = l.f.eye.value || (lens.length === 1 ? 'ou' : (n++ === 0 ? 'od' : 'os'));
-      l.f.eye.value = eye;
-      const v = eye === 'os' ? rx.os : rx.od;
-      ['sph', 'cyl', 'axis', 'add'].forEach(k => { l.f[k].value = v[k] === null || v[k] === undefined ? '' : v[k]; });
-      if (rx.pd !== null && rx.pd !== undefined && !l.f.pd.value) l.f.pd.value = rx.pd;
+    fillAll(true);
+  });
+  const rxNow = () => rxList.find(x => x.id === +rxSel.value);
+  const has = v => v !== null && v !== undefined && v !== '';
+  const RX_K = ['sph', 'cyl', 'axis', 'add'];
+  const same_eyes = rx => RX_K.every(k => String(rx.od[k] ?? '') === String(rx.os[k] ?? ''));
+  /* Which eye a lens line is for: one pair-line is both eyes (right and left
+     when the powers differ); a second line makes them right and left. */
+  function pickEye(l, rx) {
+    const others = lines.filter(x => x !== l && x.power() && (x.p || x.autoRx)).map(x => x.f.eye.value);
+    if (!others.length) return same_eyes(rx) ? 'ou' : 'od';
+    const both = lines.find(x => x !== l && x.autoEye && x.f.eye.value === 'ou');
+    if (both) { both.f.eye.value = 'od'; fillLine(both, rx, true); return 'os'; }
+    if (others.includes('od') && !others.includes('os')) return 'os';
+    if (others.includes('os') && !others.includes('od')) return 'od';
+    return 'ou';
+  }
+  /* Write the prescription into a lens line. Reading glasses are made to the
+     near power: distance SPH plus the ADD. force: over values typed by hand. */
+  function fillLine(l, rx, force) {
+    if (!rx || !l.power()) return;
+    const typed = !l.autoRx && (RX_K.some(k => has(l.f[k].value)));
+    if (typed && !force) return;
+    if (!l.f.eye.value || (l.autoEye && !force)) { l.f.eye.value = pickEye(l, rx); l.autoEye = true; }
+    const v = l.f.eye.value === 'os' ? rx.os : rx.od;
+    const readers = (l.p ? l.p.kind : (l.type() || {}).kind) === 'frame';
+    RX_K.forEach(k => { l.f[k].value = has(v[k]) ? v[k] : ''; });
+    if (readers && has(v.add)) { l.f.sph.value = ((+v.sph || 0) + (+v.add)).toFixed(2); l.f.add.value = ''; }
+    if (has(rx.pd) && (!l.f.pd.value || l.autoRx)) l.f.pd.value = rx.pd;
+    l.autoRx = true;
+  }
+  function fillAll(force) {
+    const rx = rxNow();
+    if (rx) lines.forEach(l => { if (!isBlank(l) || l.type()) fillLine(l, rx, force); });
+  }
+  /* the prescription, as a card to read beside the order */
+  $('rxView').addEventListener('click', () => {
+    const rx = rxNow();
+    if (!rx) return;
+    const wrap = el('div', 'of-modal-wrap');
+    wrap.innerHTML = '<div class="of-modal" role="dialog" aria-modal="true" aria-label="Prescription"><div class="card of-modal-card so-modal so-rx-card">' +
+      '<div class="lbl-row"><h3></h3><button type="button" class="btn sm secondary" data-x aria-label="Close">&times;</button></div>' +
+      '<p class="muted small" data-meta></p><table class="grid so-rx-tbl"><thead><tr><th>Eye</th><th class="num">SPH</th><th class="num">CYL</th><th class="num">AXIS</th><th class="num">ADD</th></tr></thead><tbody></tbody></table>' +
+      '<p class="small mt" data-pd></p></div></div>';
+    wrap.querySelector('h3').textContent = 'Prescription ' + (rx.number || '#' + rx.id);
+    wrap.querySelector('[data-meta]').textContent = [rx.date, rx.by].filter(Boolean).join(' · ');
+    const sgn = v => !has(v) ? '—' : (+v > 0 ? '+' : '') + (+v).toFixed(2);
+    [['Right (OD)', rx.od], ['Left (OS)', rx.os]].forEach(([name, v]) => {
+      const tr = el('tr');
+      [name, sgn(v.sph), sgn(v.cyl), has(v.axis) ? String(v.axis) : '—', sgn(v.add)].forEach((t, i) => tr.appendChild(el('td', i ? 'num mono' : '', t)));
+      wrap.querySelector('tbody').appendChild(tr);
     });
+    wrap.querySelector('[data-pd]').textContent = has(rx.pd) ? 'PD ' + rx.pd + ' mm' : '';
+    document.body.appendChild(wrap);
+    const close = () => { document.removeEventListener('keydown', key); wrap.remove(); $('rxView').focus(); };
+    const key = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', key);
+    wrap.querySelector('[data-x]').addEventListener('click', close);
+    wrap.querySelector('.of-modal').addEventListener('mousedown', e => { if (e.target === e.currentTarget) close(); });
+    wrap.querySelector('[data-x]').focus();
   });
   const custRow = c => [c.name, [c.phone, c.place].filter(Boolean).join(' · ')];
   [phone, cname].forEach(box => {
@@ -442,14 +500,19 @@
     line.showPower = () => {
       const on = line.power();
       EYE.forEach(k => { f[k].disabled = !on; if (!on) f[k].value = ''; });
+      if (!on) line.autoRx = line.autoEye = false;
       node.classList.toggle('no-power', !on);
       f.product.placeholder = line.type() ? 'Search ' + line.type().name.toLowerCase() + '…' : 'Name or SKU…';
     };
     f.type.addEventListener('change', () => {
       if (line.p && line.p.cat !== +f.type.value) { const t = f.type.value; line.set(null); f.type.value = t; }
       line.showPower();
+      fillLine(line, rxNow(), false);
       f.product.focus();
     });
+    /* typed by hand: the prescription no longer overwrites it; a new eye takes its own powers */
+    RX_K.concat(['pd']).forEach(k => f[k].addEventListener('input', () => { line.autoRx = false; }));
+    f.eye.addEventListener('change', () => { line.autoEye = false; if (line.autoRx) fillLine(line, rxNow(), true); });
     const ordBtn = node.querySelector('.so-ord');
     line.setForce = on => {
       line.force = !!on;
@@ -473,6 +536,7 @@
       f.barcode.value = p ? (p.barcode || f.barcode.value.trim()) : '';
       if (p) f.type.value = TYPES.some(t => t.id === p.cat) ? p.cat : '';
       line.showPower();
+      if (p) fillLine(line, rxNow(), false);
       f.price.value = p ? money(p.price) : '';
       if (line.recalc) line.recalc();   // a typed Disc% follows the new rate
       line.showStock(); totals();
@@ -544,6 +608,7 @@
     line.showPower();
     lines.push(line);
     $('linesTable').appendChild(node);
+    if (!pre) fillLine(line, rxNow(), false);
     if (pre) {
       const p = PRODS.find(x => x.id === pre.product_id);
       if (p) {
@@ -614,7 +679,7 @@
     if (!b) return;
     const type = b.dataset.type, spare = lines.find(l => isBlank(l) && !l.f.type.value);
     const l = spare || addLine(null, type);
-    if (spare) { l.f.type.value = type; l.showPower(); }
+    if (spare) { l.f.type.value = type; l.showPower(); fillLine(l, rxNow(), false); }
     (type ? l.f.product : l.f.barcode).focus();
   });
 

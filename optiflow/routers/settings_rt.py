@@ -55,6 +55,7 @@ COMPANY_FIELDS = [
     ("registered_hq", "Head office line (printed under the name)"),
     ("invoice_terms", "Invoice terms & conditions"),
     ("invoice_note", "Invoice footer note"),
+    ("adaptation_window_days", "Days after delivery for free rechecks and remakes"),
 ]
 
 # Report families whose default print audience is configurable. The key is

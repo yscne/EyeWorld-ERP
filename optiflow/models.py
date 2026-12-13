@@ -427,6 +427,8 @@ class LabJob(Base):
     rx_summary: Mapped[str] = mapped_column(String(160), default="")  # snapshot e.g. "R:-2.00-0.50x175 L:-1.75..."
     lab_name: Mapped[str] = mapped_column(String(80), default="in-store")
     status: Mapped[str] = mapped_column(String(20), default="ordered")  # ordered|surfaced|edged|fitted|ready|delivered|cancelled
+    remake_count: Mapped[int] = mapped_column(Integer, default=0)       # sent back by a failed check
+    lab_shop_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # head office when made there
     promised_on: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ready_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -699,6 +701,7 @@ class POLine(Base):
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
     # back-to-back procurement: sales_order_line this purchase fulfils
     source_so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    request_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # shop request it buys for
 
 
 class SOPurchaseLink(Base):
@@ -967,6 +970,17 @@ class SalesOrder(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # where the order is on its way: draft|submitted_to_ho|sourcing|inward_qc|sent_to_lab|
+    # outward_qc|in_transit_to_branch|ready_for_pickup|delivered (status stays as it was)
+    workflow_stage: Mapped[str] = mapped_column(String(24), default="draft")
+    is_customer_own_frame: Mapped[bool] = mapped_column(Boolean, default=False)
+    cof_details: Mapped[str] = mapped_column(String(300), default="")  # brand, model, colour, condition
+    parent_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    remake_type: Mapped[str] = mapped_column(String(20), default="")   # ""|doctor_remake|warranty_remake
+    remake_reason: Mapped[str] = mapped_column(String(200), default="")
+    cancel_state: Mapped[str] = mapped_column(String(12), default="")  # ""|pending_ho|approved|rejected
+    cancel_reason: Mapped[str] = mapped_column(String(300), default="")
+    cut_lens_fee: Mapped[float] = mapped_column(Float, default=0.0)
 
 
 class SalesOrderLine(Base):
@@ -997,6 +1011,44 @@ class SalesOrderLine(Base):
     disc_pct: Mapped[float] = mapped_column(Float, default=0.0)   # as typed; discount holds the amount
     # staff asked head office to order this line even if the shop has stock
     force_order: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class StockReservation(Base):
+    """Stock held at one shop for a sales order line, so it is not sold at the
+    till or sent elsewhere. It moves with the goods (shop to head office for
+    fitting and back) and ends consumed on delivery or released."""
+    __tablename__ = "stock_reservations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    order_id: Mapped[int] = mapped_column(Integer, index=True)
+    so_line_id: Mapped[int] = mapped_column(Integer, index=True)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, index=True)
+    qty: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="active", index=True)  # active|released|consumed
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class QualityCheck(Base):
+    """A check of goods: inward (raw lenses and frames as they reach head
+    office), outward (finished glasses after the lab, against the Rx) or
+    branch_transit (the parcel as it reaches the shop)."""
+    __tablename__ = "quality_checks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    stage: Mapped[str] = mapped_column(String(16), index=True)   # inward|outward|branch_transit
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    lab_job_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    grn_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stock_request_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    transfer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    checklist_json: Mapped[str] = mapped_column(Text, default="{}")
+    measured_rx_json: Mapped[str] = mapped_column(Text, default="{}")
+    failure_reason: Mapped[str] = mapped_column(String(300), default="")
+    checked_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class AdvanceAllocation(Base):
@@ -1169,6 +1221,7 @@ class Transfer(Base):
     received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[int] = mapped_column(Integer, default=0)
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # goods of one sales order
 
 
 class TransferLine(Base):
@@ -1193,7 +1246,7 @@ class StockRequest(Base):
     shop_id: Mapped[int] = mapped_column(Integer, index=True)          # the shop asking
     from_shop: Mapped[int | None] = mapped_column(Integer, nullable=True)  # where it is sent from
     order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # sales order behind it
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|sent|ordered|received|rejected|cancelled
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|sent|ordered|at_ho|received|rejected|cancelled
     note: Mapped[str] = mapped_column(String(300), default="")        # from the shop
     reply: Mapped[str] = mapped_column(String(300), default="")       # from the head office
     transfer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -1260,6 +1313,7 @@ class Visit(Base):
     diagnosis: Mapped[str] = mapped_column(String(300), default="")
     advice: Mapped[str] = mapped_column(Text, default="")
     order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    recheck_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # free recheck after this order
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

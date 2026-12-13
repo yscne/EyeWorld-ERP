@@ -1,7 +1,7 @@
 {# One stock request: who asked, what (with lens powers), and free stock in every shop. Needs all_shops and labels. #}
 {% macro req_card(x, all_shops, labels, show_stock=False, show_cost=False) %}
 {% set r = x.req %}
-{% set badge = {'pending': 'warn', 'ordering': 'info', 'ordered': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
+{% set badge = {'pending': 'warn', 'ordering': 'info', 'ordered': 'info', 'at_ho': 'info', 'sent': 'info', 'received': 'ok', 'rejected': 'bad', 'cancelled': 'muted'} %}
 {% set live = all_shops.values() | selectattr('active') | list %}
 <article class="req-card" id="req-{{ r.id }}">
   <header>
@@ -11,9 +11,11 @@
       {% if x.by %}<span class="muted small">· {{ x.by }}</span>{% endif %}</span>
     <span class="muted small">{{ r.created_at.strftime('%d/%m/%Y %H:%M') }}</span>
   </header>
-  {% if r.status in ('pending', 'ordering', 'ordered', 'sent', 'received') %}
-  {% set at = {'pending': 0, 'ordering': 0, 'ordered': 1, 'sent': 1, 'received': 2}[r.status] %}
-  <ol class="lab-steps" aria-label="Progress">{% for st in ['Asked', 'Sent from a shop' if r.transfer_id else 'Ordered from supplier', 'Arrived at the shop'] %}<li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ st }}</li>{% endfor %}</ol>
+  {% if r.status in ('pending', 'ordering', 'ordered', 'at_ho', 'sent', 'received') %}
+  {% set via_ho = x.po and x.po.shop_id in all_shops and all_shops[x.po.shop_id].is_head_office %}
+  {% set steps = ['Asked', 'Ordered from supplier', 'At head office', 'Sent to the shop', 'Arrived at the shop'] if via_ho else ['Asked', 'Sent from a shop' if r.transfer_id else 'Ordered from supplier', 'Arrived at the shop'] %}
+  {% set at = ({'pending': 0, 'ordering': 0, 'ordered': 1, 'at_ho': 2, 'sent': 3, 'received': 4} if steps|length == 5 else {'pending': 0, 'ordering': 0, 'ordered': 1, 'sent': 1, 'received': 2})[r.status] %}
+  <ol class="lab-steps" aria-label="Progress">{% for st in steps %}<li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ st }}</li>{% endfor %}</ol>
   {% endif %}
   {% if x.order %}
   <p class="req-for small">For sales order <b class="mono">{{ x.order.number }}</b>
@@ -39,7 +41,7 @@
   {% if r.from_shop and r.status in ('pending', 'ordering') %}<p class="muted small">The shop would like it from <b>{{ all_shops[r.from_shop].name if r.from_shop in all_shops else r.from_shop }}</b>.</p>{% endif %}
   {% if r.status in ('sent', 'received') and r.from_shop and x.transfer %}<p class="muted small">Sent from <b>{{ all_shops[r.from_shop].name if r.from_shop in all_shops else r.from_shop }}</b> on transfer <span class="mono">{{ x.transfer.number }}</span>{% if x.handled %} by {{ x.handled }}{% endif %}{% if r.handled_at %} on {{ r.handled_at.strftime('%d/%m/%Y') }}{% endif %}.</p>{% endif %}
   {% if x.po and x.po.status == 'draft' %}<p class="muted small">Draft purchase order {% if can_open(user, '/purchasing') %}<a class="mono" href="/purchasing/{{ x.po.id }}">{{ x.po.number }}</a>{% else %}<span class="mono">{{ x.po.number }}</span>{% endif %} is ready: pick the supplier and send it, or send the stock from a shop.</p>
-  {% elif x.po and x.po.status != 'cancelled' %}<p class="muted small">Ordered on purchase order <span class="mono">{{ x.po.number }}</span>{% if x.po_supplier %} from {{ x.po_supplier }}{% endif %}{% if x.po.expected_date %}, expected <b>{{ x.po.expected_date.strftime('%d/%m/%Y') }}</b>{% endif %}{% if x.po.tracking_no %}, tracking <b class="mono">{{ x.po.tracking_no }}</b>{% endif %}{% if x.handled %} by {{ x.handled }}{% endif %}. It is delivered to the shop.</p>{% endif %}
+  {% elif x.po and x.po.status != 'cancelled' %}<p class="muted small">Ordered on purchase order <span class="mono">{{ x.po.number }}</span>{% if x.po_supplier %} from {{ x.po_supplier }}{% endif %}{% if x.po.expected_date %}, expected <b>{{ x.po.expected_date.strftime('%d/%m/%Y') }}</b>{% endif %}{% if x.po.tracking_no %}, tracking <b class="mono">{{ x.po.tracking_no }}</b>{% endif %}{% if x.handled %} by {{ x.handled }}{% endif %}. {{ 'It comes to head office first.' if x.po.shop_id in all_shops and all_shops[x.po.shop_id].is_head_office else 'It is delivered to the shop.' }}</p>{% endif %}
   {% if r.reply %}<p class="req-reply"><span class="muted small">Head office:</span> {{ r.reply }}</p>{% endif %}
   {% if caller is defined %}{{ caller(x) }}{% endif %}
 </article>

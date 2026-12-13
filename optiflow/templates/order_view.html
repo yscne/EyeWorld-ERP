@@ -35,6 +35,9 @@ function deliverGuard(form) {
       {% if patient %} · patient <b>{{ patient.name }}</b>{% if patient.mrd_no %} <span class="mono">{{ patient.mrd_no }}</span>{% endif %}{% if patient_age is not none %} ({{ patient_age }} yrs){% endif %}{% endif %}
       {% if shop %} · shop <b>{{ shop.name }}</b>{% endif %}
       {% if quote %} · from quotation <a href="/quotations/{{ quote.id }}">{{ quote.number }}</a>{% endif %}
+      {% if split_from %} · split from <a href="/orders/{{ split_from.id }}">{{ split_from.number }}</a>{% endif %}
+      {% if parent_order %} · <span class="badge warn">{{ remake_kinds.get(order.remake_type, 'remake') }}</span> of <a href="/orders/{{ parent_order.id }}">{{ parent_order.number }}</a>{% if order.remake_reason %} ({{ order.remake_reason }}){% endif %}{% endif %}
+      {% for o in split_into %}{% if loop.first %} · split into {% else %}, {% endif %}<a href="/orders/{{ o.id }}">{{ o.number }}</a>{% endfor %}
       · ordered {{ order.order_date.strftime('%d/%m/%Y') if order.order_date else '' }}
       {% if seller %} · salesman <b>{{ seller.name }}</b>{% endif %}
       {% if consultant %} · lens consultant <b>{{ consultant.name }}</b>{% endif %}
@@ -52,6 +55,26 @@ function deliverGuard(form) {
   {% endif %}
 </div>
 
+{% if order.status != 'cancelled' %}
+{% set st_at = stages.index(order.workflow_stage) if order.workflow_stage in stages else 0 %}
+<ol class="lab-steps so-flow" aria-label="Where the order is">
+  {% for st in stages %}<li class="{{ 'now' if loop.index0 == st_at else ('done' if loop.index0 < st_at else '') }}" title="{{ stage_labels[st] }}"{% if loop.index0 == st_at %} aria-current="step"{% endif %}>{{ stage_short[st] }}</li>{% endfor %}
+</ol>
+{% endif %}
+{% if order.is_customer_own_frame %}<div class="alert info"><b>Customer's own frame.</b> {{ order.cof_details or 'No details written.' }} <span class="muted small">It is not shop stock: nothing is taken from the shelf for it.</span></div>{% endif %}
+{% if parcels and can_change %}
+<div class="card" id="parcel">
+  <h3>Parcel from head office</h3>
+  <p class="muted">{% for t in parcels %}<span class="mono">{{ t.number }}</span> sent {{ t.sent_at.strftime('%d/%m/%Y %H:%M') }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    Open it and check the glasses before you receive it. <a href="/orders/{{ order.id }}/tag" target="_blank">Dispatch tag</a></p>
+  <form method="post" action="/orders/{{ order.id }}/parcel" class="pay-form" autocomplete="off">
+    <button class="btn primary" name="result" value="intact">Intact — receive and tell the customer</button>
+    <div class="field"><label for="dmgWhy">Or damaged on the way</label><input id="dmgWhy" name="reason" maxlength="300" placeholder="What is damaged"></div>
+    <button class="btn secondary danger-txt" name="result" value="damaged">Damaged — send back to head office</button>
+  </form>
+</div>
+{% endif %}
+{% if wa_ready %}<div class="alert ok"><b>Ready for pickup.</b> {% if ready_msgs %}A message to the customer is queued. {% endif %}<a class="btn sm secondary" href="{{ wa_ready }}" target="_blank" rel="noopener">WhatsApp the customer</a></div>{% endif %}
 {% if order.status in ('open', 'partial') and not can_change %}<div class="alert info">This order belongs to {{ shop.name if shop else 'another shop' }}, so your account can only view it.</div>{% endif %}
 {% if hold %}
 <div class="alert error" role="status">{% if order.disc_state == 'pending' %}<b>Discount of {{ '%g'|format(hold_pct) }}% is waiting for approval</b> by {{ 'the branch manager or an admin' if hold_pct <= 10.05 else 'an admin' }}. Until then the order can't be delivered, ordered from head office or sent to the lab. <a href="/approvals">Approvals</a>
@@ -109,7 +132,8 @@ function deliverGuard(form) {
   <ol class="lab-steps{{ ' cancelled' if lab_job.status == 'cancelled' }}" aria-label="Lab progress">
     {% for st in lab_stages %}<li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ st }}</li>{% endfor %}
   </ol>
-  {% if can_change and lab_job.status not in ('delivered', 'cancelled') %}
+  {% if lab_job.lab_shop_id %}<p class="muted small">Made at the head office lab{% if lab_job.remake_count %} · <span class="badge warn">remade {{ lab_job.remake_count }}×</span>{% endif %}. Head office does the final check and sends the glasses here.</p>
+  {% elif can_change and lab_job.status not in ('delivered', 'cancelled') %}
   <form method="post" action="/orders/{{ order.id }}/lab-status" class="lab-actions no-print">
     {% if lab_job.status == 'ready' %}
     <span class="badge ok">Ready for collection</span>
@@ -132,6 +156,29 @@ function deliverGuard(form) {
   </form>
   {% endif %}
 </div>
+
+{% if holds or can_send_frame or fitting_sent or qc_rows %}
+<div class="card">
+  <h3>Stock and checks</h3>
+  {% if holds %}<p class="mb0"><span class="muted">Held for this order:</span>
+    {% for h in holds %}{{ '%g'|format(h.qty) }} × {{ h.product.name if h.product else '?' }} <span class="muted small">at {{ h.shop.name if h.shop else '?' }}</span>{% if not loop.last %}; {% endif %}{% endfor %}.
+    <span class="muted small">The till cannot sell it and it cannot be sent elsewhere.</span></p>{% endif %}
+  {% if can_send_frame and can_change %}
+  <form method="post" action="/orders/{{ order.id }}/send-for-fitting" class="mt" data-confirm="Send the frame held for this order to head office for the lab to fit the lenses?">
+    <button class="btn sm secondary">Send the frame to head office for fitting</button></form>
+  {% elif fitting_sent %}<p class="muted small mt">Frame sent to head office for fitting on <span class="mono">{{ fitting_sent.number }}</span> ({{ fitting_sent.status|replace('_', ' ') }}).</p>{% endif %}
+  {% if qc_rows %}
+  <table class="grid mt"><thead><tr><th>Check</th><th>When</th><th>Result</th><th>Notes</th></tr></thead><tbody>
+    {% for r in qc_rows %}{% set q = r.qc %}
+    <tr><td>{{ {'inward': 'Goods check at head office', 'outward': 'Final check after the lab', 'branch_transit': 'Parcel at the shop'}.get(q.stage, q.stage) }}</td>
+      <td>{{ q.checked_at.strftime('%d/%m/%Y %H:%M') }}</td>
+      <td><span class="badge {{ 'ok' if q.passed else 'warn' }}">{{ 'passed' if q.passed else 'failed' }}</span></td>
+      <td class="small">{{ q.failure_reason }}{% for b in r.bad %}{% if loop.first and q.failure_reason %} · {% endif %}{{ b }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% endif %}
+</div>
+{% endif %}
 
 {% set part_paid = money.paid > 0.009 or money.owed > 0.009 %}
 {% if payments or can_pay or money.held > 0.009 %}
@@ -291,12 +338,87 @@ function deliverGuard(form) {
 </div>
 {% endif %}
 
-{% if can_change and order.status == 'open' %}
+{% if can_change and not split_block and (lines|length > 1 or (lines and lines[0].qty - lines[0].delivered_qty >= 2)) %}
+<details class="card no-print so-split" id="split">
+  <summary><b>Split order</b> <span class="muted small">— move some items to a new order for the same customer, to bill or deliver them apart</span></summary>
+  <form method="post" action="/orders/{{ order.id }}/split" class="mt" data-confirm="Make a new order with these items? They come off {{ order.number }}.">
+    <table class="grid">
+      <thead><tr><th>Item</th><th class="num">Still to deliver</th><th class="num">Move to new order</th></tr></thead>
+      <tbody>
+        {% for l in lines %}{% set pend = l.qty - l.delivered_qty %}
+        <tr><td>{{ l.description }}{% if l.rx_eye %} <span class="muted small">({{ {'od': 'Right', 'os': 'Left', 'ou': 'Both'}.get(l.rx_eye, l.rx_eye) }})</span>{% endif %}</td>
+          <td class="num">{{ '%g'|format(pend) }}</td>
+          <td class="num">{% if pend <= 0 %}<span class="muted">done</span>
+            {% elif l.id in fixed_lines %}<span class="muted small">stays: {{ fixed_lines[l.id] }}</span>
+            {% else %}<input type="number" name="move_{{ l.id }}" min="0" max="{{ '%g'|format(pend) }}" step="1" value="0" aria-label="Move {{ l.description }}" style="width:80px">{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small">Each item keeps its price and discount. If more is paid than is left on this order, the extra goes with the new one. The lab job stays on this order.</p>
+    <button class="btn secondary">Make the new order</button>
+  </form>
+</details>
+{% endif %}
+
+{% if aftercare %}{% set w = aftercare.window %}
+<div class="card" id="aftercare">
+  <h3>Post-sale care</h3>
+  <p class="{{ 'muted' if w.open else 'pay-short' }}">{% if w.open %}Within the {{ w.days }}-day window: {{ w.left }} day{{ '' if w.left == 1 else 's' }} left (until {{ w.ends.strftime('%d/%m/%Y') }}). Adjustments, rechecks and remakes are free.
+    {% else %}The {{ w.days }}-day window ended on {{ w.ends.strftime('%d/%m/%Y') }}. A warranty remake is still possible for a lens defect.{% endif %}</p>
+  {% set can_care = may_use_shop(user, order.shop_id) %}
+  {% if aftercare.remakes %}<p class="small">Remakes: {% for r in aftercare.remakes %}<a class="mono" href="/orders/{{ r.id }}">{{ r.number }}</a> ({{ remake_kinds[r.remake_type] }}, {{ stage_labels.get(r.workflow_stage, r.workflow_stage)|lower }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {% if can_care %}
+  <div class="ac-grid">
+    <form method="post" action="/orders/{{ order.id }}/aftercare/alignment" class="ac-box" autocomplete="off">
+      <b>Frame sits wrong</b><p class="muted small">Adjust it now, free. This logs a closed service ticket.</p>
+      <input name="note" maxlength="150" placeholder="What was adjusted (optional)" aria-label="What was adjusted">
+      <button class="btn sm secondary">Log free adjustment</button>
+    </form>
+    <div class="ac-box">
+      <b>Power complaint</b><p class="muted small">Free recheck with the doctor, then a free remake with the new power.</p>
+      {% if aftercare.new_power %}
+      <p class="small">New power from the recheck: R {{ aftercare.new_power.right_sphere if aftercare.new_power.right_sphere is not none else '—' }} / L {{ aftercare.new_power.left_sphere if aftercare.new_power.left_sphere is not none else '—' }}</p>
+      <form method="post" action="/orders/{{ order.id }}/remake" data-confirm="Make a free remake order with the new power? It goes to head office.">
+        <input type="hidden" name="kind" value="doctor_remake"><button class="btn sm primary">Create doctor remake order</button></form>
+      {% elif aftercare.waiting %}<p class="small">Recheck in the queue: token {{ aftercare.waiting.token }}. <a href="/visits">Visits</a></p>
+      {% elif w.open %}
+      <form method="post" action="/orders/{{ order.id }}/aftercare/recheck" autocomplete="off">
+        <input name="complaint" maxlength="150" placeholder="What the customer says" aria-label="Complaint">
+        <button class="btn sm secondary">Send for a free recheck</button></form>
+      {% endif %}
+    </div>
+    <form method="post" action="/orders/{{ order.id }}/remake" class="ac-box" autocomplete="off" data-confirm="Make a free warranty remake with the same power? It goes to head office.">
+      <b>Lens or coating defect</b><p class="muted small">Free warranty remake with the same power, into the same frame.</p>
+      <input type="hidden" name="kind" value="warranty_remake">
+      <input name="reason" maxlength="150" required placeholder="What is wrong (e.g. coating peeling)" aria-label="Defect">
+      <button class="btn sm secondary">Create warranty remake order</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if order.cancel_state == 'pending_ho' %}
+<div class="alert warn">Waiting for head office to approve cancelling this order. Reason: {{ order.cancel_reason }}</div>
+{% elif order.cancel_state == 'rejected' and order.status != 'cancelled' %}
+<div class="alert warn">Head office did not approve cancelling: {{ order.cancel_reason }}</div>
+{% elif order.cancel_state == 'approved' and order.cut_lens_fee %}
+<div class="alert info">Cancelled with head office's approval. Fee kept for cut lenses: {{ order.cut_lens_fee|inr }}.</div>
+{% endif %}
+{% if can_change and order.status in ('open', 'partial') and order.cancel_state != 'pending_ho' and not order.delivery_status in ('partial',) %}
 <div class="card">
+  {% if cancel_needs_ok %}
+  <form method="post" action="/orders/{{ order.id }}/cancel" class="pay-form" autocomplete="off">
+    <p class="muted small mb0">Head office or the lab has already started on this order, so head office approves the cancellation. It can keep a fee for lenses already cut; the rest of what was paid is refunded.</p>
+    <div class="field"><label for="cancelWhy">Why the customer cancels</label><input id="cancelWhy" name="reason" maxlength="300" required></div>
+    <button class="btn secondary">Ask head office to cancel</button>
+  </form>
+  {% elif order.status == 'open' %}
   <form method="post" action="/orders/{{ order.id }}/cancel"
         data-confirm="Cancel this order?{% if money.held > 0.009 %} {{ money.held|inr }} already paid stays held for the customer until you refund it.{% endif %}">
     <button class="btn secondary">Cancel Order</button>
   </form>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

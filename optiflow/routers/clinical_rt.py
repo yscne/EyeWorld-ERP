@@ -321,8 +321,12 @@ def lab_jobs(request: Request, user=Depends(auth.require_user),
     orders = {o.id: o for o in db.execute(select(SalesOrder).where(SalesOrder.id.in_(oids))).scalars()} if oids else {}
     pids = {o.patient_id for o in orders.values() if o.patient_id}
     patients = {p.id: p for p in db.execute(select(Patient).where(Patient.id.in_(pids))).scalars()} if pids else {}
+    from ..services import quality
+    checks = {j.id: {"target": quality.target(db, j), "last": quality._latest(db, stage="outward", lab_job_id=j.id)}
+              for j in rows if j.status == "fitted" and not j.lab_shop_id}
     return render(request, "lab_jobs.html", {
         "user": user, "rows": rows, "custs": custs, "orders": orders, "patients": patients,
+        "checks": checks,
         "f_customer": customer_id, "page_title": "Lab Job Queue",
         **shop_context(request, db, user, "labForm"),
         "customers": list(custs.values())})
@@ -358,13 +362,61 @@ async def lab_job_status(jid: int, request: Request, user=Depends(auth.require_u
     job = db.get(LabJob, jid)
     if not job:
         raise HTTPException(404)
-    job.status = form.get("status", job.status)
-    if job.status == "ready" and not job.ready_at:
-        job.ready_at = datetime.utcnow()
-    if job.status == "delivered":
-        job.delivered_at = datetime.utcnow()
+    _may_work_on(db, user, job)
+    from ..services.orders import set_lab_status
+    try:
+        set_lab_status(db, job, str(form.get("status") or job.status))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/lab/jobs")
+    return redirect(str(form.get("back") or "/lab/jobs"))
+
+
+def _may_work_on(db: Session, user, job: LabJob) -> None:
+    """A head office lab job is head office's; a shop's job is that shop's."""
+    if job.lab_shop_id:
+        from ..services.stock_requests import is_head_office_user
+        if not is_head_office_user(user) and user.role != "admin" and user.shop_id != job.lab_shop_id:
+            raise HTTPException(403, "This job is made at the head office lab.")
+    else:
+        require_shop(user, job.shop_id)
+
+
+def _num(v):
+    v = str(v or "").strip()
+    if not v:
+        return None
+    try:
+        return float(v)
+    except ValueError:
+        raise HTTPException(400, "enter the lensometer readings as numbers")
+
+
+@router.post("/lab/jobs/{jid}/check")
+async def lab_job_check(jid: int, request: Request, user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    """The final check of the finished glasses: lensometer readings against
+    what was ordered, and by eye. Pass sends them on; fail sends them back."""
+    from ..services import quality
+    job = db.get(LabJob, jid)
+    if not job:
+        raise HTTPException(404)
+    _may_work_on(db, user, job)
+    form = await request.form()
+    measured = {eye: {k: _num(form.get(f"{eye}_{k}")) for k in ("sph", "cyl", "axis", "add")}
+                for eye in ("od", "os")}
+    measured["pd"] = _num(form.get("pd"))
+    try:
+        quality.outward(db, job, measured=measured, ticks=form.getlist("tick"),
+                        passed=form.get("result") == "pass", reason=form.get("reason", ""),
+                        remake=str(form.get("remake") or "lenses"), wasted=bool(form.get("wasted")),
+                        user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(str(form.get("back") or "/lab/jobs"))
 
 
 # -------------------------------------------------------------- warranty

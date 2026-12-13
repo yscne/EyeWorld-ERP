@@ -35,6 +35,7 @@ def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
                 po_id=po.id, product_id=ln["product_id"],
                 qty=float(ln["qty"]), unit_cost=float(ln.get("unit_cost", p.cost if p else 0)),
                 source_so_line_id=ln.get("source_so_line_id"),
+                request_line_id=ln.get("request_line_id"),
             ))
             total += float(ln["qty"]) * float(ln.get("unit_cost", p.cost if p else 0))
         po.total = round(total, 2)

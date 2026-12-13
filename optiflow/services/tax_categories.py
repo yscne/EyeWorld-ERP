@@ -23,7 +23,7 @@ DEFAULTS = [
     ("Sunglasses", "frame", "9004", "GST18", False, 20, "900410 sunglasses (5% if made to correct vision)"),
     ("Lenses", "lens", "9001", "GST5", True, 30, "900150 plastic, 900140 glass"),
     ("Contact Lenses", "contact_lens", "9001", "GST5", True, 40, "900130"),
-    ("Reading Glasses", "frame", "9004", "GST5", False, 50, "900490 ready-made glasses that correct vision"),
+    ("Reading Glasses", "frame", "9004", "GST5", True, 50, "900490 ready-made glasses that correct vision"),
     ("Safety & Swim Goggles", "frame", "9004", "GST18", False, 60, "900490 (5% if made to correct vision)"),
     ("Solutions", "solution", "3307", "GST18", False, 70, "330790 lens care solution; confirm with your accountant"),
     ("Accessories", "accessory", "4202", "GST18", False, 80, "420232 cases; cloths and cords have other codes"),
@@ -64,6 +64,24 @@ def seed_defaults(session: Session) -> int:
         session.add(SyncState(key=SEEDED, value="1"))
         session.flush()
     return len(DEFAULTS)
+
+
+READERS_POWER = "reading_glasses_power"
+
+
+def reading_glasses_power(session: Session) -> bool:
+    """Once: reading glasses are made to a power, so their lines ask for it."""
+    if session.get(SyncState, READERS_POWER) is not None:
+        return False
+    with txn() as t:
+        for cat in session.execute(select(Category).where(
+                func.lower(Category.name) == "reading glasses")).scalars():
+            if not cat.has_power:
+                cat.has_power = True
+                capture(session, cat, "update", t)
+        session.add(SyncState(key=READERS_POWER, value="1"))
+        session.flush()
+    return True
 
 
 class Lookup:

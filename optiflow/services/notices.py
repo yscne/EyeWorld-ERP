@@ -48,9 +48,10 @@ def mark_read(session: Session, notice: ShopNotice, user_id: int | None) -> None
 def po_message(session: Session, po: PurchaseOrder, req: StockRequest | None) -> str:
     """One line the shop (and a WhatsApp message) can read: what was ordered,
     for which sales order, when it should arrive and how to track it."""
-    order = session.get(SalesOrder, po.sales_order_id or (req.order_id if req else 0) or 0)
+    order = session.get(SalesOrder, (req.order_id if req else 0) or po.sales_order_id or 0)
     sup = session.get(Supplier, po.supplier_id) if po.supplier_id else None
-    bits = [(f"Reference {po.ref_no}: p" if po.ref_no else "P") + f"urchase order {po.number}"]
+    ref = (req.ref_no if req else "") or po.ref_no
+    bits = [(f"Reference {ref}: p" if ref else "P") + f"urchase order {po.number}"]
     if order:
         bits[0] += f" for sales order {order.number}"
     bits[0] += " has been sent" + (f" to {sup.name}" if sup else "") + "."
@@ -63,9 +64,10 @@ def po_message(session: Session, po: PurchaseOrder, req: StockRequest | None) ->
 
 def po_sent(session: Session, po: PurchaseOrder, req: StockRequest | None,
             user_id: int | None, update: bool = False) -> ShopNotice:
-    order_id = po.sales_order_id or (req.order_id if req else None)
-    return post(session, shop_id=po.shop_id, kind="po_update" if update else "po_sent",
-                title=("Delivery details updated: " if update else "Ordered by head office: ") + (po.ref_no or po.number),
+    order_id = (req.order_id if req else None) or po.sales_order_id
+    return post(session, shop_id=req.shop_id if req else po.shop_id, kind="po_update" if update else "po_sent",
+                title=("Delivery details updated: " if update else "Ordered by head office: ")
+                + ((req.ref_no if req else "") or po.ref_no or po.number),
                 body=po_message(session, po, req),
                 link=f"/orders/{order_id}" if order_id else f"/stock-requests?ref={po.ref_no}",
                 user_id=user_id)
@@ -84,7 +86,7 @@ def whatsapp_link(session: Session, po: PurchaseOrder, req: StockRequest | None)
     """wa.me link to the shop's phone with the PO message filled in; '' when the
     shop has no phone on file."""
     from urllib.parse import quote
-    shop = session.get(Shop, po.shop_id)
+    shop = session.get(Shop, req.shop_id if req else po.shop_id)
     digits = "".join(ch for ch in (shop.phone if shop else "") or "" if ch.isdigit())
     if len(digits) < 7:
         return ""
