@@ -29,15 +29,23 @@ def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
         session.add(po)
         session.flush()
         total = 0.0
+        made = []
         for ln in lines:
             p = session.get(Product, ln["product_id"])
-            session.add(POLine(
+            pl = POLine(
                 po_id=po.id, product_id=ln["product_id"],
                 qty=float(ln["qty"]), unit_cost=float(ln.get("unit_cost", p.cost if p else 0)),
                 source_so_line_id=ln.get("source_so_line_id"),
                 request_line_id=ln.get("request_line_id"),
-            ))
+            )
+            session.add(pl)
+            made.append(pl)
             total += float(ln["qty"]) * float(ln.get("unit_cost", p.cost if p else 0))
+        session.flush()
+        # a custom lens for a customer's order gets its barcode now, one per lens
+        from .barcodes import lens_codes_for_po_line
+        for pl in made:
+            lens_codes_for_po_line(session, pl, t)
         po.total = round(total, 2)
         po.status = status
         if status != "draft":

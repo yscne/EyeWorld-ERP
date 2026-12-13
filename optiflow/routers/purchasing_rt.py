@@ -87,7 +87,16 @@ def grn_list(request: Request, user=Depends(auth.require_user), db: Session = De
     rows = db.execute(select(GRN).order_by(GRN.id.desc()).limit(100)).scalars().all()
     sups = {s.id: s for s in db.execute(select(Supplier)).scalars()}
     shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    # just received: offer the labels
+    raw = request.query_params.get("received") or ""
+    received = db.get(GRN, int(raw)) if raw.isdigit() else None
+    lens_po = None
+    if received is not None and received.po_id:
+        from ..services.barcodes import lens_codes_of
+        if any(c.status == "active" for cs in lens_codes_of(db, po_id=received.po_id).values() for c in cs):
+            lens_po = received.po_id
     return render(request, "grns.html", {"user": user, "rows": rows, "sups": sups, "shops": shops,
+                                         "received": received, "lens_po": lens_po,
                                          "page_title": "Goods Receipts"})
 
 
@@ -162,7 +171,8 @@ async def grn_post(po_id: int, request: Request,
     except ValueError as e:
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect(f"/purchasing/grns")
+    # the goods are in: offer their labels, with this shop's barcodes
+    return redirect(f"/purchasing/grns?received={grn.id}")
 
 
 # ------------------------------------------------------------------ purchase invoices
@@ -447,7 +457,10 @@ def po_view(po_id: int, request: Request, user=Depends(auth.require_user), db: S
                       .order_by(GRN.id.desc())).scalars().all()
     invoices = db.execute(select(PurchaseInvoice).where(PurchaseInvoice.po_id == po_id)
                           .order_by(PurchaseInvoice.id.desc())).scalars().all()
+    from ..services.barcodes import lens_codes_of
+    lens = lens_codes_of(db, po_id=po.id)
     return render(request, "po_view.html", {"user": user, "po": po, "lines": lines,
+                                            "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                                             "supplier": supplier, "products": products,
                                             "grns": grns, "invoices": invoices,
                                             "shops": {s.id: s for s in db.execute(select(Shop)).scalars()},

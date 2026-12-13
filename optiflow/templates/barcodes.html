@@ -3,32 +3,34 @@
 <div class="page-head">
   <div>
     <h1 class="mb0">Barcode Management</h1>
-    <p class="muted">In-store EAN-13 codes (200-range) for products without a supplier barcode. Codes are unique and check-digit validated.</p>
+    <p class="muted">A shop's barcode is its 2-digit shop number + the product's 6-digit item number
+      ({% for s in shops %}<span class="mono">{{ s.barcode_no }}</span> {{ s.name }}{{ ', ' if not loop.last }}{% endfor %}).
+      Any shop's barcode finds the product in every shop. The maker's barcode on a box scans too.</p>
   </div>
   <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
   <a class="btn secondary" href="/inventory/labels/settings">⚙ Label Settings</a>
   <a class="btn secondary" href="/inventory/labels">🖨 Print Labels</a>
+  {% if missing %}
   <form method="post" action="/inventory/barcodes/generate"
-        data-confirm="Generate in-store barcodes for {{ missing }} products without one?">
-    <button class="btn primary">Generate {{ missing }} Missing</button>
+        data-confirm="Give item numbers to {{ missing }} products without one?">
+    <button class="btn primary">Number {{ missing }} Missing</button>
   </form>
+  {% endif %}
   </div>
 </div>
 
 <table class="grid">
-  <thead><tr><th>SKU</th><th>Product</th><th>Barcode</th><th>Valid</th><th>Set / Fix</th></tr></thead>
+  <thead><tr><th>Item no.</th><th>SKU</th><th>Product</th>{% if shops %}<th>Barcode in {{ shops[0].name }}</th>{% endif %}<th>Maker's barcode</th></tr></thead>
   <tbody>
   {% for p in rows %}
     <tr>
-      <td><b>{{ p.sku }}</b></td>
+      <td class="mono"><b>{{ p.item_no or '—' }}</b></td>
+      <td>{{ p.sku }}</td>
       <td>{{ p.name }}</td>
-      <td class="mono">{{ p.barcode or '—' }}</td>
-      <td>{% if not p.barcode %}<span class="badge">none</span>
-          {% elif p.barcode[:3] == '200' %}<span class="badge ok">in-store</span>
-          {% else %}<span class="badge info">supplier</span>{% endif %}</td>
+      {% if shops %}<td class="mono">{{ (shops[0].barcode_no ~ p.item_no) if p.item_no else '—' }}</td>{% endif %}
       <td>
         <form method="post" action="/inventory/barcodes/{{ p.id }}" class="form-row">
-          <input name="barcode" value="{{ p.barcode }}" placeholder="13-digit EAN" style="width:150px">
+          <input name="barcode" value="{{ p.barcode }}" placeholder="code on the box" maxlength="40" style="width:160px">
           <button class="btn sm">Save</button>
         </form>
       </td>

@@ -125,6 +125,8 @@
   const TYPES = {{ types | tojson }};      // item types: frame, sunglass, lens…
   const DISC_LIMIT = {{ disc_limit | tojson }};   // % this user may give without approval
   const STOCK = {{ stock | tojson }};   // shop id -> product id -> quantity
+  const SHOP_NO = {{ shop_nos | tojson }};   // shop id -> the 2 digits its barcodes start with
+  const ALL_SHOP_NOS = {{ all_shop_nos | tojson }};   // every shop's, to read a label from another shop
   const BASE = window.OF_BASE || '';
   const $ = id => document.getElementById(id);
   const money = v => v.toFixed(2);
@@ -468,12 +470,18 @@
   const label = p => p ? p.name : '';
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
+  // this shop's barcode for a product: shop number + item number
+  const codeOf = p => { const n = SHOP_NO[$('shopSel').value]; return p.item && n ? n + p.item : (p.barcode || ''); };
   function byCode(raw) {
     const c = raw.trim();
     if (!c) return null;
     const bare = s => s.replace(/^0+/, '');   // UPC-A and EAN-13 differ by a leading 0
-    return PRODS.find(p => p.barcode && same(p.barcode, c))
+    // any shop's 8-digit code (shop number + item number), or an old 6-digit code
+    const item = /^\d{8}$/.test(c) && ALL_SHOP_NOS.includes(c.slice(0, 2)) && +c.slice(2) < 500000 ? c.slice(2)
+      : /^\d{6}$/.test(c) ? c : '';
+    return (item && PRODS.find(p => p.item === item))
       || PRODS.find(p => same(p.sku, c))
+      || PRODS.find(p => p.barcode && same(p.barcode, c))
       || (/^\d{8,}$/.test(c) && PRODS.find(p => /^\d{8,}$/.test(p.barcode) && bare(p.barcode) === bare(c)))
       || null;
   }
@@ -481,7 +489,7 @@
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return PRODS.filter(p => {
       if (type && p.cat !== type) return false;
-      const hay = [p.name, p.sku, p.brand, p.model, p.colour, p.size, p.barcode].join(' ').toLowerCase();
+      const hay = [p.name, p.sku, p.item, p.brand, p.model, p.colour, p.size, p.barcode].join(' ').toLowerCase();
       return words.every(w => hay.includes(w));
     });
   }
@@ -533,7 +541,7 @@
       line.err('');
       f.product.value = f.product.title = label(p);
       // keep a typed barcode when the product has none on file
-      f.barcode.value = p ? (p.barcode || f.barcode.value.trim()) : '';
+      f.barcode.value = p ? (codeOf(p) || f.barcode.value.trim()) : '';
       if (p) f.type.value = TYPES.some(t => t.id === p.cat) ? p.cat : '';
       line.showPower();
       if (p) fillLine(line, rxNow(), false);
@@ -552,9 +560,9 @@
     /* returns true when the code identified a product */
     line.code = raw => {
       const p = byCode(raw);
-      if (p) { if (p !== line.p) line.set(p); else { f.barcode.value = p.barcode || raw.trim(); line.err(''); } return true; }
+      if (p) { if (p !== line.p) line.set(p); else { f.barcode.value = codeOf(p) || raw.trim(); line.err(''); } return true; }
       line.err('No product has the barcode “' + raw.trim() + '”. Pick the product, or add it under Products.');
-      if (line.p && line.p.barcode) f.barcode.value = line.p.barcode;
+      if (line.p && codeOf(line.p)) f.barcode.value = codeOf(line.p);
       return false;
     };
 
@@ -567,7 +575,7 @@
     f.barcode.addEventListener('change', () => {
       const v = f.barcode.value.trim();
       if (!v) return line.err('');
-      if (line.p && (v === line.p.barcode || (!line.p.barcode && !byCode(v)))) return;
+      if (line.p && (v === codeOf(line.p) || (!codeOf(line.p) && !byCode(v)))) return;
       line.code(v);
     });
     node.querySelector('[data-scan]').addEventListener('click', () => scanWithCamera(code => {

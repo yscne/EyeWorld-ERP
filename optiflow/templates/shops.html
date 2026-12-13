@@ -6,11 +6,11 @@
 
 <div class="card">
   <h3>Branches ({{ rows|length }})</h3>
-  <table class="tbl"><thead><tr><th>Code</th><th>Name</th><th>Address</th><th>Phone</th>
+  <table class="tbl"><thead><tr><th>Code</th><th title="Barcodes printed in this shop start with it">Barcode no.</th><th>Name</th><th>Address</th><th>Phone</th>
     <th>GSTIN</th><th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th><th>Sync token</th><th></th></tr></thead><tbody>
   {% for s in rows %}
   {% set stats = sales_stats.get(s.id) %}
-  <tr><td class="mono">{{ s.code }}</td><td>{{ s.name }}</td>
+  <tr><td class="mono">{{ s.code }}</td><td class="mono">{{ s.barcode_no }}</td><td>{{ s.name }}</td>
     <td class="muted">{{ s.address or '—' }}</td><td>{{ s.phone or '—' }}</td><td class="mono small">{{ s.gstin or '—' }}</td>
     <td class="num">{{ stats[0] if stats else 0 }}</td>
     <td class="num">{{ (stats[1] if stats else 0)|money }}</td>

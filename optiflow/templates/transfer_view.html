@@ -44,6 +44,7 @@
   {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.l.qty }}</td></tr>{% endfor %}
   </tbody></table>
   {% if tr.status == 'in_transit' %}<p class="muted small mt">{{ shops[tr.to_shop].name if tr.to_shop in shops }} receives and checks it when it arrives.</p>{% endif %}
+  {% if tr.status == 'received' and may_use_shop(user, tr.to_shop) %}<a class="btn mt secondary" href="/inventory/labels?shop={{ tr.to_shop }}&source=transfer&transfer={{ tr.id }}">🏷 Print labels with {{ shops[tr.to_shop].name if tr.to_shop in shops else 'this shop' }}'s barcodes</a>{% endif %}
   {% endif %}
 </div>
 </div>

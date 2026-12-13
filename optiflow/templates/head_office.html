@@ -9,6 +9,13 @@
     <a class="btn sm secondary" href="/head-office/franchise-supply/new">Send to a franchise</a>
   </span>
 </h1>
+{% include "_scan_box.html" %}
+{% if received_po %}
+<div class="alert ok mt">{{ received_po.number }} received at head office.
+  {% if received_grn %}<a class="btn sm" href="/inventory/labels?shop={{ received_grn.shop_id }}&source=grn&grn={{ received_grn.id }}">🏷 Print labels</a>{% endif %}
+  {% if received_lens %}<a class="btn sm" href="/inventory/labels/lens?po={{ received_po.id }}" target="_blank" rel="noopener">🏷 Print lens labels</a>{% endif %}
+</div>
+{% endif %}
 <datalist id="couriers"><option>DTDC</option><option>Professional Couriers</option><option>Blue Dart</option><option>Delhivery</option><option>India Post</option><option>ST Courier</option><option>Our own staff</option><option>KSRTC parcel</option></datalist>
 
 <nav class="ho-tabs" role="tablist" aria-label="Head office work">

@@ -207,6 +207,12 @@ def search(request: Request, user=Depends(auth.require_user),
     results = {"customers": [], "products": [], "sales": [],
                "orders": [], "suppliers": []}
     if q:
+        from ..services.barcodes import resolve
+        hit = resolve(db, q)
+        if hit is not None and hit.lens is not None and hit.lens.order_id:
+            # a custom lens's barcode: open its order
+            from ..web import redirect
+            return redirect(f"/orders/{hit.lens.order_id}#lens-{hit.lens.code}")
         like = f"%{q}%"
         results["customers"] = db.execute(
             select(Customer).where(Customer.name.like(like) |
@@ -216,8 +222,12 @@ def search(request: Request, user=Depends(auth.require_user),
         results["products"] = db.execute(
             select(Product).where(Product.name.like(like) |
                                   Product.sku.like(like) |
-                                  Product.barcode.like(like))
+                                  Product.barcode.like(like) |
+                                  Product.item_no.like(like))
             .limit(8)).scalars().all()
+        if hit is not None and hit.product is not None:
+            # a scanned shop barcode names this one product
+            results["products"] = [hit.product] + [p for p in results["products"] if p.id != hit.product.id][:7]
         results["sales"] = db.execute(
             select(Sale).where(Sale.number.like(like))
             .order_by(Sale.id.desc()).limit(8)).scalars().all()

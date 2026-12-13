@@ -292,9 +292,8 @@ def _brand_for(db: Session, name: str) -> int | None:
 
 def _barcode_clash(db: Session, code: str, pid: int = 0) -> str:
     """A scan must identify exactly one product."""
-    other = db.execute(select(Product).where(Product.barcode == code, Product.id != pid)
-                       ).scalars().first() if code else None
-    return f"Barcode {code} is already used by {other.name}." if other else ""
+    from ..services.barcodes import maker_code_problem
+    return maker_code_problem(db, code, pid)
 
 
 @router.get("/products")
@@ -341,9 +340,16 @@ async def product_save(request: Request, user=Depends(auth.require_perm("invento
         dup = db.execute(select(Product).where(Product.sku == data["sku"])).scalars().first()
         if dup:
             raise HTTPException(409, f"SKU {data['sku']} already exists (used by {dup.name})")
+    from ..services.barcodes import next_item_no
+    try:
+        data["item_no"] = next_item_no(db)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
     if not data.get("sku"):
+        # like the products brought from the old software: SKU = item number
+        taken = db.execute(select(Product.id).where(Product.sku == data["item_no"])).scalar()
         n = (db.execute(select(func.count(Product.id))).scalar() or 0) + 1
-        data["sku"] = f"{data.get('kind', 'item')[:3].upper()}-{n:05d}"
+        data["sku"] = f"{data.get('kind', 'item')[:3].upper()}-{n:05d}" if taken else data["item_no"]
     data["barcode"] = str(data.get("barcode", "") or "").strip()
     clash = _barcode_clash(db, data["barcode"])
     if clash:

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_lens_codes.html" import lens_codes %}
 {% block content %}
 {% set can_change = order.status in ('open', 'partial') and may_use_shop(user, order.shop_id) %}
 {% set can_pay = order.status != 'cancelled' and may_use_shop(user, order.shop_id) %}
@@ -282,6 +283,7 @@ function deliverGuard(form) {
         {% if lab_job and lab_job.status not in ('ready', 'delivered', 'cancelled') %}data-lab="{{ lab_job.status }}"{% endif %}
         onsubmit="return deliverGuard(this)">
   {% endif %}
+  {% if lens_active %}<p class="small mb0"><a class="btn sm secondary" href="/inventory/labels/lens?order={{ order.id }}" target="_blank" rel="noopener">🏷 Print lens labels</a></p>{% endif %}
   <table class="grid">
     <thead><tr><th>Item</th><th class="num">Ordered</th><th class="num">Delivered</th>
       <th class="num">Rate</th><th class="num">Disc%</th><th class="num">Disc.Value</th><th class="num">Tax %</th><th class="num">Line Total</th>
@@ -302,6 +304,7 @@ function deliverGuard(form) {
             <div class="muted small">Rx {{ l.rx_eye or '—' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>
           {% endif %}
           {% if l.force_order %}<div class="small"><span class="badge warn">order from head office</span></div>{% endif %}
+          {{ lens_codes(lens.get(l.id)) }}
         </td>
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.0f"|format(l.delivered_qty) }}</td>

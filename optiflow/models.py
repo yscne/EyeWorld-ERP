@@ -62,6 +62,8 @@ class Shop(Base):
     is_head_office: Mapped[bool] = mapped_column(Boolean, default=False)  # supplies the shops
     order_prefix: Mapped[str] = mapped_column(String(6), default="")  # sales orders: MAL-00001; from the name
     own_computer: Mapped[bool] = mapped_column(Boolean, default=False)  # works on its own shop computer
+    # the 2 digits every barcode of this shop starts with (01, 02...; head office 00)
+    barcode_no: Mapped[str] = mapped_column(String(2), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -94,7 +96,11 @@ class Product(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     sku: Mapped[str] = mapped_column(String(40), unique=True)
+    # the maker's barcode printed on the box (EAN-13...), a second code to scan
     barcode: Mapped[str] = mapped_column(String(40), default="", index=True)
+    # 6 digits, below 500000, never changed: a shop's barcode is its shop
+    # number + this (shop 01: 01100578), see services/barcodes.py
+    item_no: Mapped[str] = mapped_column(String(6), default="")
     name: Mapped[str] = mapped_column(String(160))
     kind: Mapped[str] = mapped_column(String(20), default="frame")  # frame|lens|accessory|contact_lens|solution|service
     brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id"), nullable=True)
@@ -708,6 +714,29 @@ class POLine(Base):
     # back-to-back procurement: sales_order_line this purchase fulfils
     source_so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     request_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # shop request it buys for
+
+
+class LensCode(Base):
+    """The barcode of one custom lens bought for a customer's order: the
+    customer's shop number + a per-shop counter from 500000 (02500017). Made
+    with the purchase order line and kept by the shop request line behind it,
+    so buying the request on another PO keeps the code; a remake gets a new
+    code and the old one is marked replaced."""
+    __tablename__ = "lens_codes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    code: Mapped[str] = mapped_column(String(8), unique=True)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)        # the customer's shop
+    seq: Mapped[int] = mapped_column(Integer, default=0)             # the 6 digits after the shop number
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    request_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    po_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, default=0)
+    unit: Mapped[int] = mapped_column(Integer, default=1)            # 1, 2... when a line is for more than one lens
+    status: Mapped[str] = mapped_column(String(12), default="active", index=True)  # active|replaced|cancelled
+    replaced_by_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class SOPurchaseLink(Base):

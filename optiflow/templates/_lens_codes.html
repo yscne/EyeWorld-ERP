@@ -1,0 +1,5 @@
+{# The barcodes of a line's custom lenses. Replaced (a remake) and cancelled ones are struck through. #}
+{% macro lens_codes(codes) %}{% if codes %}
+<div class="small">Lens barcode{{ 's' if codes|length > 1 }}:
+  {% for c in codes %}<span id="lens-{{ c.code }}" class="mono">{% if c.status == 'active' %}<b>{{ c.code }}</b>{% else %}<s class="muted" title="{{ c.status }}">{{ c.code }}</s>{% endif %}</span>{{ ' · ' if not loop.last }}{% endfor %}
+</div>{% endif %}{% endmacro %}

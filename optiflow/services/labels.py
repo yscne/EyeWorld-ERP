@@ -239,9 +239,10 @@ def _money(v: float) -> str:
     return group(v)
 
 
-def label(product, s: dict, *, company: str, branch: str) -> dict:
-    """Text lines and barcode for one product's label, sized to the label."""
-    value = (product.barcode or product.sku or "").strip()
+def label(product, s: dict, *, company: str, branch: str, value: str | None = None) -> dict:
+    """Text lines and barcode for one product's label, sized to the label.
+    value: the code in the bars (a shop's barcode, see services/barcodes.py)."""
+    value = (value if value is not None else (product.barcode or product.sku or "")).strip()
     modules, used = encode(value, s["symbology"])
     quiet = 0 if used == "ean13" else 10           # Code 128 wants 10 blank modules each side
     inner_w = s["label_w"] - 2 * PAD

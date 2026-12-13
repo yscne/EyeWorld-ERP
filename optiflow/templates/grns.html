@@ -1,8 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
+{% if received %}
+<div class="alert ok">{{ received.number }} received{% if received.shop_id in shops %} at {{ shops[received.shop_id].name }}{% endif %}.
+  <a class="btn sm" href="/inventory/labels?shop={{ received.shop_id }}&source=grn&grn={{ received.id }}">🏷 Print labels</a>
+  {% if lens_po %}<a class="btn sm" href="/inventory/labels/lens?po={{ lens_po }}" target="_blank" rel="noopener">🏷 Print lens labels</a>{% endif %}
+</div>
+{% endif %}
 <div class="card">
-<table class="tbl"><thead><tr><th>GRN</th><th>Date</th><th>Supplier</th><th>Shop</th><th class="num">Goods total</th><th class="num">Landed cost</th><th>Supplier PO</th></tr></thead><tbody>
+<table class="tbl"><thead><tr><th>GRN</th><th>Date</th><th>Supplier</th><th>Shop</th><th class="num">Goods total</th><th class="num">Landed cost</th><th>Supplier PO</th><th></th></tr></thead><tbody>
 {% for g in rows %}
 <tr><td><span class="mono">{{ g.number }}</span></td>
     <td class="muted">{{ g.received_date.strftime('%d/%m/%Y') }}</td>
@@ -10,8 +16,9 @@
     <td>{{ shops[g.shop_id].name if g.shop_id in shops else g.shop_id }}</td>
     <td class="num">{{ g.total|money }}</td>
     <td class="num">{{ g.landed_cost|money }}</td>
-    <td class="muted">{% if g.po_id %}<a href="/purchasing/{{ g.po_id }}">{{ g.po_id }}</a>{% else %}—{% endif %}</td></tr>
-{% else %}<tr><td colspan="7" class="empty">No goods receipts yet.</td></tr>{% endfor %}
+    <td class="muted">{% if g.po_id %}<a href="/purchasing/{{ g.po_id }}">{{ g.po_id }}</a>{% else %}—{% endif %}</td>
+    <td><a class="btn sm secondary" href="/inventory/labels?shop={{ g.shop_id }}&source=grn&grn={{ g.id }}">🏷 Labels</a></td></tr>
+{% else %}<tr><td colspan="8" class="empty">No goods receipts yet.</td></tr>{% endfor %}
 </tbody></table>
 </div>
 {% endblock %}
