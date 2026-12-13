@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ ('Parcel ' ~ sh.code) if sh else 'Track a parcel' }}</title>
+<style>
+  :root { --ink: #1f1d1a; --muted: #6f6a62; --line: #e6e1d8; --ok: #2f7d4f; --brand: #1d5fa8; --warn: #a15c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: #f6f4ef; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .brand img { height: 34px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; letter-spacing: .02em; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #e8f0fb; color: var(--brand); }
+  .badge.ok { background: #e6f3ea; color: var(--ok); } .badge.bad { background: #fbeaea; color: #a33; }
+  ol.steps { list-style: none; margin: 0; padding: 0; }
+  ol.steps li { position: relative; padding: 0 0 16px 26px; }
+  ol.steps li::before { content: ""; position: absolute; left: 5px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+  ol.steps li::after { content: ""; position: absolute; left: 9px; top: 18px; bottom: 0; width: 2px; background: var(--line); }
+  ol.steps li:last-child::after { display: none; }
+  ol.steps li:last-child::before { box-shadow: 0 0 0 4px #cfe7d7; }
+  ol.steps b { display: block; } 
+  table { width: 100%; border-collapse: collapse; } td { padding: 6px 0; border-top: 1px solid var(--line); } td.num { text-align: right; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-top: 10px; }
+  input, textarea { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid #cfc8bc; border-radius: 10px; }
+  button { margin-top: 12px; font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--ink); color: #fff; cursor: pointer; }
+  .alert { padding: 10px 14px; border-radius: 10px; background: #e6f3ea; color: var(--ok); margin-bottom: 14px; }
+  form.find { display: flex; gap: 8px; } form.find input { flex: 1; } form.find button { margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">{% if identity.logo %}<img src="{{ identity.logo }}" alt="">{% endif %}<b>{{ identity.name }}</b></div>
+  {% if not sh %}
+  <div class="card">
+    <h1>Track a parcel</h1>
+    {% if not_found %}<p class="muted">No parcel has the code <b class="mono">{{ code }}</b>. Check it and try again.</p>{% endif %}
+    <form class="find" method="get" action="/track"><input name="code" value="{{ code }}" placeholder="TRK-…" aria-label="Tracking code" autofocus autocapitalize="characters"><button>Find</button></form>
+  </div>
+  {% else %}
+  {% if confirmed %}<div class="alert">Thank you — head office can see the parcel arrived.</div>{% endif %}
+  <div class="card">
+    <h1>Parcel <span class="mono">{{ sh.code }}</span></h1>
+    <p class="muted small">From {{ sh.from_name }} to <b>{{ sh.to_name }}</b></p>
+    <span class="badge {{ 'ok' if sh.status == 'received' else ('bad' if sh.status == 'cancelled' else '') }}">{{ labels.get(sh.status, sh.status) }}</span>
+    {% if sh.courier or sh.courier_ref %}<p class="small">Courier: <b>{{ sh.courier or '—' }}</b>{% if sh.courier_ref %}, their tracking number <b class="mono">{{ sh.courier_ref }}</b>{% endif %}</p>{% endif %}
+  </div>
+  <div class="card">
+    <ol class="steps">{% for st in steps %}<li><b>{{ st.label }}</b><span class="muted small">{{ st.at.strftime('%d/%m/%Y %H:%M') }}{% if st.note %} · {{ st.note }}{% endif %}</span></li>{% endfor %}</ol>
+  </div>
+  <div class="card">
+    <table>{% for p, q in lines %}<tr><td>{{ p.name if p else '—' }}</td><td class="num"><b>{{ '%g' % q }}</b></td></tr>{% endfor %}</table>
+  </div>
+  {% if sh.kind == 'franchise' and sh.status in ('packed', 'in_transit') %}
+  <div class="card">
+    <b>Has it arrived?</b>
+    <p class="muted small">Count it and look it over, then confirm. If anything is damaged or missing, say what.</p>
+    <form method="post" action="/track/{{ sh.code }}/confirm" autocomplete="off">
+      <label for="nm">Your name</label><input id="nm" name="name" required maxlength="120">
+      <label for="pb">Anything damaged or missing? (leave empty if all is fine)</label><textarea id="pb" name="problem" rows="2" maxlength="300"></textarea>
+      <button>Yes, we received it</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if sh.problem %}<div class="card small"><b>Reported on arrival:</b> {{ sh.problem }}</div>{% endif %}
+  {% endif %}
+</main>
+</body>
+</html>

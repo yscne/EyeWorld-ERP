@@ -23,6 +23,7 @@ ROLE_PERMS: dict[str, set[str]] = {
     "accountant": {"accounting", "reports", "purchasing", "assets", "hr"},
     "hr_officer": {"hr", "reports"},
     "optometrist": {"crm", "clinic", "pos"},
+    "doctor": {"crm", "clinic"},
     "technician": {"crm", "clinic", "inventory"},
     "cashier": {"pos", "crm"},
 }
@@ -32,7 +33,15 @@ ROLE_NAMES: dict[str, str] = {
     "admin": "Administrator", "head_office": "Head Office", "manager": "Branch Manager",
     "accountant": "Accountant", "hr_officer": "HR / Payroll Officer",
     "optometrist": "Optometrist", "technician": "Optical Technician", "cashier": "Cashier",
+    "doctor": "Doctor",
 }
+
+# the first screen after signing in, when it is not the dashboard
+HOME: dict[str, str] = {"doctor": "/exams", "head_office": "/head-office"}
+
+
+def home_for(user) -> str:
+    return HOME.get(getattr(user, "role", ""), "/dashboard")
 
 
 def hash_password(password: str) -> str:

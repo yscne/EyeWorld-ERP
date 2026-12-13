@@ -200,6 +200,7 @@ def can_open(user, path: str) -> bool:
 
 
 templates.env.globals["can_open"] = can_open
+templates.env.globals["home_for"] = lambda user: __import__("optiflow.auth", fromlist=["home_for"]).home_for(user)
 
 
 def require_shop(user, shop_id) -> None:

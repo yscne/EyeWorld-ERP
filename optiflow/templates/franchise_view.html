@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ f.name }} <span class="mono muted small">{{ f.code }}</span>{% if not f.active %} <span class="badge muted">closed</span>{% endif %}
+  {% if f.active %}<a class="btn sm" href="/head-office/franchise-supply/new?franchise_id={{ f.id }}" style="float:right">Send stock</a>{% endif %}</h1>
+<p class="muted small"><a href="/head-office#franchises">← Franchises</a>{% if f.owner %} · {{ f.owner }}{% endif %} · <span class="mono">{{ f.phone }}</span>{% if f.place %} · {{ f.place }}{% endif %}{% if f.gstin %} · GSTIN <span class="mono">{{ f.gstin }}</span>{% endif %}</p>
+{% if request.query_params.get('sent') %}{% set new = bills|selectattr('s.id', 'equalto', request.query_params.get('sent')|int)|first %}
+{% if new %}<div class="alert ok">Billed {{ new.s.number }} for <b>{{ new.s.total|inr }}</b> and packed as <b class="mono">{{ new.sh.code if new.sh }}</b>.
+  <a class="btn sm" href="/head-office/franchise-supply/{{ new.s.id }}/print" target="_blank">Print bill</a></div>{% endif %}{% endif %}
+<div class="card fr-sum">
+  <div><span class="muted small">Billed</span><b>{{ bal.billed|inr }}</b></div>
+  <div><span class="muted small">Paid</span><b>{{ bal.paid|inr }}</b></div>
+  <div><span class="muted small">Owes</span><b class="{{ 'warn-txt' if bal.owed > 0 }}">{{ bal.owed|inr }}</b></div>
+  {% if bal.owed > 0 %}<a class="btn sm secondary" href="#payments">Record a payment</a>{% endif %}
+</div>
+
+<div class="card">
+  <h3>Bills and parcels</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Bill</th><th>Date</th><th class="num">Amount</th><th>Parcel</th><th>Where it is</th><th></th></tr></thead><tbody>
+  {% for x in bills %}{% set s, sh = x.s, x.sh %}
+  <tr{% if s.status == 'cancelled' %} class="muted"{% endif %}><td class="mono nowrap">{{ s.number }}</td><td class="nowrap">{{ s.created_at.strftime('%d/%m/%Y') }}</td>
+    <td class="num">{{ s.total|inr }}</td>
+    <td>{% if sh %}<a class="mono" href="/track/{{ sh.code }}" target="_blank">{{ sh.code }}</a>{% endif %}</td>
+    <td class="small">{% if s.status == 'cancelled' %}Cancelled{% elif sh %}{{ {'packed': 'Packed, not handed over', 'in_transit': 'On the way', 'received': 'Received'}[sh.status] if sh.status in ('packed','in_transit','received') else sh.status }}
+      {% if sh.courier or sh.courier_ref %}<span class="muted">· {{ sh.courier }} {{ sh.courier_ref }}</span>{% endif %}
+      {% if sh.status == 'received' %}<span class="muted">· {{ sh.received_at.strftime('%d/%m/%Y') }}{% if sh.received_by %} by {{ sh.received_by }}{% endif %}</span>{% if sh.problem %}<div class="warn-txt">{{ sh.problem }}</div>{% endif %}{% endif %}{% endif %}</td>
+    <td class="nowrap"><a class="btn sm ghost" href="/head-office/franchise-supply/{{ s.id }}/print" target="_blank">Bill</a>
+      {% if s.status != 'cancelled' and sh and sh.status in ('packed', 'in_transit') %}
+      <details class="inline-details"><summary class="btn sm ghost">More</summary>
+        <form method="post" action="/head-office/shipments/{{ sh.id }}/courier" class="mt" autocomplete="off">
+          <input type="hidden" name="back" value="/head-office/franchises/{{ f.id }}">
+          <input name="courier" placeholder="Courier" value="{{ sh.courier }}" maxlength="60"> <input name="courier_ref" placeholder="Courier's tracking no." value="{{ sh.courier_ref }}" maxlength="80">
+          <button class="btn sm">{{ 'Handed to courier' if sh.status == 'packed' else 'Save' }}</button></form>
+        <form method="post" action="/head-office/franchise-supply/{{ s.id }}/received" class="mt" autocomplete="off">
+          <input name="problem" placeholder="Anything damaged or missing? (optional)" maxlength="300"> <button class="btn sm secondary">They received it</button></form>
+        <form method="post" action="/head-office/franchise-supply/{{ s.id }}/cancel" class="mt" autocomplete="off" data-confirm="Cancel {{ s.number }}? The goods go back into head office stock and the bill is undone.">
+          <input name="why" placeholder="Why it is cancelled" required maxlength="200"> <button class="btn sm secondary danger-txt">Cancel bill</button></form>
+        {% set link = track_base ~ '/track/' ~ sh.code %}
+        <p class="mt small">Tracking link: <a href="{{ link }}" target="_blank">{{ link }}</a>
+          {% set wa = 'https://wa.me/' ~ ('91' if f.phone|replace(' ','')|length == 10 else '') ~ f.phone|replace(' ','')|replace('+','') ~ '?text=' ~ ('Your parcel ' ~ sh.code ~ ' from ' ~ sh.from_name ~ ' (bill ' ~ s.number ~ ', ' ~ s.total|inr ~ '). Follow it here: ' ~ link)|urlencode %}
+          · <a href="{{ wa }}" target="_blank" rel="noopener">WhatsApp it</a></p>
+      </details>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No bills yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+<div class="card" id="payments">
+  <h3>Payments</h3>
+  <form method="post" action="/head-office/franchises/{{ f.id }}/pay" class="form-row" autocomplete="off">
+    <div class="field"><label>Amount received *</label><input name="amount" type="number" min="0.01" step="0.01" required{% if bal.owed > 0 %} placeholder="{{ '%.2f'|format(bal.owed) }}"{% endif %}></div>
+    <div class="field"><label>How</label><select name="method">{% for k, v in methods.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Reference</label><input name="ref" maxlength="80" placeholder="UTR or cheque no."></div>
+    <div class="field" style="align-self:end"><button class="btn">Record payment</button></div>
+  </form>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th class="num">Amount</th><th>How</th><th>Reference</th></tr></thead><tbody>
+  {% for p in pays %}<tr><td>{{ p.paid_at.strftime('%d/%m/%Y') }}</td><td class="num">{{ p.amount|inr }}</td><td>{{ methods.get(p.method, p.method) }}</td><td class="mono">{{ p.ref or '—' }}</td></tr>
+  {% else %}<tr><td colspan="4" class="empty">No payments yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+<details class="card"><summary><b>Edit details</b></summary>
+<form method="post" action="/head-office/franchises/{{ f.id }}" class="mt" autocomplete="off">
+  <div class="form-row">
+    <div class="field"><label>Name *</label><input name="name" required value="{{ f.name }}" maxlength="120"></div>
+    <div class="field"><label>Owner</label><input name="owner" value="{{ f.owner }}" maxlength="120"></div>
+    <div class="field"><label>Phone *</label><input name="phone" required value="{{ f.phone }}" maxlength="40"></div>
+    <div class="field"><label>Place</label><input name="place" value="{{ f.place }}" maxlength="80"></div>
+  </div>
+  <div class="form-row">
+    <div class="field"><label>Address</label><input name="address" value="{{ f.address }}" maxlength="300"></div>
+    <div class="field"><label>GSTIN</label><input name="gstin" value="{{ f.gstin }}" maxlength="15"></div>
+    <div class="field"><label>State</label><input name="state" value="{{ f.state }}" maxlength="40"></div>
+    <div class="field"><label>Markup on cost %</label><input name="markup_pct" type="number" min="0" max="500" step="0.5" value="{{ '%g' % f.markup_pct }}"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="active" value="1"{% if f.active %} checked{% endif %}> Open: head office still supplies it</label>
+  <div class="actions mt"><button class="btn">Save</button></div>
+</form></details>
+{% endblock %}

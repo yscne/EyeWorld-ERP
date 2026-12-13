@@ -54,12 +54,21 @@ def refresh() -> None:
     _cache.clear()
 
 
+# screens a role's permissions would open but its work does not need: the
+# doctor prescribes on tests, the optometrist records them and adds patients
+ROLE_DENIED: dict[str, tuple[str, ...]] = {
+    "doctor": ("/exams/new", "/clinic/quick", "/customers/new"),
+}
+
+
 def default_allowed(role: str, path: str) -> bool:
     """Baseline ROLE_PERMS decision for a screen path."""
     if role == "admin":
         return True
     p = (path or "/").rstrip("/") or "/"
     if p in _ADMIN_ONLY_PATHS:
+        return False
+    if p in ROLE_DENIED.get(role, ()):
         return False
     perms = auth.ROLE_PERMS.get(role, set())
     if "*" in perms:

@@ -5,6 +5,14 @@
   <a class="btn sm" href="/exams/{{ exam.id }}/print" target="_blank" style="float:right">🖨 Print Rx</a>
   {% if can_open(user, '/prescriptions/new') %}<a class="btn sm secondary" href="/prescriptions/new?exam_id={{ exam.id }}&customer_id={{ exam.customer_id }}" style="float:right;margin-right:6px">℞ Medical prescription</a>{% endif %}
 </h1>
+{% if rx and rx.prescribed_at %}
+<div class="card"><h3><span class="lbl-row"><span>Doctor's prescription <span class="mono muted small">{{ rx.number }}</span></span>
+  {% if can_open(user, '/exams/' ~ exam.id ~ '/prescribe') and has_clinic %}<a class="btn sm ghost" href="/exams/{{ exam.id }}/prescribe">Edit</a>{% endif %}</span></h3>
+  <p class="mono">R {{ '%+.2f'|format(rx.right_sphere) if rx.right_sphere is not none else '—' }} / {{ '%+.2f'|format(rx.right_cylinder) if rx.right_cylinder is not none else '—' }}{% if rx.right_axis is not none %} × {{ rx.right_axis }}{% endif %}{% if rx.right_add %} Add {{ '%+.2f'|format(rx.right_add) }}{% endif %}
+    · L {{ '%+.2f'|format(rx.left_sphere) if rx.left_sphere is not none else '—' }} / {{ '%+.2f'|format(rx.left_cylinder) if rx.left_cylinder is not none else '—' }}{% if rx.left_axis is not none %} × {{ rx.left_axis }}{% endif %}{% if rx.left_add %} Add {{ '%+.2f'|format(rx.left_add) }}{% endif %}{% if rx.pd %} · PD {{ rx.pd }}{% endif %}</p>
+  {% if rx.diagnosis %}<p><b>Diagnosis:</b> {{ rx.diagnosis }}</p>{% endif %}{% if rx.advice %}<p><b>Advice:</b> {{ rx.advice }}</p>{% endif %}
+</div>
+{% elif has_clinic %}<div class="alert info">Waiting for the doctor's prescription. <a class="btn sm primary" href="/exams/{{ exam.id }}/prescribe">Add prescription</a></div>{% endif %}
 <div class="card">
   <div class="form-row">
     <div><span class="muted">Doctor (ophthalmologist):</span> <b>{{ doctor.name if doctor else '—' }}</b></div>

@@ -1,20 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  <a class="btn" href="/customers/new">New Customer</a>
+  {% if not is_doctor and can_open(user, '/customers/new') %}<a class="btn" href="/customers/new">+ New Patient</a>{% endif %}
 </h1>
 <div class="card">
-  <form method="get" action="/customers" class="pos-search">
-    <input name="q" value="{{ q }}" placeholder="Search name, phone, MRD number or code…">
-    <button class="btn">Search</button>
+  <form method="get" action="/customers" class="pos-search" role="search">
+    <input name="q" value="{{ q }}" placeholder="Name, phone, MRD number or code — anyone on the account" autofocus aria-label="Search patients">
+    <button class="btn">Search</button>{% if q %} <a class="btn ghost" href="/customers">Clear</a>{% endif %}
   </form>
-<table class="tbl"><thead><tr><th>MRD number</th><th>Code</th><th>Name</th><th>Age</th><th>Phone</th><th>Place</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
+  <p class="muted small">{{ total }} account{{ '' if total == 1 else 's' }}{% if total > rows|length %}, showing {{ rows|length }}. Search to find the rest{% endif %}.</p>
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Patients on the account</th><th>Phone</th><th>Place</th><th>Last eye test</th><th>Code</th>{% if not is_doctor %}<th>Status</th>{% endif %}<th></th></tr></thead><tbody>
 {% for c in rows %}
-<tr><td class="mono">{% for m in mrd.get(c.id, []) %}{{ m }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td><td class="mono">{{ c.code or '—' }}</td><td>{{ c.name }}</td><td>{{ c.birth_date|age }}</td><td class="mono">{{ c.phone }}</td><td>{{ c.place or '—' }}</td><td class="muted">{{ c.email }}</td>
-<td><span class="badge {{ 'ok' if c.active else 'muted' }}">{{ 'active' if c.active else 'inactive' }}</span></td>
-<td class="actions"><a class="btn sm secondary" href="/customers/{{ c.id }}">Open</a>
-<a class="btn sm ghost" href="/customers/{{ c.id }}/edit">Edit</a></td></tr>
-{% else %}<tr><td colspan="9" class="empty">No customers found.</td></tr>{% endfor %}
-</tbody></table>
+<tr><td>{% for p in people.get(c.id, []) %}<div class="pt-line"><b>{{ p.name }}</b>{% if p.relation != 'self' %} <span class="muted small">({{ p.relation }})</span>{% endif %}
+      <span class="mono small muted">{{ p.mrd_no }}</span>{% if p.birth_date %} <span class="small">{{ p.birth_date|age }}</span>{% endif %}{% if p.gender %} <span class="small muted">{{ genders[p.gender] }}</span>{% endif %}</div>
+    {% else %}<b>{{ c.name }}</b>{% endfor %}</td>
+  <td class="mono nowrap">{{ c.phone or '—' }}</td><td>{{ c.place or '—' }}</td>
+  <td class="nowrap">{{ last_test[c.id].strftime('%d/%m/%Y') if c.id in last_test else '—' }}</td>
+  <td class="mono muted">{{ c.code or '—' }}</td>
+  {% if not is_doctor %}<td><span class="badge {{ 'ok' if c.active else 'muted' }}">{{ 'active' if c.active else 'inactive' }}</span></td>{% endif %}
+  <td class="actions nowrap"><a class="btn sm secondary" href="/customers/{{ c.id }}">Open</a>
+  {% if not is_doctor %}<a class="btn sm ghost" href="/customers/{{ c.id }}/edit">Edit</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="empty">{{ 'Nobody matches “' ~ q ~ '”.' if q else 'No patients yet.' }}</td></tr>{% endfor %}
+</tbody></table></div>
 </div>
 {% endblock %}

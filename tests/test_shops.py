@@ -318,10 +318,10 @@ def test_transfer_leaves_the_users_shop_and_is_received_at_the_other():
             assert _post(client, "/transfers/new", {"from_shop": "2", "to_shop": bad, **line}) == 400, bad
         assert _post(client, "/transfers/new", {"from_shop": "2", "to_shop": "3", **line}) == 303
         tid = _last(Transfer).id
-        assert f"/transfers/{tid}/receive" not in client.get("/transfers").text
+        assert f"/transfers/{tid}#receive" not in client.get("/transfers").text
         assert _post(client, f"/transfers/{tid}/receive") == 403
     with _tied_to(3) as client:
-        assert f"/transfers/{tid}/receive" in client.get("/transfers").text
+        assert f"/transfers/{tid}#receive" in client.get("/transfers").text
         assert _post(client, f"/transfers/{tid}/receive") == 303
     with get_sessionmaker("main")() as db:
         assert (stock_on_hand(db, pid, 2), stock_on_hand(db, pid, 3)) == (3, 2)

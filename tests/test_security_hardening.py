@@ -198,7 +198,8 @@ def test_customer_new_next_redirect_and_open_redirect_guard():
     # Safe redirect to /orders/new -> pre-selects newly created customer
     r = client.post(
         "/customers/new",
-        data={"name": "QoL Order Walkin", "phone": "9000010001", "next": "/orders/new"},
+        data={"name": "QoL Order Walkin", "phone": "9000010001", "next": "/orders/new",
+              "age": "30", "gender": "f", "place": "Kochi"},
         follow_redirects=False,
     )
     assert r.status_code == 303
@@ -213,7 +214,8 @@ def test_customer_new_next_redirect_and_open_redirect_guard():
     # Existing query string preserved when appending customer_id
     r2 = client.post(
         "/customers/new",
-        data={"name": "QoL Diary Walkin", "phone": "9000010002", "next": "/appointments/day?date=2026-12-01"},
+        data={"name": "QoL Diary Walkin", "phone": "9000010002", "next": "/appointments/day?date=2026-12-01",
+              "age": "30", "gender": "m", "place": "Kochi"},
         follow_redirects=False,
     )
     assert r2.status_code == 303
@@ -224,7 +226,7 @@ def test_customer_new_next_redirect_and_open_redirect_guard():
     # Collapsed <details> auto-opens on return (e.g. /lab/jobs)
     r3 = client.post(
         "/customers/new",
-        data={"name": "QoL Lab Walkin", "phone": "9000010003", "next": "/lab/jobs"},
+        data={"name": "QoL Lab Walkin", "phone": "9000010003", "next": "/lab/jobs", "age": "30", "gender": "m", "place": "Kochi"},
         follow_redirects=False,
     )
     assert r3.status_code == 303
@@ -236,7 +238,8 @@ def test_customer_new_next_redirect_and_open_redirect_guard():
     for i, bad in enumerate(["//evil.example", "https://evil.example/phish", "/\\evil.example", "javascript:alert(1)"]):
         bad_r = client.post(
             "/customers/new",
-            data={"name": f"Bad Next {i}", "phone": f"900001001{i}", "next": bad},
+            data={"name": f"Bad Next {i}", "phone": f"900001001{i}", "next": bad,
+                      "age": "30", "gender": "m", "place": "Kochi"},
             follow_redirects=False,
         )
         assert bad_r.status_code == 303

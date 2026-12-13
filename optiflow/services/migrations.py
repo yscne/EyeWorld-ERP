@@ -166,6 +166,11 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("po_lines", "request_line_id", "INTEGER", "NULL"),
     ("transfers", "order_id", "INTEGER", "NULL"),
     ("visits", "recheck_order_id", "INTEGER", "NULL"),
+    # the doctor's prescription on an eye test
+    ("prescriptions", "doctor_id", "INTEGER", "NULL"),
+    ("prescriptions", "diagnosis", "VARCHAR(300)", "''"),
+    ("prescriptions", "advice", "TEXT", "''"),
+    ("prescriptions", "prescribed_at", "DATETIME", "NULL"),
 ]
 
 # one number, one patient: the database itself refuses a second one

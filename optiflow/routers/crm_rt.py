@@ -21,22 +21,32 @@ router = APIRouter()
 
 @router.get("/customers")
 def customers(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    q = request.query_params.get("q", "")
+    from sqlalchemy import func, or_
+    from ..models import EyeExam
+    q = request.query_params.get("q", "").strip()
     stmt = select(Customer).order_by(Customer.name)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where((Customer.name.ilike(like)) | (Customer.phone.ilike(like))
-                          | (Customer.code.ilike(like))
-                          | Customer.id.in_(select(Patient.customer_id).where(
-                              Patient.mrd_no != "", Patient.mrd_no.ilike(like))))
+        conds = [Customer.name.ilike(like), Customer.code.ilike(like),
+                 # anyone on the account, by name or MRD number
+                 Customer.id.in_(select(Patient.customer_id).where(
+                     or_(Patient.mrd_no.ilike(like), Patient.name.ilike(like))))]
+        digits = cust_svc.digits_of(q)
+        if len(digits) >= 3:
+            conds.append(cust_svc._phone_digits().contains(digits[-10:]))
+        stmt = stmt.where(or_(*conds))
+    total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0
     rows = db.execute(stmt.limit(200)).scalars().all()
-    mrd: dict[int, list[str]] = {}
-    for p in db.execute(select(Patient).where(Patient.customer_id.in_([c.id for c in rows]),
-                                              Patient.active == True)  # noqa: E712
+    ids = [c.id for c in rows]
+    people: dict[int, list] = {}
+    for p in db.execute(select(Patient).where(Patient.customer_id.in_(ids), Patient.active == True)  # noqa: E712
                         .order_by(Patient.relation != "self", Patient.id)).scalars():
-        mrd.setdefault(p.customer_id, []).append(p.mrd_no)
-    return render(request, "customers.html", {"user": user, "rows": rows, "q": q, "mrd": mrd,
-                                              "page_title": "Customers"})
+        people.setdefault(p.customer_id, []).append(p)
+    last_test = dict(db.execute(select(EyeExam.customer_id, func.max(EyeExam.exam_date))
+                                .where(EyeExam.customer_id.in_(ids)).group_by(EyeExam.customer_id)).all())
+    return render(request, "customers.html", {
+        "user": user, "rows": rows, "q": q, "people": people, "last_test": last_test, "total": total,
+        "genders": cust_svc.GENDERS, "is_doctor": user.role == "doctor", "page_title": "All Patients"})
 
 
 @router.get("/api/customers/search")
@@ -156,10 +166,14 @@ def _with_customer_id(url: str, cid: int) -> str:
 
 
 @router.get("/customers/new")
-def customer_new(request: Request, user=Depends(auth.require_user)):
+def customer_new(request: Request, user=Depends(auth.require_user),
+                 db: Session = Depends(get_main_session)):
+    if user.role == "doctor":  # patients are added at the front desk and the eye test
+        return redirect("/customers")
     next_url = _safe_next(request.query_params.get("next", ""))
     return render(request, "customer_new.html", {
-        "user": user, "next_url": next_url, "page_title": "New Customer",
+        "user": user, "next_url": next_url, "page_title": "New Patient",
+        "genders": cust_svc.GENDERS, "places": cust_svc.known_places(db),
     })
 
 
@@ -179,6 +193,8 @@ def _parse_birth_date(birth_raw: str, age_raw: str):
 
 @router.post("/customers/new")
 async def customer_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    if user.role == "doctor":
+        raise HTTPException(403, "Patients are added at the front desk or the eye test.")
     form = await request.form()
     data = await bind(request, Customer, ["name", "phone", "email", "notes",
                                           "credit_limit", "place"])
@@ -195,8 +211,20 @@ async def customer_create(request: Request, user=Depends(auth.require_user), db:
         if dup:
             raise HTTPException(409, f"A customer with this phone already exists: "
                                      f"#{dup.id} {dup.name}")
-    data["birth_date"] = _parse_birth_date(str(form.get("birth_date", "") or ""),
-                                           str(form.get("age", "") or ""))
+    try:
+        data["birth_date"] = _parse_birth_date(str(form.get("birth_date", "") or ""),
+                                               str(form.get("age", "") or ""))
+    except ValueError:
+        raise HTTPException(400, "enter the date of birth as dd/mm/yyyy")
+    gender = str(form.get("gender") or "")
+    try:
+        cust_svc.need_details(birth_date=data["birth_date"], gender=gender, place=data.get("place", ""))
+        if not digits:
+            raise ValueError("enter the phone number")
+        if data["birth_date"] > datetime.utcnow():
+            raise ValueError("date of birth cannot be in the future")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     data["state"] = india.state_for_place(data.get("place", ""), "Kerala")
     cust = Customer(**data)
     with txn() as t:
@@ -204,7 +232,8 @@ async def customer_create(request: Request, user=Depends(auth.require_user), db:
         db.flush()
         cust.code = cust.code or f"C{cust.id:05d}"
         capture(db, cust, "insert", t)
-        cust_svc.holder_patient(db, cust)
+        cust_svc.add_patient(db, cust, name=cust.name, relation="self",
+                             birth_date=cust.birth_date, gender=gender)
     db.commit()
     next_url = _safe_next(str(form.get("next", "") or ""))
     if next_url:
@@ -298,7 +327,7 @@ def customer_view(cid: int, request: Request, user=Depends(auth.require_user), d
         "claims": claims, "appointments": appointments, "loyalty": loyalty,
         "doc_names": doc_names, "ins_names": ins_names,
         "patients": cust_svc.patient_list(db, cust),
-        "relations": cust_svc.RELATIONS,
+        "relations": cust_svc.RELATIONS, "genders": cust_svc.GENDERS,
         **shop_context(request, db, user),
         "page_title": cust.name,
     })

@@ -34,6 +34,8 @@ def _perm(user, perm: str):
 def quick_page(user=Depends(auth.require_user)):
     """The quick reading form is now part of the one eye test form."""
     _perm(user, "clinic")
+    if user.role == "doctor":
+        return redirect("/exams")
     return redirect("/exams/new")
 
 
@@ -41,7 +43,8 @@ def quick_page(user=Depends(auth.require_user)):
 @router.get("/exams")
 def exams_list(request: Request, user=Depends(auth.require_user),
                db: Session = Depends(get_main_session), q: str = "", date_from: str = "",
-               date_to: str = "", optometrist_id: str = "", shop: str = ""):
+               date_to: str = "", optometrist_id: str = "", shop: str = "", status: str = "",
+               saved: int = 0):
     """Test Records: every eye test given out, newest first, with its
     prescription number, to look up or reprint."""
     from sqlalchemy import or_
@@ -77,16 +80,30 @@ def exams_list(request: Request, user=Depends(auth.require_user),
         stmt = stmt.where(EyeExam.optometrist_id == int(optometrist_id))
     if shop.isdigit():
         stmt = stmt.where(EyeExam.shop_id == int(shop))
+    # a doctor opens on the patients still waiting for their prescription
+    if not status and user.role == "doctor" and not request.query_params:
+        status = "waiting"
+    # waiting: tested in the last week, no prescription written yet
+    waiting_cond = (Prescription.prescribed_at.is_(None)) & (EyeExam.exam_date >= datetime.utcnow() - timedelta(days=7))
+    waiting_n = db.execute(select(func.count()).select_from(stmt.where(waiting_cond).subquery())).scalar() or 0
+    if status == "waiting":
+        stmt = stmt.where(waiting_cond)
+    elif status == "done":
+        stmt = stmt.where(Prescription.prescribed_at.is_not(None))
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0
     rows = db.execute(stmt.order_by(EyeExam.exam_date.desc(), EyeExam.id.desc()).limit(300)).all()
     doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
+    saved_rx = db.get(Prescription, saved) if saved else None
     return render(request, "exams.html", {
         "user": user, "rows": rows, "total": total, "doctors": doctors, "errors": errors,
+        "waiting_n": waiting_n, "can_prescribe": auth.has_perm(user, "clinic"),
+        "saved_rx": saved_rx,
+        "saved_who": db.get(Patient, saved_rx.patient_id) if saved_rx and saved_rx.patient_id else None,
         "optoms": [d for d in doctors.values() if d.speciality != "ophthalmologist"],
         "shops": shops, "all_shops": {s.id: s for s in shops},
         "f": {"q": q, "date_from": date_from, "date_to": date_to,
-              "optometrist_id": optometrist_id, "shop": shop},
-        "can_test": auth.has_perm(user, "crm"),
+              "optometrist_id": optometrist_id, "shop": shop, "status": status},
+        "can_test": auth.has_perm(user, "crm") and user.role != "doctor",
         "page_title": "Test Records",
     })
 
@@ -95,6 +112,8 @@ def exams_list(request: Request, user=Depends(auth.require_user),
 def exam_new(request: Request, user=Depends(auth.require_user),
              db: Session = Depends(get_main_session), customer_id: int = 0, visit_id: int = 0):
     _perm(user, "crm")
+    if user.role == "doctor":  # the optometrist records tests; the doctor prescribes on them
+        return redirect("/exams")
     visit = db.get(Visit, visit_id) if visit_id else None
     if visit:
         customer_id = visit.customer_id
@@ -105,8 +124,7 @@ def exam_new(request: Request, user=Depends(auth.require_user),
                       .order_by(Doctor.name)).scalars().all()
     # the test is the optometrist's; the doctor comes after it, on the visit
     optoms = [d for d in docs if d.speciality != "ophthalmologist"]
-    places = db.execute(select(Customer.place).where(Customer.place != "").group_by(Customer.place)
-                        .order_by(func.count().desc()).limit(300)).scalars().all()
+    places = cust_svc.known_places(db)
     return render(request, "exam_new.html", {
         "user": user, "optoms": optoms, "places": places,
         **shop_context(request, db, user, "examForm"),
@@ -123,6 +141,8 @@ def exam_new(request: Request, user=Depends(auth.require_user),
 async def exam_create(request: Request, user=Depends(auth.require_user),
                       db: Session = Depends(get_main_session)):
     _perm(user, "crm")
+    if user.role == "doctor":
+        raise HTTPException(403, "The optometrist records the eye test; the doctor prescribes on it.")
     form = await request.form()
     raw_visit = str(form.get("visit_id") or "")
     visit = db.get(Visit, int(raw_visit)) if raw_visit.isdigit() else None
@@ -191,6 +211,59 @@ async def exam_create(request: Request, user=Depends(auth.require_user),
     return redirect(f"/visits/{visit.id}" if visit else f"/exams/{exam.id}")
 
 
+def _prescribe_ctx(db: Session, exam: EyeExam) -> dict:
+    from ..services import visits as visit_svc
+    cust = db.get(Customer, exam.customer_id)
+    patient = db.get(Patient, exam.patient_id) if exam.patient_id else None
+    rx = clinical.prescription_of(db, exam.id)
+    docs = db.execute(select(Doctor).where(Doctor.active == True).order_by(Doctor.name)).scalars().all()  # noqa: E712
+    earlier = db.execute(select(Prescription, EyeExam).outerjoin(EyeExam, EyeExam.id == Prescription.exam_id)
+                         .where(Prescription.patient_id == (exam.patient_id or -1), Prescription.exam_id != exam.id)
+                         .order_by(Prescription.id.desc()).limit(8)).all()
+    return {"exam": exam, "cust": cust, "patient": patient, "rx": rx,
+            "age": cust_svc.age_years(patient.birth_date if patient else cust.birth_date),
+            "genders": cust_svc.GENDERS,
+            "doctors": [d for d in docs if d.speciality == "ophthalmologist"] or docs,
+            "optom": db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None,
+            "all_docs": {d.id: d for d in docs},
+            "earlier": earlier, "review_months": visit_svc.REVIEW_MONTHS,
+            "visit": db.execute(select(Visit).where(Visit.exam_id == exam.id)
+                                .order_by(Visit.id.desc())).scalars().first()}
+
+
+@router.get("/exams/{exam_id}/prescribe")
+def exam_prescribe_page(exam_id: int, request: Request, user=Depends(auth.require_user),
+                        db: Session = Depends(get_main_session)):
+    """The doctor writes the prescription on a test result: everything stays linked."""
+    _perm(user, "clinic")
+    exam = db.get(EyeExam, exam_id)
+    if not exam:
+        raise HTTPException(404)
+    require_shop(user, exam.shop_id)
+    ctx = _prescribe_ctx(db, exam)
+    return render(request, "rx_write.html", {
+        "user": user, **ctx, "page_title": "Prescription — " + (ctx["patient"].name if ctx["patient"] else ctx["cust"].name)})
+
+
+@router.post("/exams/{exam_id}/prescribe")
+async def exam_prescribe(exam_id: int, request: Request, user=Depends(auth.require_user),
+                         db: Session = Depends(get_main_session)):
+    from ..services import visits as visit_svc
+    _perm(user, "clinic")
+    exam = db.get(EyeExam, exam_id)
+    if not exam:
+        raise HTTPException(404)
+    require_shop(user, exam.shop_id)
+    form = await request.form()
+    try:
+        rx = visit_svc.prescribe(db, exam, form)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/exams?status=waiting&saved={rx.id}")
+
+
 @router.get("/exams/{exam_id}")
 def exam_view(exam_id: int, request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session)):
@@ -205,6 +278,7 @@ def exam_view(exam_id: int, request: Request, user=Depends(auth.require_user),
     return render(request, "exam_view.html", {
         "user": user, "exam": exam, "cust": cust, "doctor": doctor,
         "optom": optom, "clrx": clrx, "rx": clinical.prescription_of(db, exam.id),
+        "has_clinic": auth.has_perm(user, "clinic"),
         "patient": db.get(Patient, exam.patient_id) if exam.patient_id else None,
         "page_title": f"Exam — {cust.name if cust else exam.id}",
     })
@@ -217,7 +291,9 @@ def exam_print(exam_id: int, request: Request, user=Depends(auth.require_user),
     if not exam:
         raise HTTPException(404)
     cust = db.get(Customer, exam.customer_id)
-    doctor = db.get(Doctor, exam.doctor_id) if exam.doctor_id else None
+    rx = clinical.prescription_of(db, exam.id)
+    doc_id = (rx.doctor_id if rx and rx.doctor_id else None) or exam.doctor_id
+    doctor = db.get(Doctor, doc_id) if doc_id else None
     optom = db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None
     return render(request, "rx_print.html", {
         "user": user, "exam": exam, "cust": cust, "doctor": doctor,

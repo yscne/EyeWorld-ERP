@@ -251,6 +251,11 @@ class Prescription(Base):
     left_add: Mapped[float | None] = mapped_column(Float, nullable=True)
     pd: Mapped[float | None] = mapped_column(Float, nullable=True)  # pupillary distance
     issued_on: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # the doctor's part, written on the eye test (prescribed_at None = still waiting)
+    doctor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diagnosis: Mapped[str] = mapped_column(String(300), default="")
+    advice: Mapped[str] = mapped_column(Text, default="")
+    prescribed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
@@ -1970,3 +1975,120 @@ class LabelSetting(Base):
     shop_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     data: Mapped[str] = mapped_column(Text, default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+# ------------------------------------------------------------ head office supply
+class Franchise(Base):
+    """A franchised store: a separate business head office sells stock to.
+    It does not sign in; it follows its parcels from a tracking link."""
+    __tablename__ = "franchises"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    code: Mapped[str] = mapped_column(String(20), unique=True)          # FR01
+    name: Mapped[str] = mapped_column(String(120))
+    owner: Mapped[str] = mapped_column(String(120), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    place: Mapped[str] = mapped_column(String(80), default="")
+    address: Mapped[str] = mapped_column(String(300), default="")
+    gstin: Mapped[str] = mapped_column(String(20), default="")
+    state: Mapped[str] = mapped_column(String(40), default="Kerala")
+    markup_pct: Mapped[float] = mapped_column(Float, default=0.0)       # price filled in = cost + this %
+    note: Mapped[str] = mapped_column(String(300), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class FranchiseSupply(Base):
+    """Stock head office sells and sends to a franchise: its bill and parcel."""
+    __tablename__ = "franchise_supplies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    number: Mapped[str] = mapped_column(String(30), unique=True)        # FS-000001
+    franchise_id: Mapped[int] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="sent")     # sent|cancelled
+    subtotal: Mapped[float] = mapped_column(Float, default=0.0)
+    tax: Mapped[float] = mapped_column(Float, default=0.0)
+    total: Mapped[float] = mapped_column(Float, default=0.0)
+    cost_total: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class FranchiseSupplyLine(Base):
+    __tablename__ = "franchise_supply_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    supply_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int] = mapped_column(Integer)
+    qty: Mapped[float] = mapped_column(Float, default=0.0)
+    unit_price: Mapped[float] = mapped_column(Float, default=0.0)        # before GST
+    tax_rate: Mapped[float] = mapped_column(Float, default=0.0)          # 0.12 = 12 %
+    tax: Mapped[float] = mapped_column(Float, default=0.0)
+    unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class FranchisePayment(Base):
+    __tablename__ = "franchise_payments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    franchise_id: Mapped[int] = mapped_column(Integer, index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    method: Mapped[str] = mapped_column(String(20), default="bank")
+    ref: Mapped[str] = mapped_column(String(80), default="")
+    note: Mapped[str] = mapped_column(String(200), default="")
+    paid_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Shipment(Base):
+    """A parcel leaving a shop or head office, with the code the receiver
+    follows it by. kind transfer: to one of our shops (ref_id: transfer);
+    franchise: to a franchise (ref_id: franchise supply)."""
+    __tablename__ = "shipments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    code: Mapped[str] = mapped_column(String(20), unique=True, index=True)   # TRK-7KQ3M9XP
+    kind: Mapped[str] = mapped_column(String(12), index=True)
+    ref_id: Mapped[int] = mapped_column(Integer, index=True)
+    from_name: Mapped[str] = mapped_column(String(120), default="")
+    to_name: Mapped[str] = mapped_column(String(120), default="")
+    courier: Mapped[str] = mapped_column(String(60), default="")
+    courier_ref: Mapped[str] = mapped_column(String(80), default="")      # the courier's own number (AWB)
+    status: Mapped[str] = mapped_column(String(16), default="packed")     # packed|in_transit|received|cancelled
+    problem: Mapped[str] = mapped_column(String(300), default="")         # short or damaged on arrival
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    received_by: Mapped[str] = mapped_column(String(120), default="")
+
+
+class ShipmentEvent(Base):
+    __tablename__ = "shipment_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    shipment_id: Mapped[int] = mapped_column(Integer, index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    status: Mapped[str] = mapped_column(String(16), default="")
+    note: Mapped[str] = mapped_column(String(300), default="")
+
+
+class StockCheck(Base):
+    """Goods bought in for head office's own stock, waiting for their check
+    before head office may give them out. Goods bought for a shop's request
+    are checked on the request instead."""
+    __tablename__ = "stock_checks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    grn_id: Mapped[int] = mapped_column(Integer, index=True)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, index=True)
+    qty: Mapped[float] = mapped_column(Float, default=0.0)
+    ok_qty: Mapped[float] = mapped_column(Float, default=0.0)
+    failed_qty: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(12), default="waiting", index=True)   # waiting|done
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    return_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    checked_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

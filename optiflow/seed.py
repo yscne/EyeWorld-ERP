@@ -32,6 +32,7 @@ COA = [
     ("1210", "AR — Insurance Claims", "asset"),
     ("1215", "Allowance for Doubtful Accounts (contra)", "asset"),
     ("1220", "Employee Receivables", "asset"),
+    ("1230", "Receivable — Franchises", "asset"),
     ("1250", "Staff Advances", "asset"),
     ("1255", "Advances to Suppliers", "asset"),
     # --- Current assets: inventory

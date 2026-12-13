@@ -52,6 +52,8 @@ def _line(pid, price=100.0, qty=1, **kw):
 
 
 def _visit(client, phone: str, name: str, **kw) -> int:
+    if "customer_id" not in kw:  # a new patient comes with their details
+        kw = {"birth_date": "01/01/1990", "gender": "f", "place": "Kochi", **kw}
     r = client.post("/visits", data={"shop_id": "1", "phone": phone, "name": name, **kw}, follow_redirects=False)
     assert r.status_code == 303, r.text[:300]
     return int(r.headers["location"].split("/")[2])
@@ -143,7 +145,7 @@ def test_mrd_numbers_are_unique_and_everyone_has_one():
     with _db() as db:
         cust = db.execute(select(Customer).where(Customer.phone == "9811100004")).scalar_one()
     r = client.post("/visits", data={"shop_id": "1", "customer_id": str(cust.id), "patient_id": "new", "name": "Child One",
-                                     "relation": "child"})
+                                     "relation": "child", "birth_date": "01/01/2015", "gender": "m"})
     assert r.status_code == 200
     with _db() as db:
         nos = list(db.execute(select(Patient.mrd_no)).scalars())

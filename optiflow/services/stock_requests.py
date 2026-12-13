@@ -106,11 +106,21 @@ def available_map(session: Session, shop_id: int, for_order: int | None = None) 
     """On hand at a shop minus what is already on its way out of it and what
     is held for sales orders (except for_order's own holds)."""
     from .reservations import held
+    from .supply import waiting
     have = stock_map(session, shop_id=shop_id)
     for pid, q in in_transit_out(session, shop_id).items():
         have[pid] = have.get(pid, 0.0) - q
     for pid, q in held(session, shop_id, except_order=for_order).items():
         have[pid] = have.get(pid, 0.0) - q
+    # head office: goods not checked yet, and goods bought for a shop's request
+    for pid, q in waiting(session, shop_id).items():
+        have[pid] = have.get(pid, 0.0) - q
+    for pid, q in session.execute(
+            select(StockRequestLine.product_id, func.sum(StockRequestLine.qty))
+            .join(StockRequest, StockRequest.id == StockRequestLine.request_id)
+            .where(StockRequest.status == "at_ho", StockRequest.order_id.is_(None))
+            .group_by(StockRequestLine.product_id)).all() if is_ho_shop(session, shop_id) else ():
+        have[pid] = have.get(pid, 0.0) - float(q or 0.0)
     return have
 
 
@@ -307,7 +317,7 @@ def _check_open(req: StockRequest) -> None:
 
 
 def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | None,
-         reply: str = "") -> Transfer:
+         reply: str = "", courier: str = "", courier_ref: str = "") -> Transfer:
     """Send the request from another shop's stock: an in-transit transfer to
     the asking shop."""
     _check_open(req)
@@ -346,6 +356,8 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
             from .workflow import set_stage
             set_stage(session, session.get(SalesOrder, req.order_id), "in_transit_to_branch", t)
     from . import notices
+    from .supply import ship_transfer
+    ship_transfer(session, tr, courier, courier_ref)
     notices.sent(session, req, src, user_id)
     return tr
 
@@ -498,7 +510,7 @@ def cancel(session: Session, req: StockRequest, *, user_id: int | None) -> None:
 
 
 # ------------------------------------------------------------------ arrival
-def receive_transfer(session: Session, tr: Transfer) -> None:
+def receive_transfer(session: Session, tr: Transfer, by: str = "") -> None:
     """The goods of a transfer arrived: they leave the sending shop and enter
     the receiving one. Raises ValueError when the sender no longer has them."""
     if tr.status != "in_transit":
@@ -523,6 +535,9 @@ def receive_transfer(session: Session, tr: Transfer) -> None:
         tr.status = "received"
         tr.received_at = datetime.utcnow()
         capture(session, tr, "update", t)
+        from .supply import received, shipment_of
+        dst = session.get(Shop, tr.to_shop)
+        received(session, shipment_of(session, "transfer", tr.id), by=by or (dst.name if dst else ""), t=t)
         transfer_received(session, tr, t)
 
 
@@ -659,17 +674,20 @@ def dispatchable(session: Session, req: StockRequest) -> str:
     return ""
 
 
-def dispatch(session: Session, req: StockRequest, user_id: int | None) -> Transfer:
+def dispatch(session: Session, req: StockRequest, user_id: int | None, courier: str = "",
+             courier_ref: str = "") -> Transfer:
     """Head office sends checked goods on to the shop that asked."""
     why = dispatchable(session, req)
     if why:
         raise ValueError(why)
     ho = head_office_shop(session)
     return _ship(session, ho, req.shop_id, [req], user_id,
-                 [(ln.product_id, ln.qty) for ln in lines_of(session, req.id)], req.order_id)
+                 [(ln.product_id, ln.qty) for ln in lines_of(session, req.id)], req.order_id,
+                 courier, courier_ref)
 
 
-def dispatch_order(session: Session, order: SalesOrder, user_id: int | None) -> Transfer:
+def dispatch_order(session: Session, order: SalesOrder, user_id: int | None, courier: str = "",
+                   courier_ref: str = "") -> Transfer:
     """Finished glasses of an order (and everything else head office holds
     for it) go to the order's shop on one transfer."""
     from .reservations import of_order
@@ -681,11 +699,12 @@ def dispatch_order(session: Session, order: SalesOrder, user_id: int | None) -> 
     reqs = [r for r in for_order(session, order.id) if r.status == "at_ho"]
     if not goods and not reqs and not order.is_customer_own_frame:
         raise ValueError("head office holds nothing for this order")
-    return _ship(session, ho, order.shop_id, reqs, user_id, sorted(goods.items()), order.id)
+    return _ship(session, ho, order.shop_id, reqs, user_id, sorted(goods.items()), order.id, courier, courier_ref)
 
 
 def _ship(session: Session, ho: Shop, to_shop: int, reqs: list[StockRequest], user_id: int | None,
-          goods: list[tuple[int, float]], order_id: int | None) -> Transfer:
+          goods: list[tuple[int, float]], order_id: int | None, courier: str = "",
+          courier_ref: str = "") -> Transfer:
     from .reservations import move
     from .workflow import set_stage
     have = stock_map(session, shop_id=ho.id)
@@ -714,6 +733,8 @@ def _ship(session: Session, ho: Shop, to_shop: int, reqs: list[StockRequest], us
             _handled(req, user_id, "")
             capture(session, req, "update", t)
         set_stage(session, order, "in_transit_to_branch", t)
+    from .supply import ship_transfer
+    ship_transfer(session, tr, courier, courier_ref)
     return tr
 
 
@@ -740,4 +761,6 @@ def send_for_fitting(session: Session, order: SalesOrder, user_id: int | None) -
             session.add(TransferLine(transfer_id=tr.id, product_id=pid, qty=q, unit_cost=p.cost if p else 0.0))
             move(session, order.id, pid, order.shop_id, ho.id, q, t)
         capture(session, tr, "insert", t)
+    from .supply import ship_transfer
+    ship_transfer(session, tr)
     return tr

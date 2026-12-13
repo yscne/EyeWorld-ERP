@@ -1,23 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  {% if can_move %}<a class="btn" href="/transfers/new">New Transfer</a>{% endif %}
+  {% if can_move %}<a class="btn" href="/transfers/new">Move stock</a>{% endif %}
 </h1>
-{% if not can_move %}<p class="muted">Stock moves between shops are made by the head office. Need stock? <a href="/stock-requests/new">Ask the head office</a>. Receive goods sent to your shop here.</p>{% endif %}
+{% if not can_move %}<p class="muted">Stock moves between shops are made by head office. Need stock? <a href="/stock-requests/new">Ask head office</a>. When a parcel reaches your shop, open it here, count and check it, and receive it.</p>{% endif %}
 <div class="card">
-<table class="tbl"><thead><tr><th>Number</th><th>From</th><th>To</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>
-{% for t in rows %}
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Number</th><th>Tracking</th><th>From</th><th>To</th><th>Where it is</th><th>Sent</th><th></th></tr></thead><tbody>
+{% for t in rows %}{% set sh = ships.get(t.id) %}
 <tr>
-  <td class="mono">{{ t.number }}</td>
+  <td class="mono"><a href="/transfers/{{ t.id }}">{{ t.number }}</a></td>
+  <td class="mono small">{% if sh %}<a href="/track/{{ sh.code }}">{{ sh.code }}</a>{% else %}—{% endif %}</td>
   <td>{{ shops[t.from_shop].code if t.from_shop in shops else t.from_shop }}</td>
   <td>{{ shops[t.to_shop].code if t.to_shop in shops else t.to_shop }}</td>
-  <td><span class="badge {{ 'ok' if t.status == 'received' else ('warn' if t.status == 'in_transit' else 'muted') }}">{{ t.status }}</span></td>
-  <td class="muted">{{ t.sent_at.strftime('%d/%m/%Y %H:%M') }}</td>
-  <td>{% if t.status == 'in_transit' and may_use_shop(user, t.to_shop) %}
-    <form method="post" action="/transfers/{{ t.id }}/receive"><button class="btn sm">Receive</button></form>
-  {% endif %}</td>
+  <td>{% if t.status == 'received' %}<span class="badge ok">Received</span>{% if sh and sh.problem %} <span class="badge warn" title="{{ sh.problem }}">problem reported</span>{% endif %}
+      {% elif t.status == 'cancelled' %}<span class="badge muted">Cancelled</span>
+      {% elif sh and sh.status == 'packed' %}<span class="badge warn">Packed, not handed over</span>
+      {% else %}<span class="badge info">On the way</span>{% if sh and sh.courier %} <span class="muted small">{{ sh.courier }}</span>{% endif %}{% endif %}</td>
+  <td class="muted nowrap">{{ t.sent_at.strftime('%d/%m/%Y') }}</td>
+  <td>{% if t.id in receivable %}<a class="btn sm" href="/transfers/{{ t.id }}#receive">Receive and check</a>{% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="6" class="empty">No transfers yet.</td></tr>{% endfor %}
-</tbody></table>
+{% else %}<tr><td colspan="7" class="empty">No stock moves yet.</td></tr>{% endfor %}
+</tbody></table></div>
 </div>
 {% endblock %}

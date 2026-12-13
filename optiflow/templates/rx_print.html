@@ -32,7 +32,6 @@
   <div>
     <h1>{{ identity.name }}</h1>
     <div class="tag">Optical &amp; Eye Care — Optometry Prescription</div>
-    <div class="ar">وصفة نظارات</div>
   </div>
 </div>
 
@@ -73,7 +72,8 @@
   </p>
 </div>
 
-{% if visit and (visit.diagnosis or visit.advice) %}<p style="font-size:13px"><b>Diagnosis:</b> {{ visit.diagnosis or '—' }}{% if visit.advice %}<br><b>Advice:</b> {{ visit.advice }}{% endif %}</p>{% endif %}
+{% set dx = (rx.diagnosis if rx and rx.diagnosis else (visit.diagnosis if visit else '')) %}{% set adv = (rx.advice if rx and rx.advice else (visit.advice if visit else '')) %}
+{% if dx or adv %}<p style="font-size:13px"><b>Diagnosis:</b> {{ dx or '—' }}{% if adv %}<br><b>Advice:</b> {{ adv }}{% endif %}</p>{% endif %}
 
 <div style="display:flex;justify-content:space-between;gap:24px;margin-top:18px">
   <div class="sign">{{ doctor.name if doctor else '—' }}<br><span style="font-size:11px">{{ 'Ophthalmologist — License / Signature' if doctor else 'Doctor' }}</span></div>

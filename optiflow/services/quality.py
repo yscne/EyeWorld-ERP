@@ -399,9 +399,12 @@ def receive_parcel(session: Session, order: SalesOrder, *, intact: bool, reason:
         qc = _save(session, QualityCheck(stage="branch_transit", order_id=order.id, passed=False,
                                          transfer_id=trs[-1].id, lab_job_id=job.id if job else None,
                                          failure_reason=reason, checked_by=user_id), t)
+        from .supply import cancelled, shipment_of
         for tr in trs:
             tr.status, tr.received_at = "cancelled", datetime.utcnow()
             capture(session, tr, "update", t)
+            cancelled(session, shipment_of(session, "transfer", tr.id),
+                      f"Arrived damaged ({reason}); going back to head office to be fixed or remade", t)
             for tl in session.execute(select(TransferLine).where(TransferLine.transfer_id == tr.id)).scalars():
                 move(session, order.id, tl.product_id, tr.to_shop, tr.from_shop, tl.qty, t)
             for req in session.execute(select(StockRequest).where(StockRequest.transfer_id == tr.id,
@@ -420,7 +423,7 @@ def receive_parcel(session: Session, order: SalesOrder, *, intact: bool, reason:
                  title=f"Damaged on the way: {order.number}",
                  body=f"The parcel for {order.number} reached the shop damaged: {reason}. "
                       "It comes back to head office to be fixed or remade.",
-                 link="/head-office#quality")
+                 link="/head-office#lab")
     return qc
 
 

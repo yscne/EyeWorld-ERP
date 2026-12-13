@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import (Commission, Freelancer, PayrollRun, Payslip, Product,
-                      Sale, Shop, Staff, StockMove, Transfer, TransferLine)
+                      Sale, SalesOrder, Shop, Staff, StockMove, Transfer, TransferLine)
 from ..services import commissions as comm_svc
 from ..services.common import next_number, stock_by_shop, stock_map
 from ..services.sync_capture import capture, txn
 from ..web import (render, redirect, bind, parse_lines_json, parse_date,
-                   posted_shop_id, require_shop, shop_context)
+                   may_use_shop, posted_shop_id, require_shop, shop_context)
 
 router = APIRouter()
 
@@ -108,78 +108,119 @@ def staff_pay(sid: int, user=Depends(auth.require_user), db: Session = Depends(g
 
 
 # ---------------------------------------------------------------- transfers
+def _may_receive(db: Session, user, tr: Transfer) -> bool:
+    """The shop the parcel goes to counts and checks it itself. Head office
+    receives what comes to its warehouse; the administrator may stand in."""
+    from ..services.stock_requests import is_head_office_user, is_ho_shop
+    if tr.status != "in_transit":
+        return False
+    if user.shop_id:
+        return user.shop_id == tr.to_shop
+    if user.role == "admin":
+        return True
+    return is_ho_shop(db, tr.to_shop) and is_head_office_user(user)
+
+
 @router.get("/transfers")
 def transfers(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    from ..services import supply
     rows = db.execute(select(Transfer).order_by(Transfer.id.desc()).limit(100)).scalars().all()
     shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
     return render(request, "transfers.html", {"user": user, "rows": rows, "shops": shops,
+                                              "ships": {t.id: supply.shipment_of(db, "transfer", t.id) for t in rows},
+                                              "receivable": {t.id for t in rows if _may_receive(db, user, t)},
                                               "can_move": auth.has_perm(user, "transfers"),
-                                              "page_title": "Inter-shop Transfers"})
+                                              "page_title": "Stock moves between shops"})
 
 
 @router.get("/transfers/new")
 def transfer_new(request: Request, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
-    products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
+    from ..services.stock_requests import available_map
+    products = db.execute(select(Product).where(Product.active == True, Product.kind != "service")  # noqa: E712
+                          .order_by(Product.name)).scalars().all()
     ctx = shop_context(request, db, user, stock=True)
-    return render(request, "transfer_new.html", {"user": user, **ctx, "products": products,
-                                                 "stock": stock_by_shop(db, [s.id for s in ctx["shops"]]),
-                                                 "page_title": "New Transfer"})
+    from ..services.stock_requests import head_office_shop, is_head_office_user
+    if is_head_office_user(user):      # head office mostly sends from its own warehouse
+        ctx["shop_id"] = head_office_shop(db).id
+    free = {s.id: {pid: round(q, 3) for pid, q in available_map(db, s.id).items() if q > 1e-9} for s in ctx["shops"]}
+    return render(request, "transfer_new.html", {"user": user, **ctx, "free": free,
+                                                 "prods": [{"id": p.id, "name": p.name, "sku": p.sku} for p in products],
+                                                 "page_title": "Move stock"})
 
 
 @router.post("/transfers/new")
 async def transfer_create(request: Request, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
     """A user tied to one shop sends only from it, to any other shop."""
+    from ..services import supply
     form = await request.form()
     lines = parse_lines_json(form.get("lines"))
     src = posted_shop_id(request, db, user, form.get("from_shop"), stock=True)
     to_raw = str(form.get("to_shop") or "")
-    dest = db.get(Shop, int(to_raw)) if to_raw.isascii() and to_raw.isdigit() else None
-    if not dest or not dest.active or dest.id == src:
-        raise HTTPException(400, "Pick a different shop to send the goods to.")
-    if not lines:
-        raise HTTPException(400, "Add at least one product to the transfer.")
-    dst = dest.id
-    tr = Transfer(number=next_number(db, Transfer, "TRF"),
-                  from_shop=src, to_shop=dst, created_by=user.id,
-                  note=form.get("note", ""))
-    with txn() as t:
-        db.add(tr)
-        db.flush()
-        total = 0.0
-        # stock already on its way out of the shop is promised elsewhere
-        from ..services.stock_requests import available_map
-        qty_map = available_map(db, src)
-        for ln in lines:
-            pid = int(ln["product_id"])
-            q = float(ln["qty"])
-            have = qty_map.get(pid, 0.0)
-            if q <= 0 or q > have + 1e-6:
-                p = db.get(Product, pid)
-                raise HTTPException(400, f"{p.name if p else pid}: only {max(have, 0):g} free to send "
-                                         f"at that shop (stock already on the way out is not counted)")
-            qty_map[pid] = have - q
-            p = db.get(Product, pid)
-            db.add(TransferLine(transfer_id=tr.id, product_id=pid, qty=q, unit_cost=p.cost))
-            total += q * p.cost
-        capture(db, tr, "insert", t)
+    try:
+        tr = supply.make_transfer(db, from_shop=src, to_shop=int(to_raw) if to_raw.isascii() and to_raw.isdigit() else 0,
+                                  lines=lines, user_id=user.id, note=form.get("note", ""),
+                                  courier=form.get("courier", ""), courier_ref=form.get("courier_ref", ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(400, str(e)[:1].upper() + str(e)[1:] + ".")
     db.commit()
-    return redirect("/transfers")
+    return redirect(f"/transfers/{tr.id}?new=1")
+
+
+@router.get("/transfers/{tid}")
+def transfer_view(tid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    from ..services import supply
+    tr = db.get(Transfer, tid)
+    if not tr:
+        raise HTTPException(404)
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    sh = supply.shipment_of(db, "transfer", tr.id)
+    lines = [{"l": l, "p": db.get(Product, l.product_id)} for l in db.execute(
+        select(TransferLine).where(TransferLine.transfer_id == tr.id).order_by(TransferLine.id)).scalars()]
+    base = str(request.base_url).rstrip("/")
+    from .. import config
+    base = str((config.load_config().get("tracking") or {}).get("public_url") or "").strip().rstrip("/") or base
+    to = shops.get(tr.to_shop)
+    link = f"{base}/track/{sh.code}" if sh else ""
+    return render(request, "transfer_view.html", {
+        "user": user, "tr": tr, "shops": shops, "sh": sh, "lines": lines, "link": link,
+        "steps": supply.timeline(db, sh) if sh else [],
+        "wa": supply.whatsapp(to.phone, supply.share_text(sh, link)) if sh and to and to.phone else "",
+        "can_receive": _may_receive(db, user, tr),
+        "can_send": tr.status == "in_transit" and may_use_shop(user, tr.from_shop) and auth.has_perm(user, "transfers"),
+        "page_title": f"Stock move {tr.number}"})
 
 
 @router.post("/transfers/{tid}/receive")
-def transfer_receive(tid: int, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+async def transfer_receive(tid: int, request: Request, user=Depends(auth.require_user),
+                           db: Session = Depends(get_main_session)):
+    """The shop the goods arrive at counts and checks them, then takes them in."""
+    from ..services import supply
+    from ..services.stock_requests import is_ho_shop
     tr = db.get(Transfer, tid)
     if not tr or tr.status != "in_transit":
-        raise HTTPException(400, "not in transit")
-    require_shop(user, tr.to_shop)     # the shop the goods arrive at confirms them
-    from ..services.stock_requests import receive_transfer
+        raise HTTPException(400, "This parcel is not on its way.")
+    if not _may_receive(db, user, tr):  # the shop the goods arrive at checks them
+        raise HTTPException(403, "The shop the parcel goes to receives and checks it.")
+    form = await request.form()
+    ok = {int(k[3:]): v for k, v in form.items() if k.startswith("ok_") and k[3:].isdigit()}
     try:
-        receive_transfer(db, tr)
+        order = db.get(SalesOrder, tr.order_id) if tr.order_id else None
+        if order is not None and order.shop_id == tr.to_shop and is_ho_shop(db, tr.from_shop):
+            # an order's parcel from head office: a damaged one goes back to be made again
+            from ..services.quality import receive_parcel
+            sent = {l.product_id: l.qty for l in db.execute(select(TransferLine).where(TransferLine.transfer_id == tr.id)).scalars()}
+            bad = any(float(ok.get(pid, q) or 0) < q - 1e-9 for pid, q in sent.items())
+            receive_parcel(db, order, intact=not bad, reason=form.get("note", ""), user_id=user.id)
+        else:
+            supply.receive_checked(db, tr, ok, note=form.get("note", ""), user_id=user.id,
+                                   by=user.full_name or user.username)
     except ValueError as e:
         db.rollback()
-        raise HTTPException(409, str(e))
+        raise HTTPException(409, str(e)[:1].upper() + str(e)[1:] + ".")
     db.commit()
-    return redirect("/transfers")
+    back = str(form.get("back") or "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else f"/transfers/{tr.id}")
 
 # ---------------------------------------------------------------- freelancers
 @router.get("/freelancers")

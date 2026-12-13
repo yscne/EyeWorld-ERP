@@ -69,6 +69,7 @@ def receive_grn(
         session.add(grn)
         session.flush()
         goods_total = 0.0
+        stock_part: dict[int, float] = {}   # not bought for a shop's request
         for ln in lines:
             p = session.get(Product, ln["product_id"])
             qty = float(ln["qty"])
@@ -102,10 +103,14 @@ def receive_grn(
                         grn_id=grn.id, cost=cost,
                     ))
             left = qty
+            for_requests = 0.0
             for pl in po_lines:
                 take = min(left, max(float(pl.qty or 0.0) - float(pl.received_qty or 0.0), 0.0))
                 pl.received_qty = float(pl.received_qty or 0.0) + take
                 left -= take
+                if pl.request_line_id:
+                    for_requests += take
+            stock_part[ln["product_id"]] = stock_part.get(ln["product_id"], 0.0) + qty - for_requests
             goods_total += qty * cost
         grn.total = round(goods_total, 2)
         session.flush()  # pending moves must be queryable for costing below
@@ -200,6 +205,9 @@ def receive_grn(
         from . import backorders as bo_svc
         bo_svc.fulfil_from_grn(session, grn, when=when)
         capture(session, grn, "insert", t)
+        from . import supply
+        if supply.is_ho(session, shop_id):
+            supply.on_receipt(session, grn, stock_part, t)
     return grn
 
 

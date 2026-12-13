@@ -280,19 +280,18 @@ SIDEBAR_SECTIONS = {
     # buys from suppliers and moves stock between shops.
     "head_office": [
         {"title": "Head Office", "subs": [
-            {"title": "Requests", "items": [
+            {"title": "Every day", "items": [
                 {"path": "/head-office", "label": "Head Office"},
-                {"path": "/returns", "label": "Material Returns"},
-                {"path": "/dashboard", "label": "Dashboard"},
-                {"path": "/transfers", "label": "Transfers"},
+                {"path": "/head-office/buy", "label": "Buy from a Supplier"},
+                {"path": "/transfers", "label": "Stock Moves"},
+                {"path": "/returns", "label": "Returns from Shops"},
+                {"path": "/track", "label": "Track a Parcel"},
             ]},
             {"title": "Buying", "items": [
                 {"path": "/purchasing", "label": "Purchase Orders"},
-                {"path": "/purchasing/new", "label": "New Purchase Order"},
                 {"path": "/purchasing/grns", "label": "Goods Receipts"},
                 {"path": "/suppliers", "label": "Suppliers"},
                 {"path": "/reorder", "label": "Reorder Suggestions"},
-                {"path": "/backorders", "label": "Backorders"},
             ]},
             {"title": "Stock", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
@@ -405,6 +404,14 @@ SIDEBAR_SECTIONS = {
                 {"path": "/crm/recalls", "label": "Recall Due List"},
                 {"path": "/appointments", "label": "Appointments"},
                 {"path": "/appointments/day", "label": "Appointment Diary"},
+            ]},
+        ]},
+    ],
+    "doctor": [
+        {"title": "Clinic", "subs": [
+            {"title": "Eye Care", "items": [
+                {"path": "/exams", "label": "Test Records"},
+                {"path": "/customers", "label": "All Patients"},
             ]},
         ]},
     ],
@@ -537,6 +544,9 @@ SIDEBAR_LAYOUT: list[dict] = [
 # A role whose pinned screens differ from the shared Core list. The rest of
 # that role's Core screens move to the top of the Clinic & Service section.
 PINNED_FOR: dict[str, list[tuple[str, str]]] = {
+    "doctor": [("/exams", "file-text"), ("/customers", "users")],
+    "head_office": [("/head-office", "home"), ("/head-office/buy", "cart"), ("/transfers", "swap"),
+                    ("/inventory", "box"), ("/track", "truck")],
     "optometrist": [("/dashboard", "home"), ("/exams/new", "eye"), ("/exams", "file-text"), ("/customers", "users"),
                     ("/customers/new", "user-plus")],
 }
@@ -648,9 +658,11 @@ PAGE_HELP: dict[str, str] = {
     "/purchasing/invoices": "Supplier bills with 3-way match and variances.",
     "/suppliers": "Supplier master data and balances.",
     "/transfers": "Move stock between shops; receive on the other side.",
-    "/head-office": "Every shop's stock requests: send from another shop, order from a supplier, or move stock.",
+    "/head-office": "Buy, check and send stock to the shops and franchises, and follow every parcel.",
+    "/head-office/buy": "Order from a supplier, for head office stock or for one shop. Everything is checked at head office first.",
+    "/track": "Find a parcel by its tracking code.",
     "/stock-requests": "Ask the head office for stock; follow each request until it arrives.",
-    "/customers": "Customer master: contacts, loyalty, purchase history.",
+    "/customers": "Every patient on file: search by name, phone or MRD number of anyone on the account.",
     "/customers-duplicates": "Merge accidental duplicate customer records.",
     "/crm/recalls": "Customers due for a follow-up or re-check.",
     "/returns": "Give back ordered goods that are damaged, wrong or not needed; head office decides what happens to them.",

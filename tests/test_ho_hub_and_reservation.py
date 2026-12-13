@@ -70,6 +70,14 @@ def test_head_office_receives_and_sends_stock_on_to_a_shop():
         assert po.shop_id == ho_id
     assert ho.post(f"/purchasing/grn/{po.id}", follow_redirects=False, data={
         "lines": json.dumps([{"product_id": pid, "qty": 4, "unit_cost": 30}])}).status_code == 303
+    # nothing can be given out before it is checked
+    r = ho.post("/transfers/new", follow_redirects=False, data={
+        "from_shop": str(ho_id), "to_shop": "2", "lines": json.dumps([{"product_id": pid, "qty": 3}])})
+    assert r.status_code == 400 and "only 0 of" in r.text
+    from optiflow.models import StockCheck
+    with _db() as db:
+        sc = db.execute(select(StockCheck).where(StockCheck.product_id == pid)).scalars().one()
+    assert ho.post(f"/head-office/checks/{sc.id}", data={"result": "pass"}, follow_redirects=False).status_code == 303
     # ...and gives it to shop 2, and moves stock between shops
     r = ho.post("/transfers/new", follow_redirects=False, data={
         "from_shop": str(ho_id), "to_shop": "2", "lines": json.dumps([{"product_id": pid, "qty": 3}])})
@@ -97,7 +105,7 @@ def test_a_frame_on_an_order_is_held_until_delivered_or_cancelled():
         ho = _head_office()
         r = ho.post("/transfers/new", data={"from_shop": "1", "to_shop": "2",
                                             "lines": json.dumps([{"product_id": pid, "qty": 1}])})
-        assert r.status_code == 400 and "only 0 free" in r.text
+        assert r.status_code == 400 and "only 0 of" in r.text
         # a second order for it cannot hold it too: it asks head office instead
         o2 = _order(_post_order(shop, shop_id="1", lines=json.dumps([
             {"product_id": pid, "qty": 1, "unit_price": 2000}])))

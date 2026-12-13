@@ -91,7 +91,7 @@ def person(session: Session, form) -> tuple[Customer, Patient]:
             new = raw_p == "new"
             cust = cust_svc.quick_create(session, phone=form.get("phone"), name=name,
                                          birth_date=None if new else born, gender="" if new else gender,
-                                         place=form.get("place", ""))
+                                         place=form.get("place", ""), holder_is_patient=not new)
             if not new:
                 return cust, _fill_gaps(session, cust_svc.holder_patient(session, cust), born, gender)
     else:
@@ -169,6 +169,7 @@ def exam_visit(session: Session, exam: EyeExam, *, user_id: int | None) -> Visit
 def register(session: Session, form, *, shop_id: int, user_id: int | None) -> Visit:
     """Find or add the customer and patient, and put them in the queue."""
     cust, patient = person(session, form)
+    check_details(cust, patient)
     waiting = session.execute(select(Visit).where(Visit.patient_id == patient.id, Visit.shop_id == shop_id,
                                                   Visit.stage.in_(("test", "doctor", "shop")))).scalars().first()
     if waiting:
@@ -234,8 +235,57 @@ def doctor_done(session: Session, visit: Visit, form) -> None:
         if exam and visit.doctor_id:
             exam.doctor_id = visit.doctor_id
             capture(session, exam, "update", t)
+        if rx:  # the same findings on the prescription itself
+            rx.doctor_id, rx.diagnosis, rx.advice = visit.doctor_id, visit.diagnosis, visit.advice
+            rx.prescribed_at = datetime.utcnow()
+            session.flush()
+            capture(session, rx, "update", t)
         visit.stage = "done" if form.get("next") == "done" else "shop"
         _save(session, visit, t)
+
+
+REVIEW_MONTHS = (3, 6, 12, 24)
+
+
+def prescribe(session: Session, exam: EyeExam, form) -> Prescription:
+    """The doctor's prescription written on an eye test: final power (the
+    test keeps what was measured), diagnosis, advice and when to come back.
+    The patient's waiting visit moves on to the shop."""
+    if any(v is not None for k, v in read_power(form).items() if k in POWER):
+        power = read_power(form)
+    else:
+        raise ValueError("enter the power to prescribe")
+    doctor_id = _doctor_id(session, form.get("doctor_id"))
+    any_doctor = session.execute(select(Doctor.id).where(Doctor.active == True,  # noqa: E712
+                                                         Doctor.speciality == "ophthalmologist")).first()
+    if any_doctor and not doctor_id:
+        raise ValueError("pick the doctor writing the prescription")
+    diagnosis = " ".join(str(form.get("diagnosis") or "").split())[:300]
+    advice = str(form.get("advice") or "").strip()[:1000]
+    raw_review = str(form.get("review_months") or "")
+    with txn() as t:
+        rx = clinical.prescription_of(session, exam.id)
+        if rx is None:
+            rx = clinical._prescribe(session, exam, session.get(Customer, exam.customer_id))
+        for exam_field, rx_field in POWER.items():
+            setattr(rx, rx_field, power[exam_field])
+        rx.doctor_id, rx.diagnosis, rx.advice = doctor_id, diagnosis, advice
+        rx.prescribed_at = datetime.utcnow()
+        session.flush()
+        capture(session, rx, "update", t)
+        exam.doctor_id = doctor_id
+        if raw_review.isdigit() and int(raw_review) in REVIEW_MONTHS:
+            exam.recall_date = clinical.months_after(datetime.utcnow(), int(raw_review))
+        session.flush()
+        capture(session, exam, "update", t)
+        visit = session.execute(select(Visit).where(Visit.exam_id == exam.id)
+                                .order_by(Visit.id.desc())).scalars().first()
+        if visit and visit.stage in ("test", "doctor", "shop"):
+            visit.prescription_id = rx.id
+            visit.doctor_id, visit.diagnosis, visit.advice = doctor_id, diagnosis, advice
+            visit.stage = "done" if form.get("next") == "done" else "shop"
+            _save(session, visit, t)
+    return rx
 
 
 def move(session: Session, visit: Visit, stage: str) -> None:

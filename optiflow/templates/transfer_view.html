@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<p class="muted small"><a href="/transfers">← Stock moves</a> · {{ shops[tr.from_shop].name if tr.from_shop in shops }} → <b>{{ shops[tr.to_shop].name if tr.to_shop in shops }}</b>{% if tr.note %} · {{ tr.note }}{% endif %}</p>
+{% if request.query_params.get('new') and sh %}<div class="alert ok">Sent as <b class="mono">{{ sh.code }}</b>. Share the tracking link with {{ shops[tr.to_shop].name if tr.to_shop in shops }} so they can follow it.
+  {% if wa %}<a class="btn sm" href="{{ wa }}" target="_blank" rel="noopener">WhatsApp it</a>{% endif %}</div>{% endif %}
+<div class="grid cols-2">
+<div class="card">
+  <h3>Parcel {% if sh %}<span class="mono">{{ sh.code }}</span>{% endif %}</h3>
+  {% if sh %}
+  <ol class="trk-steps">{% for st in steps %}<li><b>{{ st.label }}</b> <span class="muted small">{{ st.at.strftime('%d/%m/%Y %H:%M') }}{% if st.note %} · {{ st.note }}{% endif %}</span></li>{% endfor %}</ol>
+  {% if sh.problem %}<p class="warn-txt small"><b>Reported on arrival:</b> {{ sh.problem }}</p>{% endif %}
+  <p class="small">Tracking link: <a href="{{ link }}" target="_blank">{{ link }}</a> <button type="button" class="btn sm ghost" data-copy="{{ link }}">Copy</button>{% if wa %} <a class="btn sm ghost" href="{{ wa }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}</p>
+  {% if can_send %}
+  <form method="post" action="/head-office/shipments/{{ sh.id }}/courier" class="form-row mt" autocomplete="off">
+    <input type="hidden" name="back" value="/transfers/{{ tr.id }}">
+    <div class="field"><label>Courier</label><input name="courier" value="{{ sh.courier }}" maxlength="60" list="couriers"></div>
+    <div class="field"><label>Courier's tracking no.</label><input name="courier_ref" value="{{ sh.courier_ref }}" maxlength="80"></div>
+    <div class="field" style="align-self:end"><button class="btn sm {{ '' if sh.status == 'packed' else 'secondary' }}">{{ 'Handed to courier' if sh.status == 'packed' else 'Save' }}</button></div>
+  </form>
+  <datalist id="couriers"><option>DTDC</option><option>Professional Couriers</option><option>Blue Dart</option><option>Delhivery</option><option>India Post</option><option>ST Courier</option><option>Our own staff</option></datalist>
+  {% endif %}
+  {% else %}<p class="muted">Sent before parcels had tracking codes.</p>{% endif %}
+</div>
+<div class="card" id="receive">
+  <h3>{{ 'Receive and check' if can_receive else 'Goods' }}</h3>
+  {% if can_receive %}
+  <form method="post" action="/transfers/{{ tr.id }}/receive" autocomplete="off" id="rcvForm">
+    <p class="muted small">Count everything and look it over. Change the number if some arrived damaged or are missing.</p>
+    <table class="tbl"><thead><tr><th>Product</th><th class="num">Sent</th><th class="num">Arrived fine</th></tr></thead><tbody>
+    {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.l.qty }}</td>
+      <td class="num"><input type="number" name="ok_{{ x.l.product_id }}" min="0" max="{{ '%g' % x.l.qty }}" step="1" value="{{ '%g' % x.l.qty }}" data-sent="{{ '%g' % x.l.qty }}" style="width:80px" aria-label="How many of {{ x.p.name if x.p }} arrived fine"></td></tr>{% endfor %}
+    </tbody></table>
+    <div class="field mt" id="rcvWhy" hidden><label>What is wrong? *</label><input name="note" maxlength="300" placeholder="e.g. 1 frame cracked, box crushed"></div>
+    <div class="actions mt"><button class="btn" id="rcvBtn">All arrived fine — receive</button></div>
+  </form>
+  {% else %}
+  <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th></tr></thead><tbody>
+  {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.l.qty }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if tr.status == 'in_transit' %}<p class="muted small mt">{{ shops[tr.to_shop].name if tr.to_shop in shops }} receives and checks it when it arrives.</p>{% endif %}
+  {% endif %}
+</div>
+</div>
+<script>
+(function () {
+  const f = document.getElementById('rcvForm');
+  if (f) {
+    const why = document.getElementById('rcvWhy'), btn = document.getElementById('rcvBtn'), inp = why.querySelector('input');
+    const sync = () => {
+      const short = [...f.querySelectorAll('input[data-sent]')].some(i => +i.value < +i.dataset.sent);
+      why.hidden = !short; inp.required = short;
+      btn.textContent = short ? 'Receive and report the problem' : 'All arrived fine — receive';
+    };
+    f.querySelectorAll('input[data-sent]').forEach(i => i.addEventListener('input', sync));
+  }
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; } catch (e) { prompt('Copy the link', b.dataset.copy); }
+  }));
+})();
+</script>
+{% endblock %}

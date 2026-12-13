@@ -78,7 +78,7 @@ def test_every_menu_entry_opens(role):
     client = _login(f"menu_{role}", role, shop_id=None if role == "head_office" else 1)
     page = client.get("/dashboard").text
     paths = set(re.findall(r'"path": "(/[^"]*)"', page)) | set(re.findall(r'"hub": "(/[^"]*)"', page))
-    assert len(paths) > 5
+    assert len(paths) >= (2 if role == "doctor" else 6)  # the doctor needs only two screens
     assert {p: s for p in paths if (s := client.get(p).status_code) != 200} == {}
 
 

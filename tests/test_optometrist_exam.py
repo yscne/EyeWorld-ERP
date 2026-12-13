@@ -141,3 +141,25 @@ def test_optometrist_menu_pins_only_what_they_use():
     assert "/pos" not in every and "/sales" not in every
     assert "/visits" in every and "/prescriptions" in every  # still reachable, just not pinned
     assert "/pos" in [i["path"] for s in SIDEBAR["manager"] if s["pinned"] for i in s["items"]]
+
+
+def test_every_new_patient_needs_dob_gender_and_place():
+    client = _login("examopt8", "manager")
+    base = {"shop_id": "1", "phone": "9847099911", "name": "Visit New"}
+    r = client.post("/visits", data=base)
+    assert r.status_code == 409 and "date of birth, gender and place" in r.text
+    r = client.post("/customers/new", data={"name": "Page New", "phone": "9847099912"})
+    assert r.status_code == 400 and "date of birth" in r.text
+    r = client.post("/api/customers/quick", data={"name": "Popup New", "phone": "9847099913", "place": "Kochi"})
+    assert r.status_code == 409 and "date of birth and gender" in r.text
+    ok = client.post("/visits", data={**base, "birth_date": "02/03/1988", "gender": "m", "place": "Aluva"},
+                     follow_redirects=False)
+    assert ok.status_code == 303, ok.text
+    with _db() as db:
+        cid = db.execute(select(Customer.id).where(Customer.phone == "9847099911")).scalar_one()
+    r = client.post(f"/api/customers/{cid}/patients", data={"name": "Kid", "relation": "child"})
+    assert r.status_code == 409 and "date of birth and gender" in r.text
+    # a typed customer on a sales order is refused without them, pointing to + New customer
+    r = client.post("/orders/new", data={"customer_name": "Typed", "customer_phone": "9847099914",
+                                         "lines": '[{"product_id": 1, "qty": 1, "unit_price": 100}]'})
+    assert r.status_code == 409 and "New customer" in r.text

@@ -3,23 +3,28 @@
 {% from "_qc.html" import outward_form, rx_cell %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  <a class="btn sm secondary" href="/transfers/new">Move stock between shops</a>
-  <a class="btn sm secondary" href="/purchasing/new">New purchase order</a>
+  <span class="ho-actions">
+    <a class="btn sm" href="/head-office/buy">Buy from a supplier</a>
+    <a class="btn sm secondary" href="/transfers/new">Move stock</a>
+    <a class="btn sm secondary" href="/head-office/franchise-supply/new">Send to a franchise</a>
+  </span>
 </h1>
+<datalist id="couriers"><option>DTDC</option><option>Professional Couriers</option><option>Blue Dart</option><option>Delhivery</option><option>India Post</option><option>ST Courier</option><option>Our own staff</option><option>KSRTC parcel</option></datalist>
 
-<p class="muted small">Head office warehouse: <b>{{ ho.name }}</b> <span class="mono">{{ ho.code }}</span>. It buys, checks, makes up glasses and sends stock to the shops; it never sells.</p>
-<nav class="ho-tabs" aria-label="Sections">
-  <a href="#waiting" class="ho-tab">Waiting <b>{{ open_rows|length }}</b></a>
-  <a href="#at-ho" class="ho-tab">At head office <b>{{ at_ho_rows|length }}</b></a>
-  <a href="#lab" class="ho-tab">Lab <b>{{ lab_rows|length }}</b></a>
-  <a href="#on-the-way" class="ho-tab">On the way <b>{{ way_rows|length + moving|length }}</b></a>
-  {% if cancel_rows %}<a href="#cancellations" class="ho-tab">Cancellations <b>{{ cancel_rows|length }}</b></a>{% endif %}
-  <a href="#done" class="ho-tab">Done</a>
+<nav class="ho-tabs" role="tablist" aria-label="Head office work">
+  <button type="button" class="ho-tab" data-tab="requests">Shop requests <b>{{ open_rows|length }}</b></button>
+  <button type="button" class="ho-tab" data-tab="incoming">Coming in <b>{{ incoming|length }}</b></button>
+  <button type="button" class="ho-tab" data-tab="receiving">To check <b>{{ checks|length + at_ho_rows|length }}</b></button>
+  <button type="button" class="ho-tab" data-tab="lab">Lab <b>{{ lab_rows|length }}</b></button>
+  <button type="button" class="ho-tab" data-tab="outgoing">Parcels out <b>{{ outgoing|length }}</b></button>
+  <button type="button" class="ho-tab" data-tab="stock">Stock</button>
+  <button type="button" class="ho-tab" data-tab="franchises">Franchises <b>{{ franchises|selectattr('active')|list|length }}</b></button>
+  {% if cancel_rows %}<button type="button" class="ho-tab" data-tab="cancellations">Cancellations <b>{{ cancel_rows|length }}</b></button>{% endif %}
+  <button type="button" class="ho-tab" data-tab="done">Done</button>
   <a href="/returns" class="ho-tab">Returns from shops <b>{{ returns_waiting }}</b></a>
 </nav>
-
-<section id="waiting">
-<h2 class="ho-h">Waiting for you</h2>
+<section id="requests" class="ho-pane" data-n="{{ open_rows|length }}">
+<p class="muted small ho-lead">What the shops asked for. Send it from a shop or head office stock, or buy it from a supplier: bought goods come to head office, are checked, then sent on.</p>
 {% if open_rows|length > 1 and suppliers %}
 <form method="post" action="/head-office/order-together" class="card ho-together" id="togetherForm" autocomplete="off">
   <b>Order several together</b> <span class="muted small">— tick the requests below, then send them to one supplier on one purchase order. The goods come to head office.</span>
@@ -44,6 +49,8 @@
         <option value="{{ s.id }}"{% if s.id == pref %} selected{% endif %}{% if s.id not in x.can_send %} disabled{% endif %}>{{ s.code }} · {{ s.name }}{% if s.id not in x.can_send %} — not enough{% endif %}</option>
         {% endfor %}
       </select>
+      <input name="courier" maxlength="60" placeholder="Courier (optional)" aria-label="Courier" list="couriers">
+      <input name="courier_ref" maxlength="80" placeholder="Courier's tracking no." aria-label="Courier's tracking number">
       <button class="btn primary sm" formaction="/head-office/requests/{{ r.id }}/send"{% if not x.can_send %} disabled title="No shop has all of it free to send"{% endif %}>Send</button>
     </div>
     <div class="req-do-row">
@@ -69,15 +76,72 @@
 {% endfor %}
 </section>
 
-<section id="at-ho">
-<h2 class="ho-h">At head office</h2>
-<p class="muted small">Goods from suppliers wait here for their check. Checked goods for glasses go to the lab; the rest can be sent to the shop.</p>
+
+<section id="incoming" class="ho-pane" data-n="0">
+<p class="muted small ho-lead">Purchase orders on their way to head office, soonest first. When the goods arrive, press <b>Goods arrived</b>: they then wait under <b>To check</b>.</p>
+{% for x in incoming %}{% set po = x.po %}
+<article class="card ho-po{% if bought and bought == po.id|string %} ho-new{% endif %}">
+  <header class="lbl-row"><span><b class="mono">{{ po.number }}</b> · {{ x.supplier }}
+    {% if po.status == 'partial' %} <span class="badge info">part arrived</span>{% endif %}
+    {% if x.late %} <span class="badge warn">late</span>{% endif %}</span>
+    <span class="muted small">{% if po.expected_date %}expected <b>{{ po.expected_date.strftime('%d/%m/%Y') }}</b>{% else %}no date given{% endif %}</span></header>
+  <p class="small">For: {% for r in x.reqs %}<b>{{ all_shops[r.shop_id].name if r.shop_id in all_shops else r.shop_id }}</b> <span class="mono muted">{{ r.number }}</span>{% if not loop.last %}, {% endif %}{% else %}<b>head office stock</b>{% endfor %}</p>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Product</th><th class="num">Ordered</th><th class="num">Arrived</th><th class="num">Cost each</th></tr></thead><tbody>
+  {% for l in x.lines %}<tr><td>{{ l.p.name if l.p else l.l.product_id }} <span class="muted small mono">{{ l.p.sku if l.p }}</span></td>
+    <td class="num">{{ '%g' % l.l.qty }}</td><td class="num">{{ '%g' % (l.l.received_qty or 0) }}</td><td class="num">{{ l.l.unit_cost|inr }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <div class="req-do">
+    <form method="post" action="/head-office/po/{{ po.id }}/receive" data-confirm="Everything still due on {{ po.number }} arrived at head office?">
+      <div class="req-do-row"><span class="req-do-what">At head office</span><button class="btn primary sm">Goods arrived</button>
+      <a class="small" href="/purchasing/{{ po.id }}">Only part came? Receive it here</a></div></form>
+    <form method="post" action="/head-office/po/{{ po.id }}/tracking" autocomplete="off">
+      <div class="req-do-row"><span class="req-do-what">Delivery details</span>
+        <input type="date" name="expected" aria-label="Expected delivery" value="{{ po.expected_date.strftime('%Y-%m-%d') if po.expected_date else '' }}">
+        <input name="tracking" maxlength="80" placeholder="Supplier's tracking no." aria-label="Supplier's tracking number" value="{{ po.tracking_no or '' }}">
+        <button class="btn secondary sm">Save{{ ' and tell the shop' if x.reqs }}</button>
+        {% if x.wa %}<a class="btn secondary sm" href="{{ x.wa }}" target="_blank" rel="noopener">WhatsApp the shop</a>{% endif %}</div></form>
+  </div>
+</article>
+{% else %}
+<div class="card"><div class="empty">Nothing on its way to head office. <a href="/head-office/buy">Buy from a supplier</a>.</div></div>
+{% endfor %}
+</section>
+
+<section id="receiving" class="ho-pane" data-n="{{ checks|length + at_ho_rows|length }}">
+<p class="muted small ho-lead">Every delivery is checked before it can be given out. Count it and look it over: what is not fine goes back to the supplier, with a replacement ordered if you like.</p>
+{% if checks %}
+<div class="card">
+  <h3>For head office stock</h3>
+  {% for x in checks %}{% set c = x.c %}
+  <form method="post" action="/head-office/checks/{{ c.id }}" class="ho-check" autocomplete="off">
+    <div class="ho-check-what"><b>{{ x.p.name if x.p else c.product_id }}</b> <span class="muted small mono">{{ x.p.sku if x.p }}</span>
+      <div class="muted small">{{ '%g' % c.qty }} arrived{% if x.grn %} on {{ x.grn.number }}, {{ x.grn.received_date.strftime('%d/%m/%Y') }}{% endif %}{% if x.supplier %} from {{ x.supplier.name }}{% endif %}</div></div>
+    <div class="ho-check-do">
+      <button class="btn primary sm" name="result" value="pass">All {{ '%g' % c.qty }} fine</button>
+      <details class="ho-fail"><summary class="btn secondary sm">Some are not fine</summary>
+        <div class="ho-fail-row">
+          <label class="small">Fine <input type="number" name="ok_qty" min="0" max="{{ '%g' % c.qty }}" step="1" value="{{ '%g' % (c.qty - 1) }}" class="ho-num" aria-label="How many are fine"></label>
+          <select name="return_reason" aria-label="What is wrong">{% for group, opts in return_reasons[:2] %}<optgroup label="{{ group }}">{% for code, label in opts %}<option value="{{ code }}"{% if code == 'defect' %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+          <input name="reason" maxlength="300" placeholder="What is wrong *" aria-label="Details of what is wrong">
+          <label class="check small"><input type="checkbox" name="replace" value="1" checked> Order a replacement</label>
+          <button class="btn secondary sm danger-txt" name="result" value="part">Save; the rest go back to the supplier</button>
+        </div>
+      </details>
+    </div>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+{% if at_ho_rows %}<h3 class="ho-sub">For the shops</h3>{% endif %}
 {% for x in at_ho_rows %}
 {% call(x) req_card(x, all_shops, labels) %}
   {% set r = x.req %}
   {% if x.qc == 'passed' %}
   <div class="req-do"><div class="req-do-row"><span class="badge ok">Checked</span>
-    {% if not x.why_not %}<form method="post" action="/head-office/requests/{{ r.id }}/dispatch" class="inline-form"><button class="btn primary sm">Send to {{ all_shops[r.shop_id].name if r.shop_id in all_shops else 'the shop' }}</button></form>
+    {% if not x.why_not %}<form method="post" action="/head-office/requests/{{ r.id }}/dispatch" class="inline-form ho-send" autocomplete="off">
+      <input name="courier" maxlength="60" placeholder="Courier (optional)" aria-label="Courier" list="couriers">
+      <input name="courier_ref" maxlength="80" placeholder="Courier's tracking no." aria-label="Courier's tracking number">
+      <button class="btn primary sm">Send to {{ all_shops[r.shop_id].name if r.shop_id in all_shops else 'the shop' }}</button></form>
     {% else %}<span class="muted small">{{ x.why_not[:1]|upper }}{{ x.why_not[1:] }}.</span>{% endif %}</div></div>
   {% else %}
   <form method="post" action="/head-office/requests/{{ r.id }}/check" class="req-do qc-form" autocomplete="off">
@@ -100,13 +164,10 @@
   </form>
   {% endif %}
 {% endcall %}
-{% else %}
-<div class="card"><div class="empty">Nothing waiting at head office.</div></div>
 {% endfor %}
+{% if not checks and not at_ho_rows %}<div class="card"><div class="empty">Nothing waiting for its check.</div></div>{% endif %}
 </section>
-
-<section id="lab">
-<h2 class="ho-h">Lab</h2>
+<section id="lab" class="ho-pane" data-n="{{ lab_rows|length }}">
 <p class="muted small">Glasses made at head office. When the lab has fitted them, they get their final check here before they go to the shop.</p>
 {% for x in lab_rows %}{% set j = x.job %}
 <article class="card ho-lab">
@@ -130,51 +191,77 @@
 {% endfor %}
 </section>
 
-<section id="on-the-way">
-<h2 class="ho-h">On the way</h2>
-<p class="muted small">Purchase orders on their way to head office, and goods on their way to the shops. The shop receives the goods when they arrive; the request is then done.</p>
-{% for x in way_rows %}
-{% call(x) req_card(x, all_shops, labels) %}
-  {% if x.po and x.po.status in ('submitted', 'partial') and x.po.shop_id == ho.id %}
-  <form method="post" action="/head-office/po/{{ x.po.id }}/receive" class="req-do" data-confirm="Everything still due on {{ x.po.number }} arrived at head office?">
-    <div class="req-do-row"><span class="req-do-what">At head office</span><button class="btn primary sm">Goods arrived — receive at head office</button></div></form>
-  {% endif %}
-  {% if x.po and x.po.status in ('submitted', 'partial') %}
-  <form method="post" action="/head-office/po/{{ x.po.id }}/tracking" class="req-do" autocomplete="off">
-    <div class="req-do-row">
-      <span class="req-do-what">Delivery details</span>
-      <input type="date" name="expected" aria-label="Expected delivery" title="Expected delivery"
-             value="{{ x.po.expected_date.strftime('%Y-%m-%d') if x.po.expected_date else '' }}">
-      <input name="tracking" maxlength="80" placeholder="Tracking no." aria-label="Tracking number" value="{{ x.po.tracking_no or '' }}">
-      <button class="btn secondary sm">Update and tell the shop</button>
-      {% if x.wa %}<a class="btn secondary sm" href="{{ x.wa }}" target="_blank" rel="noopener">WhatsApp the shop</a>
-      {% else %}<span class="muted small">Add the shop's phone under Shops to WhatsApp it.</span>{% endif %}
+
+<section id="outgoing" class="ho-pane" data-n="0">
+<p class="muted small ho-lead">Every parcel on its way, to the shops and to franchises. Each has a tracking code; send its link to the shop or franchise so they can see where it is. Shops receive and check parcels themselves; a franchise confirms on its link.</p>
+{% for x in outgoing %}{% set sh = x.sh %}
+<article class="card ho-parcel">
+  <header class="lbl-row"><span><b class="mono">{{ sh.code }}</b> · {{ sh.from_name }} → <b>{{ sh.to_name }}</b>
+    {% if sh.kind == 'franchise' %}<span class="badge info">franchise</span>{% endif %}
+    <span class="badge {{ 'warn' if sh.status == 'packed' else 'info' }}">{{ 'Packed, not handed over' if sh.status == 'packed' else 'On the way' }}</span></span>
+    <span class="muted small mono">{{ x.ref }} · {{ sh.created_at.strftime('%d/%m/%Y') }}</span></header>
+  <p class="small">{% for p, q in x.goods %}{{ '%g' % q }} × {{ p.name if p else '?' }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <form method="post" action="/head-office/shipments/{{ sh.id }}/courier" class="req-do" autocomplete="off">
+    <input type="hidden" name="back" value="/head-office#outgoing">
+    <div class="req-do-row ho-courier">
+      <input name="courier" maxlength="60" placeholder="Courier" aria-label="Courier" list="couriers" value="{{ sh.courier }}">
+      <input name="courier_ref" maxlength="80" placeholder="Courier's tracking no." aria-label="Courier's tracking number" value="{{ sh.courier_ref }}">
+      <button class="btn {{ 'primary' if sh.status == 'packed' else 'secondary' }} sm">{{ 'Handed to courier' if sh.status == 'packed' else 'Save' }}</button>
+      <button type="button" class="btn secondary sm" data-copy="{{ x.link }}">Copy tracking link</button>
+      {% if x.wa %}<a class="btn secondary sm" href="{{ x.wa }}" target="_blank" rel="noopener">WhatsApp it</a>{% endif %}
+      {% if x.back %}<a class="small" href="{{ x.back }}">Bill and franchise</a>{% endif %}
     </div>
   </form>
-  {% endif %}
-{% endcall %}
+</article>
+{% else %}
+<div class="card"><div class="empty">No parcels on the way.</div></div>
 {% endfor %}
-{% set loose = moving | rejectattr('id', 'in', way_rows | map(attribute='req.transfer_id') | list) | list %}
-{% if loose %}
-<div class="card">
-  <h3>Stock moves on the way</h3>
-  <table class="tbl"><thead><tr><th>Transfer</th><th>From</th><th>To</th><th>Goods</th><th>Sent</th></tr></thead><tbody>
-  {% for t in loose %}
-  <tr><td class="mono">{{ t.number }}</td>
-      <td>{{ all_shops[t.from_shop].code if t.from_shop in all_shops else t.from_shop }}</td>
-      <td>{{ all_shops[t.to_shop].code if t.to_shop in all_shops else t.to_shop }}</td>
-      <td class="small">{{ tr_lines.get(t.id, [])|join(', ') }}</td>
-      <td class="muted small">{{ t.sent_at.strftime('%d/%m/%Y') }}</td></tr>
-  {% endfor %}
-  </tbody></table>
-</div>
-{% endif %}
-{% if not way_rows and not loose %}<div class="card"><div class="empty">Nothing on the way.</div></div>{% endif %}
 </section>
 
+<section id="stock" class="ho-pane" data-n="0">
+<p class="muted small ho-lead">What head office holds. <b>Free</b> can be sent to a shop or franchise; the rest waits for its check or is set aside for a shop's order.</p>
+<div class="card"><div class="tbl-wrap"><table class="tbl">
+  <thead><tr><th>Product</th><th class="num">In the warehouse</th><th class="num">Waiting for check</th><th class="num">Set aside for shops</th><th class="num">Free</th></tr></thead><tbody>
+  {% for g in goods %}<tr><td>{{ g.p.name }} <span class="muted small mono">{{ g.p.sku }}</span></td><td class="num">{{ '%g' % g.on }}</td>
+    <td class="num {{ 'warn-txt' if g.wait }}">{{ '%g' % g.wait if g.wait else '—' }}</td><td class="num">{{ '%g' % g.set_aside if g.set_aside else '—' }}</td>
+    <td class="num"><b>{{ '%g' % g.free }}</b></td></tr>
+  {% else %}<tr><td colspan="5" class="empty">Head office holds no stock yet. <a href="/head-office/buy">Buy from a supplier</a>.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+</section>
+
+<section id="franchises" class="ho-pane" data-n="0">
+<p class="muted small ho-lead">Franchises buy their stock from head office. Each parcel is billed at the price you set, with GST; record their payments to keep what they owe up to date.</p>
+<div class="card"><div class="tbl-wrap"><table class="tbl">
+  <thead><tr><th>Franchise</th><th>Place</th><th>Phone</th><th class="num">Markup</th><th class="num">Owes</th><th></th></tr></thead><tbody>
+  {% for f in franchises %}{% set b = balances.get(f.id, {}) %}
+  <tr{% if not f.active %} class="muted"{% endif %}><td><a href="/head-office/franchises/{{ f.id }}"><b>{{ f.name }}</b></a> <span class="mono muted small">{{ f.code }}</span>{% if not f.active %} <span class="badge muted">closed</span>{% endif %}</td>
+    <td>{{ f.place or '—' }}</td><td class="mono">{{ f.phone }}</td><td class="num">{{ '%g' % f.markup_pct }} %</td>
+    <td class="num"><b>{{ (b.owed or 0)|inr }}</b></td>
+    <td class="nowrap"><a class="btn sm ghost" href="/head-office/franchises/{{ f.id }}">Open</a>
+      {% if f.active %}<a class="btn sm secondary" href="/head-office/franchise-supply/new?franchise_id={{ f.id }}">Send stock</a>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No franchises yet. Add the first one below.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <details class="mt"{% if not franchises %} open{% endif %}><summary><b>+ Add a franchise</b></summary>
+  <form method="post" action="/head-office/franchises" class="mt" autocomplete="off">
+    <div class="form-row">
+      <div class="field"><label>Name *</label><input name="name" required maxlength="120"></div>
+      <div class="field"><label>Owner</label><input name="owner" maxlength="120"></div>
+      <div class="field"><label>Phone *</label><input name="phone" type="tel" required maxlength="40" inputmode="tel"></div>
+      <div class="field"><label>Place</label><input name="place" maxlength="80"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Address</label><input name="address" maxlength="300"></div>
+      <div class="field"><label>GSTIN</label><input name="gstin" maxlength="15" style="text-transform:uppercase"></div>
+      <div class="field"><label>State</label><input name="state" value="Kerala" maxlength="40"></div>
+      <div class="field"><label>Markup on cost %</label><input name="markup_pct" type="number" min="0" max="500" step="0.5" value="10"></div>
+    </div>
+    <input type="hidden" name="active" value="1">
+    <button class="btn">Add franchise</button>
+  </form></details>
+</div>
+</section>
 {% if cancel_rows %}
-<section id="cancellations">
-<h2 class="ho-h">Cancellations to approve</h2>
+<section id="cancellations" class="ho-pane" data-n="{{ cancel_rows|length }}">
 <p class="muted small">Shops ask before cancelling an order head office or the lab is already working on. Approving refunds what was paid, less any fee for lenses already cut, frees its stock and stops its requests.</p>
 {% for x in cancel_rows %}{% set o = x.order %}
 <article class="card">
@@ -195,11 +282,44 @@
 </section>
 {% endif %}
 
-<section id="done">
-<h2 class="ho-h">Done recently</h2>
+
+<section id="done" class="ho-pane" data-n="0">
+<h3 class="ho-sub">Parcels that arrived</h3>
+<div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tracking</th><th>To</th><th>Goods</th><th>Received</th><th>Reported</th></tr></thead><tbody>
+{% for x in arrived %}{% set sh = x.sh %}<tr><td><a class="mono" href="/track/{{ sh.code }}">{{ sh.code }}</a></td><td>{{ sh.to_name }}</td>
+  <td class="small">{% for p, q in x.goods %}{{ '%g' % q }} × {{ p.name if p else '?' }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+  <td class="nowrap small">{{ sh.received_at.strftime('%d/%m/%Y') if sh.received_at }}{% if sh.received_by %} · {{ sh.received_by }}{% endif %}</td>
+  <td class="small {{ 'warn-txt' if sh.problem }}">{{ sh.problem or 'All fine' }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">Nothing yet.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<h3 class="ho-sub">Requests finished</h3>
 {% for x in done_rows %}{{ req_card(x, all_shops, labels) }}{% else %}<div class="card"><div class="empty">Nothing yet.</div></div>{% endfor %}
 </section>
 <script>
+// one section at a time; the first with work waiting opens, or the one in the address
+(function () {
+  const tabs = [...document.querySelectorAll('.ho-tab[data-tab]')];
+  const panes = [...document.querySelectorAll('.ho-pane')];
+  const show = (id, push) => {
+    if (!panes.some(p => p.id === id)) return false;
+    panes.forEach(p => p.hidden = p.id !== id);
+    tabs.forEach(t => { const on = t.dataset.tab === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+    if (push) history.replaceState(null, '', '#' + id);
+    return true;
+  };
+  tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.tab, true)));
+  const fromHash = () => show(location.hash.slice(1), false);
+  if (!fromHash()) {
+    const busy = panes.find(p => +p.dataset.n > 0);
+    show(busy ? busy.id : 'requests', false);
+  }
+  window.addEventListener('hashchange', fromHash);
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch (e) { prompt('Copy the tracking link', b.dataset.copy); }
+  }));
+})();
+
 // several requests on one purchase order: the ticked ones and their costs go with it
 (function () {
   const form = document.getElementById('togetherForm');

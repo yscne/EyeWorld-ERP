@@ -8,7 +8,7 @@
 <p class="muted small">Sales orders ask on their own when your shop is short. The head office sends the goods from another shop or orders them from a supplier; press <b>Receive</b> when they arrive.</p>
 <form method="get" action="/stock-requests" class="card req-track">
   <label for="refQ"><b>Check an order's status</b></label>
-  <input id="refQ" name="ref" class="mono" value="{{ ref }}" maxlength="40" placeholder="Reference from head office, e.g. HO-…-00001, or the order ID">
+  <input id="refQ" name="ref" class="mono" value="{{ ref }}" maxlength="40" placeholder="Tracking code (TRK-…), head office reference or order number">
   <button class="btn">Check</button>{% if ref %}<a class="btn ghost" href="/stock-requests">Show all</a>{% endif %}
 </form>
 {% for d in direct %}
@@ -24,7 +24,9 @@
   {% if x.req.status in ('pending', 'ordering') and mine %}
   <form method="post" action="/stock-requests/{{ x.req.id }}/cancel" class="req-actions" onsubmit="return confirm('Cancel request {{ x.req.number }}?')">
     <button class="btn sm secondary">Cancel request</button></form>
-  {% elif x.req.status in ('sent', 'ordered') and mine %}
+  {% elif x.req.status == 'sent' and x.transfer and mine %}
+  <div class="req-actions"><a class="btn sm primary" href="/transfers/{{ x.transfer.id }}#receive">Parcel arrived — check and receive</a></div>
+  {% elif x.req.status == 'ordered' and mine and x.po and x.po.shop_id == x.req.shop_id %}
   <form method="post" action="/stock-requests/{{ x.req.id }}/receive" class="req-actions" onsubmit="return confirm('Confirm the goods for {{ x.req.number }} arrived at the shop?')">
     <button class="btn sm primary">Goods arrived — receive</button></form>
   {% elif x.req.id in can_return and mine %}

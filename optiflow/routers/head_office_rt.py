@@ -80,6 +80,7 @@ def _rows(db: Session, reqs: list[StockRequest], with_buying: bool = False) -> l
              "po": po, "po_supplier": sup.name if sup else "",
              "wa": notices.whatsapp_link(db, po, r) if po and po.status != "draft" else "",
              "transfer": db.get(Transfer, r.transfer_id) if r.transfer_id else None,
+             "ship": __import__("optiflow.services.supply", fromlist=["shipment_of"]).shipment_of(db, "transfer", r.transfer_id),
              "by": users.get(r.created_by, ""), "handled": users.get(r.handled_by, "")}
         if with_buying and lines:
             cands = procurement.supplier_candidates(db, lines[0]["line"].product_id)
@@ -100,29 +101,74 @@ def head_office_page(request: Request, user=Depends(auth.require_perm("transfers
     at_ho = _at_ho_rows(db, [r for r in reqs if r.status == "at_ho"])
     open_rows = _rows(db, [r for r in reqs if r.status in ("pending", "ordering")], with_buying=True)
     open_rows.sort(key=lambda x: x["req"].id)   # oldest first: first come, first served
-    moving = list(db.execute(select(Transfer).where(Transfer.status == "in_transit")
-                             .order_by(Transfer.id.desc())).scalars())
-    tr_lines = {}
-    for tl in db.execute(select(TransferLine).where(
-            TransferLine.transfer_id.in_([t.id for t in moving] or [0]))).scalars():
-        p = db.get(Product, tl.product_id)
-        tr_lines.setdefault(tl.transfer_id, []).append(f"{tl.qty:g} × {p.name if p else tl.product_id}")
+    from ..models import Franchise, StockCheck
+    from ..services import supply
+    all_shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    checks = [{"c": c, "p": db.get(Product, c.product_id), "grn": db.get(__import__("optiflow.models", fromlist=["GRN"]).GRN, c.grn_id)}
+              for c in db.execute(select(StockCheck).where(StockCheck.status == "waiting")
+                                  .order_by(StockCheck.id)).scalars()]
+    for x in checks:
+        x["supplier"] = db.get(Supplier, x["grn"].supplier_id) if x["grn"] else None
+    franchises = list(db.execute(select(Franchise).order_by(Franchise.active.desc(), Franchise.name)).scalars())
     return render(request, "head_office.html", {
-        "user": user, "shops": shops, "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
+        "user": user, "shops": shops, "all_shops": all_shops,
         "labels": req_svc.STATUS_LABEL,
         "suppliers": db.execute(select(Supplier).where(Supplier.active == True)  # noqa: E712
                                 .order_by(Supplier.name)).scalars().all(),
         "open_rows": open_rows,
-        "way_rows": _rows(db, [r for r in reqs if r.status in ("sent", "ordered")]),
+        "incoming": _incoming(db, ho, reqs),
+        "outgoing": _outgoing(db, request, all_shops, done=False),
+        "arrived": _outgoing(db, request, all_shops, done=True),
         "done_rows": _rows(db, [r for r in reqs if r.status not in req_svc.ACTIVE + ("ordering",)][:30]),
-        "moving": moving, "tr_lines": tr_lines,
         "returns_waiting": db.execute(select(func.count(MaterialReturn.id)).where(
             MaterialReturn.status == "pending")).scalar() or 0,
-        "ho": ho, "at_ho_rows": at_ho, "lab_rows": _lab_rows(db, ho),
-        "cancel_rows": _cancel_rows(db),
+        "ho": ho, "at_ho_rows": at_ho, "lab_rows": _lab_rows(db, ho), "checks": checks,
+        "goods": _goods_rows(db, ho), "franchises": franchises, "balances": supply.balances(db),
+        "cancel_rows": _cancel_rows(db), "bought": request.query_params.get("bought", ""),
         "stage_labels": __import__("optiflow.services.workflow", fromlist=["LABELS"]).LABELS,
         "pay_methods": __import__("optiflow.services.orders", fromlist=["COLLECT_METHODS"]).COLLECT_METHODS,
+        "return_reasons": __import__("optiflow.services.returns", fromlist=["REASONS"]).REASONS,
         "page_title": "Head Office"})
+
+
+def _incoming(db: Session, ho: Shop, reqs: list[StockRequest]) -> list[dict]:
+    """Purchase orders on their way to head office, and who they are for."""
+    out = []
+    for po in db.execute(select(PurchaseOrder).where(PurchaseOrder.shop_id == ho.id, PurchaseOrder.status.in_(
+            ("submitted", "partial"))).order_by(PurchaseOrder.expected_date.is_(None), PurchaseOrder.expected_date,
+                                                PurchaseOrder.id)).scalars():
+        lines = [{"l": l, "p": db.get(Product, l.product_id)} for l in db.execute(
+            select(POLine).where(POLine.po_id == po.id).order_by(POLine.id)).scalars()]
+        for_reqs = req_svc.requests_of_po(db, po)
+        sup = db.get(Supplier, po.supplier_id)
+        out.append({"po": po, "lines": lines, "reqs": for_reqs, "supplier": sup.name if sup else "",
+                    "late": bool(po.expected_date and po.expected_date.date() < __import__("datetime").date.today()),
+                    "wa": notices.whatsapp_link(db, po, for_reqs[0]) if for_reqs else ""})
+    return out
+
+
+def _outgoing(db: Session, request: Request, all_shops: dict, done: bool) -> list[dict]:
+    """Parcels: on their way (done=False) or arrived lately (done=True)."""
+    from ..models import Franchise, FranchiseSupply, Shipment
+    from ..services import supply
+    stmt = select(Shipment).order_by(Shipment.id.desc())
+    stmt = stmt.where(Shipment.status == "received").limit(30) if done else stmt.where(
+        Shipment.status.in_(("packed", "in_transit")))
+    base = _tracking_base(request)
+    out = []
+    for sh in db.execute(stmt).scalars():
+        phone, link, back = "", f"{base}/track/{sh.code}", ""
+        if sh.kind == "franchise":
+            s = db.get(FranchiseSupply, sh.ref_id)
+            f = db.get(Franchise, s.franchise_id) if s else None
+            phone, back, ref = (f.phone if f else ""), (f"/head-office/franchises/{f.id}" if f else ""), (s.number if s else "")
+        else:
+            tr = db.get(Transfer, sh.ref_id)
+            to = all_shops.get(tr.to_shop) if tr else None
+            phone, ref = (to.phone if to else ""), (tr.number if tr else "")
+        out.append({"sh": sh, "ref": ref, "goods": supply.lines_of(db, sh), "link": link, "back": back,
+                    "wa": supply.whatsapp(phone, supply.share_text(sh, link)) if phone else ""})
+    return out
 
 
 def _at_ho_rows(db: Session, reqs: list[StockRequest]) -> list[dict]:
@@ -181,7 +227,8 @@ async def request_send(rid: int, request: Request, user=Depends(auth.require_per
     def act(req, form):
         raw = str(form.get("from_shop") or "")
         req_svc.send(db, req, from_shop=int(raw) if raw.isdigit() else 0,
-                     user_id=user.id, reply=form.get("reply", ""))
+                     user_id=user.id, reply=form.get("reply", ""), courier=form.get("courier", ""),
+                     courier_ref=form.get("courier_ref", ""))
     return await _ho_action(request, rid, user, db, act)
 
 
@@ -226,7 +273,7 @@ async def order_together(request: Request, user=Depends(auth.require_perm("purch
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/head-office#on-the-way")
+    return redirect("/head-office#incoming")
 
 
 @router.post("/head-office/orders/{order_id}/cancel")
@@ -268,7 +315,7 @@ def po_receive_at_ho(po_id: int, user=Depends(auth.require_perm("purchasing")),
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/head-office#at-ho")
+    return redirect("/head-office#receiving")
 
 
 @router.post("/head-office/requests/{rid}/check")
@@ -295,22 +342,23 @@ async def request_check(rid: int, request: Request, user=Depends(auth.require_pe
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/head-office#at-ho")
+    return redirect("/head-office#receiving")
 
 
 @router.post("/head-office/requests/{rid}/dispatch")
-def request_dispatch(rid: int, user=Depends(auth.require_perm("transfers")),
-                     db: Session = Depends(get_main_session)):
+async def request_dispatch(rid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                           db: Session = Depends(get_main_session)):
     """Checked goods leave head office for the shop that asked."""
     _ho_or_403(user)
     req = _req_or_404(db, rid)
+    form = await request.form()
     try:
-        req_svc.dispatch(db, req, user.id)
+        req_svc.dispatch(db, req, user.id, form.get("courier", ""), form.get("courier_ref", ""))
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/head-office#on-the-way")
+    return redirect("/head-office#outgoing")
 
 
 @router.post("/head-office/po/{po_id}/tracking")
@@ -334,7 +382,7 @@ async def po_tracking(po_id: int, request: Request, user=Depends(auth.require_pe
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect("/head-office#on-the-way")
+    return redirect("/head-office#incoming")
 
 
 @router.post("/notices/{nid}/read")
@@ -365,6 +413,9 @@ async def request_reject(rid: int, request: Request, user=Depends(auth.require_p
 def requests_page(request: Request, ref: str = "", user=Depends(auth.require_perm("pos")),
                   db: Session = Depends(get_main_session)):
     """ref: follow one order by its head office reference or order number."""
+    from ..services import supply
+    if ref.strip() and supply.by_code(db, ref):
+        return redirect(f"/track/{supply.by_code(db, ref).code}")
     stmt = select(StockRequest).order_by(StockRequest.id.desc()).limit(200)
     if user.shop_id:
         stmt = stmt.where(StockRequest.shop_id == user.shop_id)
@@ -459,3 +510,388 @@ def order_request_stock(order_id: int, user=Depends(auth.require_perm("pos")),
         raise HTTPException(409, "Nothing to ask for: the shop has the stock, or it is already requested.")
     db.commit()
     return redirect(f"/orders/{order_id}")
+
+
+# ------------------------------------------------- head office stock and parcels
+def _ho_shop(db: Session) -> Shop:
+    return req_svc.head_office_shop(db)
+
+
+def _tracking_base(request: Request) -> str:
+    """Where a tracking link points: config.yaml tracking.public_url when the
+    app is reachable from outside (a franchise opens it on its phone), else
+    the address this page was opened on."""
+    from .. import config
+    base = str((config.load_config().get("tracking") or {}).get("public_url") or "").strip().rstrip("/")
+    return base or str(request.base_url).rstrip("/")
+
+
+def _goods_rows(db: Session, ho: Shop) -> list[dict]:
+    """Head office stock: on hand, waiting for its check, set aside for the
+    shops, and free to give."""
+    from ..services import supply
+    from ..services.common import stock_map
+    on = stock_map(db, shop_id=ho.id)
+    free = req_svc.available_map(db, ho.id)
+    wait = supply.waiting(db, ho.id)
+    out = []
+    for pid, q in on.items():
+        if abs(q) < 1e-9 and abs(free.get(pid, 0.0)) < 1e-9:
+            continue
+        p = db.get(Product, pid)
+        if p is None:
+            continue
+        out.append({"p": p, "on": q, "wait": wait.get(pid, 0.0), "free": max(free.get(pid, 0.0), 0.0),
+                    "set_aside": max(q - wait.get(pid, 0.0) - max(free.get(pid, 0.0), 0.0), 0.0)})
+    out.sort(key=lambda x: x["p"].name.lower())
+    return out
+
+
+@router.post("/head-office/checks/{cid}")
+async def stock_check_save(cid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                           db: Session = Depends(get_main_session)):
+    """Head office checks goods bought for its stock: the fine ones can be given out."""
+    from ..models import StockCheck
+    from ..services import supply
+    _ho_or_403(user)
+    sc = db.get(StockCheck, cid)
+    if not sc:
+        raise HTTPException(404)
+    form = await request.form()
+    ok = sc.qty if form.get("result") == "pass" else form.get("ok_qty")
+    try:
+        supply.check(db, sc, ok_qty=ok, reason=form.get("reason", ""),
+                     return_reason=str(form.get("return_reason") or "defect"),
+                     replace=bool(form.get("replace")), user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#receiving")
+
+
+@router.get("/head-office/buy")
+def buy_page(request: Request, user=Depends(auth.require_perm("purchasing")), db: Session = Depends(get_main_session)):
+    """Buy from a supplier: for head office's own stock, or for one shop."""
+    from ..services import procurement
+    _ho_or_403(user)
+    products = db.execute(select(Product).where(Product.active == True, Product.kind != "service")  # noqa: E712
+                          .order_by(Product.name)).scalars().all()
+    costs = {}
+    for p in products:
+        last = procurement.last_cost(db, p.id)
+        costs[p.id] = round(float(last if last is not None else (p.cost or 0.0)), 2)
+    return render(request, "ho_buy.html", {
+        "user": user, "ho": _ho_shop(db),
+        "shops": [s for s in _active_shops(db) if not s.is_head_office],
+        "suppliers": db.execute(select(Supplier).where(Supplier.active == True)  # noqa: E712
+                                .order_by(Supplier.name)).scalars().all(),
+        "prods": [{"id": p.id, "name": p.name, "sku": p.sku, "cost": costs[p.id]} for p in products],
+        "page_title": "Buy from a supplier"})
+
+
+@router.post("/head-office/buy")
+async def buy_save(request: Request, user=Depends(auth.require_perm("purchasing")),
+                   db: Session = Depends(get_main_session)):
+    from ..services.purchasing import create_po
+    from ..services.numbering import next_reference
+    from datetime import datetime as _dt
+    _ho_or_403(user)
+    form = await request.form()
+    lines = parse_lines_json(form.get("lines"), what="lines")
+    raw = str(form.get("supplier_id") or "")
+    sup = db.get(Supplier, int(raw)) if raw.isdigit() else None
+    for_shop = str(form.get("for_shop") or "")
+    try:
+        if not sup:
+            raise ValueError("pick the supplier")
+        if not lines:
+            raise ValueError("add at least one product")
+        try:
+            expected = parse_date(form.get("expected"))
+        except ValueError:
+            raise ValueError("enter the expected date as dd/mm/yyyy")
+        tracking = str(form.get("tracking") or "")
+        if for_shop.isdigit() and int(for_shop) != _ho_shop(db).id:
+            # bought for a shop: its request goes through head office, checked, then sent on
+            req = req_svc.create_request(db, shop_id=int(for_shop), user_id=user.id,
+                                         lines=[{"product_id": ln.get("product_id"), "qty": ln.get("qty")} for ln in lines],
+                                         note=str(form.get("note") or "Bought for the shop by head office")[:300])
+            costs = {}
+            for ln, rl in zip(lines, req_svc.lines_of(db, req.id)):
+                costs[rl.id] = ln.get("unit_cost")
+            po = req_svc.order_together(db, [req], supplier_id=sup.id, user_id=user.id, costs=costs,
+                                        expected=expected, tracking=tracking)
+        else:
+            clean = []
+            for ln in lines:
+                p = db.get(Product, int(ln.get("product_id") or 0))
+                q = float(ln.get("qty") or 0)
+                if not p or q <= 0:
+                    raise ValueError("every line needs a product and a quantity above 0")
+                cost = float(ln.get("unit_cost") if ln.get("unit_cost") not in (None, "") else (p.cost or 0))
+                if cost < 0:
+                    raise ValueError("a cost cannot be below 0")
+                clean.append({"product_id": p.id, "qty": q, "unit_cost": cost})
+            ho = _ho_shop(db)
+            po = create_po(db, shop_id=ho.id, supplier_id=sup.id, user_id=user.id, lines=clean,
+                           note=str(form.get("note") or "For head office stock")[:200], expected=expected)
+            from ..services.sync_capture import capture as _cap, txn as _txn
+            with _txn() as t:
+                po.tracking_no, po.sent_at = tracking.strip()[:80], _dt.utcnow()
+                if not po.ref_no:
+                    po.ref_no = next_reference(db, ho.id)
+                _cap(db, po, "update", t)
+    except (ValueError, TypeError) as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office?bought={po.id}#incoming")
+
+
+@router.post("/head-office/shipments/{sid}/courier")
+async def shipment_courier(sid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                           db: Session = Depends(get_main_session)):
+    from ..models import Shipment
+    from ..services import supply
+    sh = db.get(Shipment, sid)
+    if not sh:
+        raise HTTPException(404)
+    if sh.kind == "transfer":
+        tr = db.get(Transfer, sh.ref_id)
+        require_shop(user, tr.from_shop if tr else 0)
+    else:
+        _ho_or_403(user)
+    form = await request.form()
+    try:
+        supply.hand_to_courier(db, sh, form.get("courier", ""), form.get("courier_ref", ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    back = str(form.get("back") or "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else "/head-office#outgoing")
+
+
+# ---------------------------------------------------------------- franchises
+def _franchise_or_404(db: Session, fid: int):
+    from ..models import Franchise
+    f = db.get(Franchise, fid)
+    if not f:
+        raise HTTPException(404, "franchise not found")
+    return f
+
+
+@router.post("/head-office/franchises")
+async def franchise_add(request: Request, user=Depends(auth.require_perm("transfers")),
+                        db: Session = Depends(get_main_session)):
+    from ..services import supply
+    _ho_or_403(user)
+    form = await request.form()
+    try:
+        f = supply.save_franchise(db, None, form)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/franchises/{f.id}")
+
+
+@router.get("/head-office/franchises/{fid}")
+def franchise_view(fid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                   db: Session = Depends(get_main_session)):
+    from ..models import FranchisePayment, FranchiseSupply
+    from ..services import supply
+    _ho_or_403(user)
+    f = _franchise_or_404(db, fid)
+    bills = list(db.execute(select(FranchiseSupply).where(FranchiseSupply.franchise_id == f.id)
+                            .order_by(FranchiseSupply.id.desc())).scalars())
+    pays = list(db.execute(select(FranchisePayment).where(FranchisePayment.franchise_id == f.id)
+                           .order_by(FranchisePayment.id.desc())).scalars())
+    return render(request, "franchise_view.html", {
+        "user": user, "f": f, "bal": supply.balances(db).get(f.id, {"billed": 0, "paid": 0, "owed": 0}),
+        "bills": [{"s": s, "sh": supply.shipment_of(db, "franchise", s.id)} for s in bills], "pays": pays,
+        "methods": supply.PAY_METHODS, "track_base": _tracking_base(request),
+        "page_title": f.name})
+
+
+@router.post("/head-office/franchises/{fid}")
+async def franchise_edit(fid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                         db: Session = Depends(get_main_session)):
+    from ..services import supply
+    _ho_or_403(user)
+    f = _franchise_or_404(db, fid)
+    form = await request.form()
+    try:
+        supply.save_franchise(db, f, form)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/franchises/{f.id}")
+
+
+@router.post("/head-office/franchises/{fid}/pay")
+async def franchise_pay(fid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                        db: Session = Depends(get_main_session)):
+    from ..services import supply
+    _ho_or_403(user)
+    f = _franchise_or_404(db, fid)
+    form = await request.form()
+    try:
+        supply.pay(db, f, amount=form.get("amount"), method=str(form.get("method") or ""),
+                   ref=form.get("ref", ""), note=form.get("note", ""), user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/franchises/{f.id}#payments")
+
+
+@router.get("/head-office/franchise-supply/new")
+def franchise_supply_new(request: Request, franchise_id: int = 0, user=Depends(auth.require_perm("transfers")),
+                         db: Session = Depends(get_main_session)):
+    from ..models import Franchise
+    _ho_or_403(user)
+    ho = _ho_shop(db)
+    free = req_svc.available_map(db, ho.id)
+    prods = []
+    for p in db.execute(select(Product).where(Product.active == True, Product.kind != "service")  # noqa: E712
+                        .order_by(Product.name)).scalars():
+        if free.get(p.id, 0.0) > 1e-9:
+            prods.append({"id": p.id, "name": p.name, "sku": p.sku, "cost": round(float(p.cost or 0), 2),
+                          "free": round(free[p.id], 3), "gst": round(float(p.tax_rate or 0) * 100, 2)})
+    franchises = db.execute(select(Franchise).where(Franchise.active == True)  # noqa: E712
+                            .order_by(Franchise.name)).scalars().all()
+    return render(request, "franchise_supply_new.html", {
+        "user": user, "prods": prods, "franchise_id": franchise_id,
+        "franchises": [{"id": f.id, "name": f.name, "code": f.code, "markup": f.markup_pct, "place": f.place}
+                       for f in franchises],
+        "page_title": "Send to a franchise"})
+
+
+@router.post("/head-office/franchise-supply/new")
+async def franchise_supply_save(request: Request, user=Depends(auth.require_perm("transfers")),
+                                db: Session = Depends(get_main_session)):
+    from ..models import Franchise
+    from ..services import supply
+    _ho_or_403(user)
+    form = await request.form()
+    raw = str(form.get("franchise_id") or "")
+    f = db.get(Franchise, int(raw)) if raw.isdigit() else None
+    try:
+        s = supply.supply(db, f, parse_lines_json(form.get("lines"), what="lines"), user_id=user.id,
+                          note=form.get("note", ""), courier=form.get("courier", ""),
+                          courier_ref=form.get("courier_ref", ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/franchises/{s.franchise_id}?sent={s.id}")
+
+
+@router.get("/head-office/franchise-supply/{sid}/print")
+def franchise_supply_print(sid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                           db: Session = Depends(get_main_session)):
+    from ..models import Franchise, FranchiseSupply
+    from ..services import supply
+    from ..services.india import split_gst
+    _ho_or_403(user)
+    s = db.get(FranchiseSupply, sid)
+    if not s:
+        raise HTTPException(404)
+    f = db.get(Franchise, s.franchise_id)
+    ho = _ho_shop(db)
+    from .. import config
+    company = config.load_config().get("company") or {}
+    return render(request, "franchise_supply_print.html", {
+        "user": user, "s": s, "f": f, "ho": ho, "company": company, "lines": supply.supply_lines(db, s),
+        "gst": split_gst(s.tax, ho.state or company.get("state") or "Kerala", f.state if f else ""),
+        "sh": supply.shipment_of(db, "franchise", s.id), "track_base": _tracking_base(request)})
+
+
+@router.post("/head-office/franchise-supply/{sid}/cancel")
+async def franchise_supply_cancel(sid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                                  db: Session = Depends(get_main_session)):
+    from ..models import FranchiseSupply
+    from ..services import supply
+    _ho_or_403(user)
+    s = db.get(FranchiseSupply, sid)
+    if not s:
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        supply.cancel_supply(db, s, why=form.get("why", ""), user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/franchises/{s.franchise_id}")
+
+
+@router.post("/head-office/franchise-supply/{sid}/received")
+async def franchise_supply_received(sid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                                    db: Session = Depends(get_main_session)):
+    """The franchise said on the phone that it arrived."""
+    from ..models import FranchiseSupply
+    from ..services import supply
+    _ho_or_403(user)
+    s = db.get(FranchiseSupply, sid)
+    sh = supply.shipment_of(db, "franchise", sid) if s else None
+    if not sh:
+        raise HTTPException(404)
+    form = await request.form()
+    if sh.status == "cancelled":
+        raise HTTPException(409, "This parcel was cancelled.")
+    supply.received(db, sh, by=str(form.get("by") or "the franchise, by phone"), problem=form.get("problem", ""))
+    db.commit()
+    return redirect(f"/head-office/franchises/{s.franchise_id}")
+
+
+# ------------------------------------------------- tracking (no sign-in needed)
+def _public(request: Request, ctx: dict, status: int = 200):
+    """The tracking page opens without signing in: no menu, nothing about prices or customers."""
+    from ..web import templates
+    return templates.TemplateResponse(request, "track.html", ctx, status_code=status)
+
+
+def _track_ctx(db: Session, sh) -> dict:
+    from ..services import supply
+    return {"sh": sh, "steps": supply.timeline(db, sh), "lines": supply.lines_of(db, sh),
+            "labels": supply.STATUS_LABEL}
+
+
+@router.get("/track")
+def track_find(request: Request, code: str = "", db: Session = Depends(get_main_session)):
+    from ..services import supply
+    sh = supply.by_code(db, code) if code.strip() else None
+    if sh is not None:
+        return redirect(f"/track/{sh.code}")
+    return _public(request, {"sh": None, "code": code.strip(), "not_found": bool(code.strip())})
+
+
+@router.get("/track/{code}")
+def track_page(code: str, request: Request, db: Session = Depends(get_main_session)):
+    from ..services import supply
+    sh = supply.by_code(db, code)
+    if sh is None:
+        return _public(request, {"sh": None, "code": code, "not_found": True}, 404)
+    return _public(request, {**_track_ctx(db, sh), "code": sh.code,
+                             "confirmed": request.query_params.get("ok") == "1"})
+
+
+@router.post("/track/{code}/confirm")
+async def track_confirm(code: str, request: Request, db: Session = Depends(get_main_session)):
+    """A franchise confirms its parcel arrived, from the tracking link."""
+    from ..services import supply
+    sh = supply.by_code(db, code)
+    if sh is None:
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        supply.confirm_by_link(db, sh, name=form.get("name", ""), problem=form.get("problem", ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/track/{sh.code}?ok=1")

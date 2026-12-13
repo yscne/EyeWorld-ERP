@@ -32,6 +32,8 @@ def _admin() -> TestClient:
 
 def _post_order(client, **form):
     form.setdefault("lines", json.dumps([{"product_id": 1, "qty": 1, "unit_price": 100}]))
+    if form.get("customer_phone"):  # a new customer typed on the order needs their details
+        form = {"customer_birth_date": "01/01/1990", "customer_gender": "f", "customer_place": "Kochi", **form}
     return client.post("/orders/new", data=form, follow_redirects=False)
 
 
@@ -71,7 +73,7 @@ def test_order_registers_new_customer_once_and_reuses_by_phone():
     assert first.customer_id and first.customer_id == again.customer_id
     with get_sessionmaker("main")() as db:
         c = db.get(Customer, first.customer_id)
-        assert (c.name, c.phone, c.email, c.place, c.notes) == ("Anu Thomas", "9847012345", "", "", "")
+        assert (c.name, c.phone, c.email, c.place, c.notes) == ("Anu Thomas", "9847012345", "", "Kochi", "")
         assert c.code
     for q in ("anu tho", "98470 12", "984701"):
         hits = client.get("/api/customers/search", params={"q": q}).json()
@@ -400,8 +402,8 @@ def test_quotation_and_backorder_follow_the_shop():
 
 def test_customer_place_does_not_disturb_the_gst_state():
     client = _admin()
-    r = client.post("/customers/new", data={"name": "Place Test", "phone": "9000077777",
-                                            "place": "Kochi"}, follow_redirects=False)
+    r = client.post("/customers/new", data={"name": "Place Test", "phone": "9000077777", "age": "40",
+                                            "gender": "m", "place": "Kochi"}, follow_redirects=False)
     url = r.headers["location"]
     page = client.get(url).text
     assert "Place:" in page and "Kochi" in page and "State:" not in page

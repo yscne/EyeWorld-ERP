@@ -308,7 +308,7 @@ def approve_cancel(session: Session, order: SalesOrder, *, fee: float, method: s
         notices.post(session, shop_id=ho.id, kind="urgent", user_id=user_id,
                      title=f"URGENT: cancelled order {order.number} still has goods on the way",
                      body="Stop or redirect: " + ", ".join(bits) + ". The goods are no longer for this order.",
-                     link="/head-office#on-the-way")
+                     link="/head-office#incoming")
     notices.post(session, shop_id=order.shop_id, kind="cancel_answer", user_id=user_id,
                  title=f"Cancellation approved: {order.number}",
                  body=(f"Fee kept for cut lenses: {fee:.2f}. " if fee else "")

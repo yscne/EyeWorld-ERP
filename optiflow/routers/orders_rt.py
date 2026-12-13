@@ -288,7 +288,8 @@ async def order_update(order_id: int, request: Request, user=Depends(auth.requir
         if not customer_id:
             cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
                                            phone=form.get("customer_phone", ""),
-                                           place=form.get("customer_place", ""))
+                                           place=form.get("customer_place", ""),
+                                           **_typed_details(form))
             customer_id = cust.id if cust else None
         cust = db.get(Customer, customer_id) if customer_id else None
         if customer_id and not cust:
@@ -346,7 +347,8 @@ async def order_create(request: Request, user=Depends(auth.require_user),
             # typed in on the order itself: reuse by phone or register them now
             cust = cust_svc.find_or_create(db, name=form.get("customer_name", ""),
                                            phone=form.get("customer_phone", ""),
-                                           place=form.get("customer_place", ""))
+                                           place=form.get("customer_place", ""),
+                                           **_typed_details(form))
             customer_id = cust.id if cust else None
         cust = db.get(Customer, customer_id) if customer_id else None
         if customer_id and not cust:
@@ -523,6 +525,17 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
 
 
 # ------------------------------------------------- prescription + lab job
+def _typed_details(form) -> dict:
+    """Date of birth and gender sent with a customer typed on the order."""
+    from ..web import parse_date
+    raw = str(form.get("customer_birth_date") or "").strip()
+    try:
+        born = parse_date(raw) if raw else None
+    except ValueError:
+        raise ValueError("enter the date of birth as dd/mm/yyyy")
+    return {"birth_date": born, "gender": str(form.get("customer_gender") or "")}
+
+
 @router.get("/api/customers/{cid}/prescriptions")
 def customer_prescriptions(cid: int, user=Depends(auth.require_user),
                            db: Session = Depends(get_main_session)):

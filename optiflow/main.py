@@ -167,6 +167,10 @@ def create_app() -> FastAPI:
                         key=len, default="",
                     )
                     target_path = matched or (p if _acc._perm_for_path(p) else "")
+                    if request.method == "GET" and p in _acc.ROLE_DENIED.get(_u.role, ()):
+                        # a screen this role's work leaves out: back to their own first screen
+                        reset_actor(actor_tok)
+                        return RedirectResponse(auth.home_for(_u), status_code=303)
                     if target_path and not _acc.allowed(_u.role, target_path):
                         reset_actor(actor_tok)
                         return HTMLResponse(
@@ -302,6 +306,11 @@ def create_app() -> FastAPI:
         with _gsm("main")() as _db:
             if ensure_head_office(_db):
                 _db.commit()
+        # ledger accounts added since this database was made (franchise receivable)
+        from .services.supply import ensure_accounts
+        with _gsm("main")() as _db:
+            if ensure_accounts(_db):
+                _db.commit()
         from .services.workflow import backfill as _stages
         with _gsm("main")() as _db:
             if _stages(_db):
@@ -361,7 +370,7 @@ def create_app() -> FastAPI:
     def home(request: Request, user=Depends(auth.current_user)):
         if not user:
             return RedirectResponse("/login", status_code=307)
-        return RedirectResponse("/dashboard", status_code=307)
+        return RedirectResponse(auth.home_for(user), status_code=307)
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):
@@ -390,7 +399,7 @@ def create_app() -> FastAPI:
         login_limiter.reset(gate)
         token = auth.store.create(user)
         # first login (or after an admin reset): pick a new password first
-        dest = "/password" if user.must_change_password else "/dashboard"
+        dest = "/password" if user.must_change_password else auth.home_for(user)
         resp = RedirectResponse(dest, status_code=303)
         is_https = (
             request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"

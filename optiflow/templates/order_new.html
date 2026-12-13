@@ -289,14 +289,14 @@
     return form;
   }
   const TODAY = {{ today | tojson }};
-  const dobField = '<div class="field"><label for="mDob">Date of birth</label><input id="mDob" name="birth_date" type="date" max="' + TODAY + '"></div>';
-  const genderField = '<div class="field"><label for="mGen">Gender</label><select id="mGen" name="gender"><option value="">—</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>';
+  const dobField = '<div class="field"><label for="mDob">Date of birth *</label><input id="mDob" name="birth_date" type="date" max="' + TODAY + '" required></div>';
+  const genderField = '<div class="field"><label for="mGen">Gender *</label><select id="mGen" name="gender" required><option value="">— pick —</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>';
   function newCustomer() {
     const f = modal('New customer',
-      '<div class="field"><label for="mPhone">Phone number</label><input id="mPhone" name="phone" type="tel" maxlength="40" required></div>' +
-      '<div class="field"><label for="mName">Account name</label><input id="mName" name="name" maxlength="120" required></div>' +
+      '<div class="field"><label for="mPhone">Phone number *</label><input id="mPhone" name="phone" type="tel" maxlength="40" required></div>' +
+      '<div class="field"><label for="mName">Account name *</label><input id="mName" name="name" maxlength="120" required></div>' +
       '<div class="form-row">' + dobField + genderField + '</div>' +
-      '<div class="form-row"><div class="field"><label for="mPlace">Place</label><input id="mPlace" name="place" maxlength="80"></div>' +
+      '<div class="form-row"><div class="field"><label for="mPlace">Place *</label><input id="mPlace" name="place" maxlength="80" required></div>' +
       '<div class="field"><label for="mEmail">Email</label><input id="mEmail" name="email" type="email" maxlength="120"></div></div>' +
       '<p class="muted small">Children, parents and others on this number can be added as patients afterwards.</p>',
       async data => {
@@ -318,7 +318,7 @@
     const cid = +custId.value;
     if (!cid) return;
     const f = modal('Add patient to ' + cname.value,
-      '<div class="field"><label for="mPName">Name</label><input id="mPName" name="name" maxlength="120" required></div>' +
+      '<div class="field"><label for="mPName">Name *</label><input id="mPName" name="name" maxlength="120" required></div>' +
       '<div class="form-row"><div class="field"><label for="mRel">Relation</label><select id="mRel" name="relation">' +
       '<option value="child">Child</option><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="other">Other</option></select></div>' +
       dobField + '</div><div class="form-row">' + genderField + '</div>',

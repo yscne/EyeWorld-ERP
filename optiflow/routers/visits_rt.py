@@ -53,7 +53,8 @@ def visits_page(request: Request, customer_id: int = 0, user=Depends(auth.requir
         "user": user, **ctx, "stages": visit_svc.STAGES, "by_stage": by_stage,
         "closed": visit_svc.rows(db, list(closed)), "labels": visit_svc.LABEL, "relations": cust_svc.RELATIONS,
         "today": datetime.utcnow().date(),
-        "pre": {"id": cust.id, "name": cust.name, "phone": cust.phone} if cust else None,
+        "pre": {"id": cust.id, "name": cust.name, "phone": cust.phone, "place": cust.place} if cust else None,
+        "places": cust_svc.known_places(db),
         "page_title": "Patient Visits"})
 
 

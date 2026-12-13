@@ -3,7 +3,7 @@
 <div class="topbar">
   <button id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation menu"
           aria-expanded="false" aria-controls="sidebar-nav">☰</button>
-  <a class="brand-home" href="/dashboard" aria-label="{{ identity.name }} — Dashboard" title="Back to Dashboard">
+  <a class="brand-home" href="{{ home_for(user) if user is defined and user else '/dashboard' }}" aria-label="{{ identity.name }} — Home" title="Back to the first screen">
     <img class="logo" src="{{ identity.logo }}" alt="{{ identity.name }}">
     <span class="brand-lockup">
       <span class="appname">SILVAN</span>

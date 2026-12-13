@@ -79,10 +79,13 @@ def test_new_customer_is_added_from_the_order_screen_with_its_patients():
     assert client.post("/api/customers/quick", data={"phone": "12", "name": "X"}).status_code == 409
     future = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%d")
     assert client.post("/api/customers/quick", data={
-        "phone": "9747055599", "name": "Later", "birth_date": future}).status_code == 409
+        "phone": "9747055599", "name": "Later", "birth_date": future, "gender": "m", "place": "Kochi"}).status_code == 409
+    # a new patient needs a date of birth, gender and place
+    missing = client.post("/api/customers/quick", data={"phone": "9747055598", "name": "No Details"})
+    assert missing.status_code == 409 and "date of birth, gender and place" in missing.json()["detail"]
 
     kid = client.post(f"/api/customers/{c['id']}/patients", data={
-        "name": "Anvi Rahul", "relation": "child", "birth_date": "2018-06-01"}).json()
+        "name": "Anvi Rahul", "relation": "child", "birth_date": "2018-06-01", "gender": "f"}).json()
     assert kid["relation"] == "child" and 5 <= kid["age"] <= 12
     listed = client.get(f"/api/customers/{c['id']}/patients").json()["patients"]
     assert [p["name"] for p in listed] == ["Rahul Menon", "Anvi Rahul"]
@@ -137,9 +140,9 @@ def test_place_typed_on_the_order_is_kept_on_the_customer():
 
 def test_prescription_can_belong_to_a_patient():
     client = _admin()
-    c = client.post("/api/customers/quick", data={"phone": "9747055504", "name": "Joseph K"}).json()
+    c = client.post("/api/customers/quick", data={"phone": "9747055504", "name": "Joseph K", "birth_date": "1985-05-05", "gender": "m", "place": "Kochi"}).json()
     dad = client.post(f"/api/customers/{c['id']}/patients", data={
-        "name": "Kurian K", "relation": "parent", "birth_date": "1950-01-01"}).json()
+        "name": "Kurian K", "relation": "parent", "birth_date": "1950-01-01", "gender": "m"}).json()
     r = client.post(f"/customers/{c['id']}/prescription", data={
         "patient_id": str(dad["id"]), "right_sphere": "1.5", "left_sphere": "1.75"},
         follow_redirects=False)
@@ -186,7 +189,7 @@ def test_head_office_is_a_person_who_sends_from_another_shop():
         # the 2 on the way are promised: shop 3 can move only 8 more
         r = ho.post("/transfers/new", data={"from_shop": "3", "to_shop": "2",
                                             "lines": json.dumps([{"product_id": pid, "qty": 9}])})
-        assert r.status_code == 400 and "only 8 free" in r.text
+        assert r.status_code == 400 and "only 8 of" in r.text
 
         # the shop receives it from its own requests page
         assert shop.post(f"/stock-requests/{rid}/receive", follow_redirects=False).status_code == 303
@@ -380,7 +383,7 @@ def test_cancelling_the_order_withdraws_its_requests():
 
 def test_editing_the_customer_updates_the_account_holder_patient():
     client = _admin()
-    c = client.post("/api/customers/quick", data={"phone": "9747055505", "name": "Old Name"}).json()
+    c = client.post("/api/customers/quick", data={"phone": "9747055505", "name": "Old Name", "birth_date": "1985-05-05", "gender": "m", "place": "Kochi"}).json()
     r = client.post(f"/customers/{c['id']}/edit", data={"name": "New Name", "phone": "9747055505",
                                                        "birth_date": "1990-02-02", "active": "on"},
                     follow_redirects=False)

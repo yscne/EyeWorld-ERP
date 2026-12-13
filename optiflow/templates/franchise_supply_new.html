@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card">
+{% if not franchises %}<div class="empty">No franchises yet. <a href="/head-office#franchises">Add one first</a>.</div>
+{% elif not prods %}<div class="empty">Head office has no checked stock free to send. <a href="/head-office/buy">Buy from a supplier</a>, or check what has arrived under <a href="/head-office#receiving">To check</a>.</div>
+{% else %}
+<form method="post" action="/head-office/franchise-supply/new" id="fsForm" autocomplete="off">
+  <div class="form-row">
+    <div class="field"><label>Franchise *</label>
+      <select name="franchise_id" id="fr" required><option value="">— pick —</option>
+        {% for f in franchises %}<option value="{{ f.id }}" data-markup="{{ f.markup }}"{% if f.id == franchise_id %} selected{% endif %}>{{ f.name }}{% if f.place %} · {{ f.place }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="field"><label>Courier</label><input name="courier" maxlength="60" list="couriers" placeholder="If handed over now"></div>
+    <div class="field"><label>Courier's tracking no.</label><input name="courier_ref" maxlength="80"></div>
+  </div>
+  <p class="muted small" id="mkNote">Prices fill in at cost plus the franchise's markup; change any of them. GST is added at each product's rate.</p>
+  <div class="tbl-wrap"><table class="tbl" id="fsLines"><thead><tr><th>Product</th><th class="num">Free</th><th class="num">Qty</th><th class="num">Price each</th><th class="num">GST</th><th class="num">Amount</th><th></th></tr></thead><tbody></tbody>
+    <tfoot><tr><td colspan="5"><button type="button" class="btn secondary sm" id="addLine">+ Add product</button></td><td class="num"><div class="small muted">GST <span id="fsTax">₹0.00</span></div><b id="fsTotal">₹0.00</b></td><td></td></tr></tfoot></table></div>
+  <input type="hidden" name="lines" id="linesField">
+  <div class="field mt"><label>Note</label><input name="note" maxlength="300" placeholder="Optional, printed on the bill"></div>
+  <div class="actions mt"><button class="btn">Bill and send</button> <a class="btn ghost" href="/head-office#franchises">Back</a></div>
+</form>
+<datalist id="couriers"><option>DTDC</option><option>Professional Couriers</option><option>Blue Dart</option><option>Delhivery</option><option>India Post</option><option>ST Courier</option><option>Our own staff</option></datalist>
+<datalist id="prodList">{% for p in prods %}<option value="{{ p.sku }} — {{ p.name }}"></option>{% endfor %}</datalist>
+<script>
+const PRODS = {{ prods|tojson }};
+const byLabel = new Map(PRODS.map(p => [`${p.sku} — ${p.name}`, p]));
+const body = document.querySelector('#fsLines tbody'), fr = document.getElementById('fr');
+const money = v => '₹' + (Math.round(v * 100) / 100).toFixed(2);
+const markup = () => +(fr.selectedOptions[0] && fr.selectedOptions[0].dataset.markup || 0);
+const priceOf = p => Math.round(p.cost * (1 + markup() / 100) * 100) / 100;
+function total() {
+  let t = 0, tax = 0;
+  body.querySelectorAll('tr').forEach(tr => {
+    const p = PRODS.find(x => x.id == tr.dataset.id), q = +tr.querySelector('.q').value || 0, c = +tr.querySelector('.c').value || 0;
+    const g = p ? q * c * p.gst / 100 : 0;
+    tr.querySelector('.amt').textContent = money(q * c + g); t += q * c + g; tax += g;
+    const over = p && q > p.free;
+    tr.querySelector('.q').setCustomValidity(over ? `Only ${p.free} free` : '');
+  });
+  document.getElementById('fsTotal').textContent = money(t);
+  document.getElementById('fsTax').textContent = money(tax);
+}
+function addLine() {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><input class="p" list="prodList" placeholder="Type a name or code" style="min-width:240px" aria-label="Product"></td>
+    <td class="num free muted">—</td>
+    <td class="num"><input class="q" type="number" min="1" step="1" value="1" style="width:70px" aria-label="Quantity"></td>
+    <td class="num"><input class="c" type="number" min="0" step="0.01" style="width:100px" aria-label="Price each before GST"></td>
+    <td class="num gst muted">—</td><td class="num amt">₹0.00</td><td><button type="button" class="btn sm ghost" aria-label="Remove line">×</button></td>`;
+  const inp = tr.querySelector('.p');
+  inp.addEventListener('change', () => {
+    const hit = byLabel.get(inp.value);
+    inp.setCustomValidity(hit || !inp.value ? '' : 'Pick a product head office has');
+    if (hit) {
+      tr.dataset.id = hit.id; tr.querySelector('.free').textContent = hit.free;
+      tr.querySelector('.gst').textContent = hit.gst + '%'; tr.querySelector('.c').value = priceOf(hit).toFixed(2);
+      tr.querySelector('.q').max = hit.free; tr.querySelector('.q').focus(); tr.querySelector('.q').select();
+    }
+    total();
+  });
+  tr.querySelectorAll('.q,.c').forEach(i => i.addEventListener('input', total));
+  tr.querySelector('.q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addLine(); } });
+  tr.querySelector('button').addEventListener('click', () => { tr.remove(); total(); });
+  body.appendChild(tr); inp.focus();
+}
+fr.addEventListener('change', () => {          // a different markup: prices follow
+  body.querySelectorAll('tr').forEach(tr => { const p = PRODS.find(x => x.id == tr.dataset.id); if (p) tr.querySelector('.c').value = priceOf(p).toFixed(2); });
+  document.getElementById('mkNote').textContent = fr.value ? `Prices fill in at cost plus ${markup()} %; change any of them. GST is added at each product's rate.` : 'Pick the franchise.';
+  total();
+});
+document.getElementById('addLine').addEventListener('click', addLine);
+document.getElementById('fsForm').addEventListener('submit', e => {
+  const out = [];
+  for (const tr of body.querySelectorAll('tr')) {
+    if (!tr.dataset.id) { if (tr.querySelector('.p').value) { e.preventDefault(); tr.querySelector('.p').reportValidity(); return; } continue; }
+    if (!tr.querySelector('.q').reportValidity()) { e.preventDefault(); return; }
+    out.push({product_id: +tr.dataset.id, qty: +tr.querySelector('.q').value, unit_price: +tr.querySelector('.c').value});
+  }
+  if (!out.length) { e.preventDefault(); alert('Add at least one product.'); return; }
+  document.getElementById('linesField').value = JSON.stringify(out);
+});
+addLine();
+</script>
+{% endif %}
+</div>
+{% endblock %}

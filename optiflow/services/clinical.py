@@ -13,6 +13,10 @@ def _recall(exam_date: datetime, age: int | None) -> datetime:
     months = 12
     if age is not None and (age <= 16 or age >= 65):
         months = 6
+    return months_after(exam_date, months)
+
+
+def months_after(exam_date: datetime, months: int) -> datetime:
     y, m = exam_date.year, exam_date.month + months
     while m > 12:
         m -= 12

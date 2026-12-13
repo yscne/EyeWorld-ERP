@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro pw(v) %}{% if v is none %}—{% else %}{{ '%+.2f'|format(v) }}{% endif %}{% endmacro %}
+{% set who = patient.name if patient else cust.name %}
+<div class="page-head">
+  <h1 class="page-title">{{ who }} <span class="sub mono">{{ patient.mrd_no if patient }}</span>
+    <a class="btn sm ghost" href="/customers/{{ cust.id }}" style="float:right">All of this patient's records</a></h1>
+  <p class="sub">{% if age is not none %}{{ age }} yrs{% endif %}{% if patient and patient.gender %} · {{ genders[patient.gender] }}{% endif %}{% if cust.phone %} · {{ cust.phone }}{% endif %}{% if cust.place %} · {{ cust.place }}{% endif %}{% if patient and patient.relation != 'self' %} · on {{ cust.name }}'s account{% endif %}</p>
+</div>
+
+<div class="card">
+  <h3>Eye test {{ exam.exam_date.strftime('%d/%m/%Y') }}{% if optom %} by {{ optom.name }}{% endif %}{% if rx %} <span class="mono muted small">{{ rx.number }}</span>{% endif %}</h3>
+  <table class="tbl rx-test"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th><th>Acuity</th><th>Prism</th><th class="num">IOP</th></tr></thead><tbody>
+  {% for eye, name in (('od', 'Right'), ('os', 'Left')) %}
+    <tr><td><b>{{ name }}</b></td><td class="mono">{{ pw(exam[eye ~ '_sphere']) }}</td><td class="mono">{{ pw(exam[eye ~ '_cylinder']) }}</td>
+      <td class="mono">{{ exam[eye ~ '_axis'] if exam[eye ~ '_axis'] is not none else '—' }}</td><td class="mono">{{ pw(exam[eye ~ '_add']) }}</td>
+      <td>{{ exam[eye ~ '_va'] or '—' }}</td><td>{{ exam[eye ~ '_prism'] or '—' }}</td><td class="num">{{ exam[eye ~ '_iop'] if exam[eye ~ '_iop'] is not none else '—' }}</td></tr>
+  {% endfor %}</tbody></table>
+  <p class="small mt">PD {{ exam.pd_distance or '—' }}{% if exam.pd_near %} / near {{ exam.pd_near }}{% endif %}
+    {% for f, on in [('Diabetes', exam.hist_diabetes), ('Hypertension', exam.hist_hypertension), ('Heart disease', exam.hist_heart), ('Thyroid', exam.hist_thyroid), ('Pregnant', exam.hist_pregnant)] if on %} <span class="badge warn">{{ f }}</span>{% endfor %}
+    {% if exam.family_eye_disease %} <span class="badge warn">Family: {{ exam.family_eye_disease }}</span>{% endif %}
+    {% if exam.allergies %} <span class="badge warn">Allergies: {{ exam.allergies }}</span>{% endif %}
+    {% if exam.medications %} <span class="badge info">Takes: {{ exam.medications }}</span>{% endif %}
+    {% if exam.occupation %} <span class="badge info">{{ exam.occupation }}</span>{% endif %}
+    {% if exam.screen_hours %} <span class="badge info">{{ exam.screen_hours }}h screens</span>{% endif %}
+    {% if exam.drives_night %} <span class="badge info">Drives at night</span>{% endif %}</p>
+  {% if exam.anterior_seg or exam.fundus or exam.binocular_notes %}<p class="small">{% if exam.anterior_seg %}Anterior: {{ exam.anterior_seg }}. {% endif %}{% if exam.fundus %}Fundus: {{ exam.fundus }}. {% endif %}{% if exam.binocular_notes %}Binocular: {{ exam.binocular_notes }}.{% endif %}</p>{% endif %}
+  {% if exam.notes %}<p class="alert info">Optometrist's note: {{ exam.notes }}</p>{% endif %}
+</div>
+
+<form method="post" action="/exams/{{ exam.id }}/prescribe" class="card" id="rxForm" autocomplete="off">
+  <h3><span class="lbl-row"><span>Prescription{% if rx and rx.prescribed_at %} <span class="badge ok">written {{ rx.prescribed_at.strftime('%d/%m/%Y') }}</span>{% endif %}</span>
+    <button type="button" class="btn sm ghost" id="rxReset">Use the test result</button></span></h3>
+  <div class="form-row">
+    <div class="field"><label for="rxDoc">Doctor *</label><select id="rxDoc" name="doctor_id" required><option value="">— pick —</option>
+      {% for d in doctors %}<option value="{{ d.id }}"{% if rx and rx.doctor_id == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+    <div class="field" style="flex:2"><label for="rxDx">Diagnosis</label><input id="rxDx" name="diagnosis" maxlength="300" list="rxDxs" value="{{ rx.diagnosis if rx }}">
+      <datalist id="rxDxs"><option>Myopia (short sight)</option><option>Hypermetropia (long sight)</option><option>Astigmatism</option><option>Presbyopia (reading)</option><option>Myopia with astigmatism</option><option>Dry eyes</option><option>Allergic conjunctivitis</option><option>Early cataract</option><option>Glaucoma suspect</option><option>Normal eyes</option></datalist></div>
+  </div>
+  <table class="tbl rx-grid"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th></tr></thead><tbody>
+  {% for eye, name, side in (('od', 'Right', 'right'), ('os', 'Left', 'left')) %}
+    <tr><td><b>{{ name }}</b></td>
+    {% for part, rxpart, step, lo, hi in (('sphere', 'sphere', '0.25', -30, 30), ('cylinder', 'cylinder', '0.25', -12, 12), ('axis', 'axis', '1', 0, 180), ('add', 'add', '0.25', 0, 5)) %}
+      {% set tested = exam[eye ~ '_' ~ part] %}{% set now = rx[side ~ '_' ~ rxpart] if rx else tested %}
+      <td><input name="{{ eye }}_{{ part }}" type="number" step="{{ step }}" min="{{ lo }}" max="{{ hi }}" inputmode="decimal" aria-label="{{ name }} {{ part }}"
+        value="{{ ('%.2f'|format(now) if part != 'axis' else now) if now is not none }}" data-test="{{ ('%.2f'|format(tested) if part != 'axis' else tested) if tested is not none }}"{% if part != 'axis' %} class="x-pow"{% endif %}></td>
+    {% endfor %}</tr>
+  {% endfor %}</tbody></table>
+  <div class="form-row mt">
+    <div class="field" style="max-width:150px"><label for="rxPd">PD (mm)</label><input id="rxPd" name="pd_distance" type="number" step="0.5" min="20" max="90" value="{{ (rx.pd if rx else exam.pd_distance) if (rx.pd if rx else exam.pd_distance) is not none }}" data-test="{{ exam.pd_distance if exam.pd_distance is not none }}"></div>
+    <fieldset class="field x-gender"><legend>Check again in</legend>
+      {% for m in review_months %}<label class="chk"><input type="radio" name="review_months" value="{{ m }}"{% if m == 12 %} checked{% endif %}> {{ m }} months</label>{% endfor %}</fieldset>
+  </div>
+  <p class="muted small" id="rxChanged" hidden>Highlighted boxes differ from what the optometrist measured.</p>
+  <div class="field"><label for="rxAdv">Advice</label><textarea id="rxAdv" name="advice" rows="2" maxlength="1000">{{ rx.advice if rx }}</textarea>
+    <div class="rx-chips" aria-label="Add common advice">{% for a in ('Single vision lenses', 'Progressive lenses', 'Bifocal lenses', 'Blue-light coating', 'Anti-glare coating', 'Photochromic lenses', 'Wear full time', 'For distance only', 'For reading only', 'Lubricating eye drops') %}<button type="button" class="btn sm ghost">{{ a }}</button>{% endfor %}</div></div>
+  <p class="alert bad" id="rxErr" role="alert" hidden></p>
+  <div class="actions mt">
+    <button class="btn primary">{{ 'Save and send to the shop' if visit and visit.stage in ('test', 'doctor', 'shop') else 'Save prescription' }}</button>
+    {% if visit and visit.stage in ('test', 'doctor', 'shop') %}<button class="btn secondary" name="next" value="done">Save, nothing to buy</button>{% endif %}
+    {% if can_open(user, '/prescriptions/new') %}<a class="btn ghost" href="/prescriptions/new?customer_id={{ cust.id }}&exam_id={{ exam.id }}" target="_blank" rel="noopener">Write medicines ↗</a>{% endif %}
+    {% if rx and rx.prescribed_at %}<a class="btn ghost" href="/exams/{{ exam.id }}/print" target="_blank" rel="noopener">Print</a>{% endif %}
+  </div>
+</form>
+
+{% if earlier %}<div class="card"><h3>Earlier prescriptions</h3>
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Number</th><th>Right</th><th>Left</th><th>PD</th><th>Doctor</th><th>Diagnosis</th><th></th></tr></thead><tbody>
+{% for e_rx, e_exam in earlier %}
+<tr><td class="nowrap">{{ e_rx.issued_on.strftime('%d/%m/%Y') if e_rx.issued_on else '—' }}</td><td class="mono">{{ e_rx.number }}</td>
+  <td class="mono nowrap">{{ pw(e_rx.right_sphere) }} / {{ pw(e_rx.right_cylinder) }}{% if e_rx.right_axis is not none %} × {{ e_rx.right_axis }}{% endif %}{% if e_rx.right_add %} · {{ pw(e_rx.right_add) }}{% endif %}</td>
+  <td class="mono nowrap">{{ pw(e_rx.left_sphere) }} / {{ pw(e_rx.left_cylinder) }}{% if e_rx.left_axis is not none %} × {{ e_rx.left_axis }}{% endif %}{% if e_rx.left_add %} · {{ pw(e_rx.left_add) }}{% endif %}</td>
+  <td>{{ e_rx.pd or '—' }}</td><td>{{ all_docs[e_rx.doctor_id].name if e_rx.doctor_id in all_docs else '—' }}</td><td>{{ e_rx.diagnosis or '—' }}</td>
+  <td><button type="button" class="btn sm ghost rx-copy" data-p="{{ {'od_sphere': e_rx.right_sphere, 'od_cylinder': e_rx.right_cylinder, 'od_axis': e_rx.right_axis, 'od_add': e_rx.right_add, 'os_sphere': e_rx.left_sphere, 'os_cylinder': e_rx.left_cylinder, 'os_axis': e_rx.left_axis, 'os_add': e_rx.left_add, 'pd_distance': e_rx.pd}|tojson|forceescape }}">Use this power</button></td></tr>
+{% endfor %}</tbody></table></div></div>{% endif %}
+
+<script>
+(function () {
+  const form = document.getElementById('rxForm'), $ = id => document.getElementById(id);
+  const boxes = [...form.querySelectorAll('input[data-test]')];
+  /* show what the doctor changed from the measured test */
+  function mark() {
+    let any = false;
+    boxes.forEach(i => {
+      const a = i.value === '' ? '' : +i.value, b = i.dataset.test === '' ? '' : +i.dataset.test;
+      const diff = a !== b; i.classList.toggle('rx-diff', diff); any = any || diff;
+    });
+    $('rxChanged').hidden = !any;
+  }
+  boxes.forEach(i => i.addEventListener('input', mark));
+  form.querySelectorAll('.x-pow').forEach(i => i.addEventListener('blur', () => {
+    if (i.value === '' || isNaN(+i.value)) return;
+    i.value = (Math.round(+i.value * 4) / 4).toFixed(2); mark();
+  }));
+  $('rxReset').addEventListener('click', () => { boxes.forEach(i => { i.value = i.dataset.test; }); mark(); });
+  document.querySelectorAll('.rx-copy').forEach(b => b.addEventListener('click', () => {
+    const p = JSON.parse(b.dataset.p);
+    Object.entries(p).forEach(([k, v]) => { const i = form.querySelector('[name="' + k + '"]'); if (i) i.value = v == null ? '' : (/axis|pd/.test(k) ? v : (+v).toFixed(2)); });
+    mark(); form.scrollIntoView({behavior: 'smooth'});
+  }));
+  /* tap a common advice to add it */
+  form.querySelectorAll('.rx-chips button').forEach(b => b.addEventListener('click', () => {
+    const t = $('rxAdv'), add = b.textContent;
+    if (t.value.includes(add)) return;
+    t.value = t.value.trim() ? t.value.trim().replace(/[.;,]?$/, '; ') + add : add;
+  }));
+  /* the doctor picked last time on this computer */
+  const doc = $('rxDoc'), key = 'of.rx.doctor';
+  if (!doc.value) { const last = localStorage.getItem(key);
+    if (last && [...doc.options].some(o => o.value === last)) doc.value = last;
+    else if (doc.options.length === 2) doc.selectedIndex = 1; }
+  doc.addEventListener('change', () => localStorage.setItem(key, doc.value));
+  /* a cylinder needs its axis */
+  ['od', 'os'].forEach(e => {
+    const c = form.querySelector(`[name=${e}_cylinder]`), a = form.querySelector(`[name=${e}_axis]`);
+    const s = () => { a.required = c.value !== '' && +c.value !== 0; }; c.addEventListener('input', s); s();
+  });
+  form.addEventListener('submit', e => {
+    const bad = [...form.querySelectorAll('input, select')].find(el => !el.checkValidity());
+    if (!bad) return;
+    e.preventDefault();
+    $('rxErr').textContent = 'Check ' + (bad.getAttribute('aria-label') || (bad.closest('.field')?.querySelector('label')?.textContent || bad.name)).replace('*', '').trim() + ': ' + bad.validationMessage;
+    $('rxErr').hidden = false; bad.focus();
+  });
+  form.setAttribute('novalidate', '');
+  mark();
+})();
+</script>
+{% endblock %}
