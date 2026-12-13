@@ -167,6 +167,11 @@ async def transfer_create(request: Request, user=Depends(auth.require_perm("tran
     return redirect(f"/transfers/{tr.id}?new=1")
 
 
+def req_svc_is_ho(db: Session, shop_id: int | None) -> bool:
+    from ..services.stock_requests import is_ho_shop
+    return is_ho_shop(db, shop_id)
+
+
 @router.get("/transfers/{tid}")
 def transfer_view(tid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     from ..services import supply
@@ -187,6 +192,9 @@ def transfer_view(tid: int, request: Request, user=Depends(auth.require_user), d
         "steps": supply.timeline(db, sh) if sh else [],
         "wa": supply.whatsapp(to.phone, supply.share_text(sh, link)) if sh and to and to.phone else "",
         "can_receive": _may_receive(db, user, tr),
+        # an order's glasses from head office: a problem sends them back to be remade, not replaced
+        "order_parcel": bool(tr.order_id and (o := db.get(SalesOrder, tr.order_id)) and o.shop_id == tr.to_shop
+                             and req_svc_is_ho(db, tr.from_shop)),
         "can_send": tr.status == "in_transit" and may_use_shop(user, tr.from_shop) and auth.has_perm(user, "transfers"),
         "page_title": f"Stock move {tr.number}"})
 
@@ -214,7 +222,9 @@ async def transfer_receive(tid: int, request: Request, user=Depends(auth.require
             receive_parcel(db, order, intact=not bad, reason=form.get("note", ""), user_id=user.id)
         else:
             supply.receive_checked(db, tr, ok, note=form.get("note", ""), user_id=user.id,
-                                   by=user.full_name or user.username)
+                                   by=user.full_name or user.username,
+                                   what="missing" if form.get("what") == "missing" else "damaged",
+                                   replace=bool(form.get("replace")))
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e)[:1].upper() + str(e)[1:] + ".")

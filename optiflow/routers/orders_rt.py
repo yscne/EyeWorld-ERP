@@ -419,6 +419,7 @@ def _flow_context(db: Session, order: SalesOrder, lab_job) -> dict:
             and order.workflow_stage in ("submitted_to_ho", "sourcing", "inward_qc", "sent_to_lab")
             and not (lab_job and lab_job.status not in ("ordered", "cancelled")),
             "fitting_sent": fitting_sent,
+            "going_back": __import__("optiflow.services.supply", fromlist=["x"]).return_parcel(db, order),
             "wa_ready": quality.whatsapp_link(db, order) if order.workflow_stage == "ready_for_pickup" else "",
             "ready_msgs": db.execute(select(func.count(MessageLog.id)).where(
                 MessageLog.template_code == "order_ready",
@@ -730,6 +731,25 @@ async def order_parcel(order_id: int, request: Request, user=Depends(auth.requir
     try:
         quality.receive_parcel(db, order, intact=form.get("result") != "damaged",
                                reason=form.get("reason", ""), user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/orders/{order_id}")
+
+
+@router.post("/orders/{order_id}/return-parcel")
+async def order_return_parcel(order_id: int, request: Request, user=Depends(auth.require_user),
+                              db: Session = Depends(get_main_session)):
+    """The shop hands the damaged glasses to a courier, back to head office."""
+    from ..services import supply
+    order = _order_to_change(db, user, order_id)
+    sh = supply.return_pending(db, order.id)
+    if sh is None:
+        raise HTTPException(409, "Nothing is waiting to go back to head office for this order.")
+    form = await request.form()
+    try:
+        supply.hand_to_courier(db, sh, str(form.get("courier") or ""), str(form.get("courier_ref") or ""))
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e))

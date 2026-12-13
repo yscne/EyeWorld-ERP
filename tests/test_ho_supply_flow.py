@@ -287,3 +287,219 @@ def test_head_office_opens_on_its_page_with_every_section():
     with _shop_user(2) as shop:
         assert shop.get("/head-office/buy").status_code == 403
         assert shop.post("/head-office/franchises", data={"name": "x", "phone": "9847000000"}).status_code == 403
+
+
+# ------------------------------------------- what can go wrong on the way
+def _shop_order(shop, sku: str, qty: int = 2):
+    """A shop-1 order for lenses head office must buy; returns (order id, request id, product id)."""
+    from test_counter_workflows import _order, _post_order
+    from test_head_office import _requests
+    lens = _stocked_product(sku, 2, 0, kind="lens")
+    o = _order(_post_order(shop, shop_id="1", customer_name=f"Cust {sku}", customer_phone="98460" + sku[-5:].rjust(5, "0"),
+                           lines=json.dumps([{"product_id": lens, "qty": qty, "unit_price": 900, "rx_eye": "ou",
+                                              "rx_sph": "-1", "rx_cyl": "", "rx_axis": ""}])))
+    (req,) = _requests(o.id)
+    return o.id, req.id, lens
+
+
+def test_a_part_delivery_stays_with_the_shop_that_asked():
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        oid, rid, lens = _shop_order(shop, "PART-00001")
+    assert ho.post(f"/head-office/requests/{rid}/order", data={"supplier_id": str(_sup())},
+                   follow_redirects=False).status_code == 303
+    with _db() as db:
+        po_id = db.get(StockRequest, rid).po_id
+    r = ho.post(f"/purchasing/grn/{po_id}", follow_redirects=False,
+                data={"lines": json.dumps([{"product_id": lens, "qty": 1, "unit_cost": 40}])})
+    assert r.status_code in (200, 303), r.text
+    with _db() as db:
+        assert stock_on_hand(db, lens, _ho_id()) == 1 and db.get(StockRequest, rid).status == "ordered"
+    assert _free_at_ho(lens) == 0      # not to be sent to anyone else meanwhile
+
+
+def test_supplier_cannot_supply_puts_the_request_back_and_tells_the_shop():
+    from optiflow.models import SalesOrder, ShopNotice
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        oid, rid, lens = _shop_order(shop, "NOSUP-0001")
+    ho.post(f"/head-office/requests/{rid}/order", data={"supplier_id": str(_sup())})
+    with _db() as db:
+        po_id = db.get(StockRequest, rid).po_id
+    assert ho.post(f"/head-office/requests/{rid}/unavailable", data={"reply": ""}).status_code == 409
+    assert ho.post(f"/head-office/requests/{rid}/unavailable", follow_redirects=False,
+                   data={"reply": "Out of stock till March"}).status_code == 303
+    with _db() as db:
+        req, po = db.get(StockRequest, rid), db.get(PurchaseOrder, po_id)
+        assert (req.status, req.po_id, po.status) == ("pending", None, "cancelled")
+        assert db.get(SalesOrder, oid).workflow_stage == "submitted_to_ho"
+        n = db.execute(select(ShopNotice).where(ShopNotice.shop_id == 1).order_by(ShopNotice.id.desc())).scalars().first()
+        assert "cannot supply" in n.title and "March" in n.body
+    # bought elsewhere instead
+    assert ho.post(f"/head-office/requests/{rid}/order", data={"supplier_id": str(_sup())},
+                   follow_redirects=False).status_code == 303
+
+
+def test_a_refused_request_hands_the_order_back_to_the_shop():
+    from optiflow.models import SalesOrder, ShopNotice
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        oid, rid, lens = _shop_order(shop, "REFUSE-001")
+        assert ho.post(f"/head-office/requests/{rid}/reject", follow_redirects=False,
+                       data={"reply": "Discontinued; offer the 1.60 instead"}).status_code == 303
+        with _db() as db:
+            assert db.get(SalesOrder, oid).workflow_stage == "draft"
+            n = db.execute(select(ShopNotice).where(ShopNotice.shop_id == 1).order_by(ShopNotice.id.desc())).scalars().first()
+            assert "Discontinued" in n.body and n.link == f"/orders/{oid}"
+
+
+def test_a_missing_item_is_lost_not_damaged_and_a_replacement_is_asked_for():
+    from optiflow.models import ShopNotice
+    ho = _head_office()
+    pid = _stocked_product("MISSING-1", 2, 3)
+    ho.post("/transfers/new", data={"from_shop": "2", "to_shop": "3", "lines": json.dumps([{"product_id": pid, "qty": 3}])})
+    tr = _last(Transfer)
+    with _shop_user(3) as shop:
+        assert shop.post(f"/transfers/{tr.id}/receive", follow_redirects=False, data={
+            f"ok_{pid}": "2", "note": "box had only two", "what": "missing", "replace": "1"}).status_code == 303
+    with _db() as db:
+        dmg = db.execute(select(Damage).where(Damage.product_id == pid)).scalars().one()
+        assert (dmg.reason, dmg.qty, dmg.shop_id) == ("lost", 1, 3)
+        again = db.execute(select(StockRequest).where(StockRequest.shop_id == 3).order_by(StockRequest.id.desc())).scalars().first()
+        assert again.status == "pending" and again.note.startswith("Replacement")
+        n = db.execute(select(ShopNotice).where(ShopNotice.shop_id == 2).order_by(ShopNotice.id.desc())).scalars().first()
+        assert "left behind" in n.body and again.number in n.body
+
+
+def test_the_shop_sees_open_requests_first_and_late_suppliers():
+    from datetime import datetime, timedelta
+    ho = _head_office()
+    with _shop_user(1) as shop:
+        oid, rid, lens = _shop_order(shop, "LATE-00001")
+        past = (datetime.utcnow() - timedelta(days=2)).strftime("%d/%m/%Y")
+        ho.post(f"/head-office/requests/{rid}/order", data={"supplier_id": str(_sup()), "expected": past})
+        page = shop.get("/stock-requests").text
+        assert "Late: the supplier was due 2 days ago" in page
+        with _db() as db:
+            num = db.get(StockRequest, rid).number
+        assert num not in shop.get("/stock-requests?show=done").text
+        assert num in shop.get("/stock-requests?show=all").text
+
+
+# ----------------------------------- own frame, courier claims, chasing
+def test_own_frame_lenses_go_to_the_shop_lab_and_are_fitted_there():
+    from optiflow.models import LabJob, SalesOrder, SalesOrderLine
+    from optiflow.services import quality
+    from test_counter_workflows import _order, _post_order
+    from test_head_office import _requests
+    ho = _head_office()
+    lens = _stocked_product("COF-LENS1", 2, 0, kind="lens")
+    with _shop_user(1) as shop:
+        o = _order(_post_order(shop, shop_id="1", customer_name="Own Frame", customer_phone="9846071111",
+                               own_frame="1", own_frame_details="Ray-Ban tortoise, scratch on left temple",
+                               lines=json.dumps([{"product_id": lens, "qty": 2, "unit_price": 900, "rx_eye": "ou",
+                                                  "rx_sph": "-2", "rx_cyl": "-0.5", "rx_axis": "90"}])))
+        (req,) = _requests(o.id)
+        assert "Head office checks the lenses and sends them here" in shop.get(f"/orders/{o.id}").text
+        ho.post(f"/head-office/requests/{req.id}/order", data={"supplier_id": str(_sup())})
+        with _db() as db:
+            po_id = db.get(StockRequest, req.id).po_id
+            ticks = [k for k, _ in quality.inward_checks(db, db.get(StockRequest, req.id))]
+        ho.post(f"/head-office/po/{po_id}/receive")
+        assert ho.post(f"/head-office/requests/{req.id}/check", follow_redirects=False,
+                       data={"result": "pass", "tick": ticks}).status_code == 303
+        with _db() as db:
+            job = db.execute(select(LabJob).where(LabJob.order_id == o.id)).scalars().one()
+            assert job.lab_shop_id is None and job.lab_name == "Shop lab" and job.status == "ordered"
+            assert db.get(SalesOrder, o.id).workflow_stage == "in_transit_to_branch"
+        assert job.number not in ho.get("/head-office").text.split('id="lab"')[1].split("</section>")[0]
+        # the lenses arrive: to the shop's lab, the customer is not told yet
+        assert shop.post(f"/orders/{o.id}/parcel", data={"result": "intact"}, follow_redirects=False).status_code == 303
+        with _db() as db:
+            assert db.get(SalesOrder, o.id).workflow_stage == "sent_to_lab"
+            assert db.get(LabJob, job.id).status == "ordered"
+            assert stock_on_hand(db, lens, 1) == 2
+        assert "send them with the customer's frame to the shop lab" in shop.get(f"/orders/{o.id}").text
+        for st in ("surfaced", "edged", "fitted"):
+            assert shop.post(f"/lab/jobs/{job.id}/status", data={"status": st}, follow_redirects=False).status_code == 303
+        good = {"od_sph": "-2", "od_cyl": "-0.5", "od_axis": "90", "os_sph": "-2", "os_cyl": "-0.5", "os_axis": "90"}
+        assert shop.post(f"/lab/jobs/{job.id}/check", follow_redirects=False, data={
+            "result": "pass", "tick": ["edge_polish", "no_scratch", "alignment"], **good}).status_code == 303
+        with _db() as db:
+            assert db.get(SalesOrder, o.id).workflow_stage == "ready_for_pickup"
+            assert db.get(LabJob, job.id).status == "ready"
+
+
+def _short_parcel(sku: str, what: str):
+    """Shop 2 sends 3 to shop 3; 1 arrives damaged or goes missing."""
+    from optiflow.models import ParcelProblem
+    ho = _head_office()
+    pid = _stocked_product(sku, 2, 3)
+    ho.post("/transfers/new", data={"from_shop": "2", "to_shop": "3", "courier": "DTDC", "courier_ref": "D9",
+                                    "lines": json.dumps([{"product_id": pid, "qty": 3}])})
+    tr = _last(Transfer)
+    with _shop_user(3) as shop:
+        shop.post(f"/transfers/{tr.id}/receive", data={f"ok_{pid}": "2", "note": "one short", "what": what})
+    with _db() as db:
+        pp = db.execute(select(ParcelProblem).where(ParcelProblem.product_id == pid)).scalars().one()
+    return ho, pid, pp
+
+
+def test_a_courier_claim_is_filed_and_paid():
+    ho, pid, pp = _short_parcel("CLAIM-001", "damaged")
+    assert (pp.kind, pp.status, pp.qty, pp.value) == ("damaged", "open", 1, 40)
+    page = ho.get("/head-office").text
+    assert "To chase" in page and "CLAIM-001" in page and "Claim from the courier" in page
+    assert ho.post(f"/head-office/problems/{pp.id}/paid", data={"amount": "40", "method": "bank"}).status_code == 409
+    assert ho.post(f"/head-office/problems/{pp.id}/claim", data={"amount": "0"}).status_code == 409
+    assert ho.post(f"/head-office/problems/{pp.id}/claim", follow_redirects=False,
+                   data={"amount": "40", "ref": "DTDC-CL-7"}).status_code == 303
+    assert ho.post(f"/head-office/problems/{pp.id}/paid", follow_redirects=False,
+                   data={"amount": "35", "method": "bank"}).status_code == 303
+    from optiflow.models import Damage, ParcelProblem
+    with _db() as db:
+        pp = db.get(ParcelProblem, pp.id)
+        assert (pp.status, pp.recovered) == ("recovered", 35)
+        assert db.get(Damage, pp.damage_id).status == "written_off"
+    assert _ledger_balanced("parcel_problem", pp.id)
+
+
+def test_missing_goods_are_found_or_the_claim_is_refused():
+    from optiflow.models import Damage, ParcelProblem
+    ho, pid, pp = _short_parcel("FOUND-001", "missing")
+    assert ho.post(f"/head-office/problems/{pp.id}/found", follow_redirects=False).status_code == 303
+    with _db() as db:
+        assert db.get(ParcelProblem, pp.id).status == "found"
+        assert db.get(Damage, pp.damage_id).status == "recovered"
+        assert stock_on_hand(db, pid, 3) == 3          # back in the shop's stock
+    ho, pid, pp = _short_parcel("REFUSE-002", "missing")
+    ho.post(f"/head-office/problems/{pp.id}/claim", data={"amount": "40"})
+    assert ho.post(f"/head-office/problems/{pp.id}/found", follow_redirects=False).status_code == 303   # still possible after claiming
+    ho, pid, pp = _short_parcel("REFUSE-003", "damaged")
+    assert ho.post(f"/head-office/problems/{pp.id}/found").status_code == 409   # damaged goods are not "found"
+    ho.post(f"/head-office/problems/{pp.id}/claim", data={"amount": "40"})
+    assert ho.post(f"/head-office/problems/{pp.id}/refused", follow_redirects=False,
+                   data={"why": "not insured"}).status_code == 303
+    with _db() as db:
+        pp = db.get(ParcelProblem, pp.id)
+        assert pp.status == "written_off" and "not insured" in pp.outcome
+    with _shop_user(1) as shop:
+        assert shop.post(f"/head-office/problems/{pp.id}/write-off").status_code == 403
+
+
+def test_late_and_part_delivered_suppliers_are_on_the_chase_list():
+    from datetime import datetime, timedelta
+    ho = _head_office()
+    pid = _stocked_product("CHASE-001", 2, 0)
+    past = (datetime.utcnow() - timedelta(days=4)).strftime("%d/%m/%Y")
+    r = ho.post("/head-office/buy", follow_redirects=False, data={
+        "supplier_id": str(_sup()), "for_shop": "", "expected": past,
+        "lines": json.dumps([{"product_id": pid, "qty": 4, "unit_cost": 50}])})
+    assert r.status_code == 303
+    po = _last(PurchaseOrder)
+    page = ho.get("/head-office").text
+    chase = page.split('id="chase"')[1].split("</section>")[0]
+    assert po.number in chase and "4 days late" in chase and "Still to come: 4 × Product CHASE-001" in chase
+    ho.post(f"/purchasing/grn/{po.id}", data={"lines": json.dumps([{"product_id": pid, "qty": 1, "unit_cost": 50}])})
+    chase = ho.get("/head-office").text.split('id="chase"')[1].split("</section>")[0]
+    assert "part arrived" in chase and "Still to come: 3 × Product CHASE-001" in chase

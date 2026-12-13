@@ -5,12 +5,17 @@
   <a class="btn primary" href="/stock-requests/new">+ New request</a>
   {% if is_ho %}<a class="btn secondary" href="/head-office">Head Office page</a>{% endif %}
 </h1>
-<p class="muted small">Sales orders ask on their own when your shop is short. The head office sends the goods from another shop or orders them from a supplier; press <b>Receive</b> when they arrive.</p>
+<p class="muted small">Sales orders ask on their own when your shop is short. Head office sends the goods from another shop, or buys them, checks them and sends them on; press <b>Receive and check</b> when the parcel arrives.</p>
 <form method="get" action="/stock-requests" class="card req-track">
   <label for="refQ"><b>Check an order's status</b></label>
   <input id="refQ" name="ref" class="mono" value="{{ ref }}" maxlength="40" placeholder="Tracking code (TRK-…), head office reference or order number">
   <button class="btn">Check</button>{% if ref %}<a class="btn ghost" href="/stock-requests">Show all</a>{% endif %}
 </form>
+{% if not ref %}<div class="ho-tabs" role="tablist">
+  <a class="ho-tab{{ ' on' if show == 'open' }}" href="/stock-requests">Open <b>{{ counts.open }}</b></a>
+  <a class="ho-tab{{ ' on' if show == 'done' }}" href="/stock-requests?show=done">Finished <b>{{ counts.done }}</b></a>
+  <a class="ho-tab{{ ' on' if show == 'all' }}" href="/stock-requests?show=all">All</a>
+</div>{% endif %}
 {% for d in direct %}
 <article class="req-card"><header><b class="mono">{{ d.po.ref_no or d.po.number }}</b>
   <span class="badge {{ 'ok' if d.po.status in ('received', 'closed') else 'info' }}">{{ {'submitted': 'Ordered from supplier', 'partial': 'Partly arrived', 'received': 'Received', 'closed': 'Received', 'cancelled': 'Cancelled'}.get(d.po.status, d.po.status) }}</span>
@@ -34,6 +39,6 @@
   {% endif %}
 {% endcall %}
 {% else %}
-{% if not direct %}<div class="card"><div class="empty">{% if ref %}Nothing found for “{{ ref }}”{% if user.shop_id %} in your shop{% endif %}. Check the number and try again.{% else %}No requests yet.{% endif %}</div></div>{% endif %}
+{% if not direct %}<div class="card"><div class="empty">{% if ref %}Nothing found for “{{ ref }}”{% if user.shop_id %} in your shop{% endif %}. Check the number and try again.{% elif show == 'open' %}Nothing open: every request is finished. <a href="/stock-requests/new">Ask head office for stock</a>.{% else %}No requests yet.{% endif %}</div></div>{% endif %}
 {% endfor %}
 {% endblock %}

@@ -121,6 +121,15 @@ def available_map(session: Session, shop_id: int, for_order: int | None = None) 
             .where(StockRequest.status == "at_ho", StockRequest.order_id.is_(None))
             .group_by(StockRequestLine.product_id)).all() if is_ho_shop(session, shop_id) else ():
         have[pid] = have.get(pid, 0.0) - float(q or 0.0)
+    # part of a shop's order arrived and waits for the rest: it is still theirs
+    for pid, q in session.execute(
+            select(POLine.product_id, func.sum(POLine.received_qty))
+            .join(PurchaseOrder, PurchaseOrder.id == POLine.po_id)
+            .join(StockRequestLine, StockRequestLine.id == POLine.request_line_id)
+            .join(StockRequest, StockRequest.id == StockRequestLine.request_id)
+            .where(PurchaseOrder.shop_id == shop_id, StockRequest.status == "ordered")
+            .group_by(POLine.product_id)).all():
+        have[pid] = have.get(pid, 0.0) - float(q or 0.0)
     return have
 
 
@@ -488,14 +497,67 @@ def update_tracking(session: Session, po: PurchaseOrder, *, expected: datetime |
 
 
 def reject(session: Session, req: StockRequest, *, user_id: int | None, reply: str) -> None:
+    from .workflow import set_stage
     _check_open(req)
     if not str(reply or "").strip():
         raise ValueError("say why the request is rejected, so the shop knows")
+    order = session.get(SalesOrder, req.order_id) if req.order_id else None
     with txn() as t:
         _drop_draft(session, req, t)
         req.status = "rejected"
         _handled(req, user_id, reply)
         capture(session, req, "update", t)
+        # the order is back with the shop: change the product, or cancel it
+        set_stage(session, order, "draft", t, back=True)
+    from . import notices
+    notices.post(session, shop_id=req.shop_id, kind="warning", user_id=user_id,
+                 title=f"Head office cannot supply {req.number}" + (f" for order {order.number}" if order else ""),
+                 body=str(reply).strip()[:300], link=f"/orders/{order.id}" if order else "/stock-requests")
+
+
+def supplier_cannot(session: Session, req: StockRequest, *, user_id: int | None, reply: str) -> None:
+    """The supplier cannot supply what head office ordered for this request.
+    What is still due for it comes off the purchase order (the order is
+    cancelled once nothing is left on it) and the request goes back to head
+    office, to buy elsewhere, send from a shop, or refuse."""
+    from .workflow import set_stage
+    if req.status != "ordered" or not req.po_id:
+        raise ValueError("this request is not waiting on a supplier")
+    po = session.get(PurchaseOrder, req.po_id)
+    if po is None or po.status not in ("submitted", "partial"):
+        raise ValueError("this purchase order is no longer open")
+    if not str(reply or "").strip():
+        raise ValueError("say what the supplier said, so the shop knows")
+    mine = {ln.id for ln in lines_of(session, req.id)}
+    pls = list(session.execute(select(POLine).where(POLine.po_id == po.id)).scalars())
+    if any(pl.request_line_id in mine and float(pl.received_qty or 0) > 1e-9 for pl in pls):
+        raise ValueError("part of this has already arrived: receive what came, and ask the shop to "
+                         "order the rest again")
+    order = session.get(SalesOrder, req.order_id) if req.order_id else None
+    with txn() as t:
+        total = 0.0
+        for pl in pls:
+            if pl.request_line_id in mine:
+                pl.qty = float(pl.received_qty or 0.0)
+                capture(session, pl, "update", t)
+            total += float(pl.qty or 0.0) * float(pl.unit_cost or 0.0)
+        po.total = round(total, 2)
+        if all(float(pl.qty or 0) <= 1e-9 for pl in pls):
+            po.status = "cancelled"
+        elif all(float(pl.received_qty or 0) >= float(pl.qty or 0) - 1e-9 for pl in pls):
+            po.status = "received"
+        po.note = ((po.note or "") + f" | {req.number} taken off: {str(reply).strip()[:150]}").strip(" |")[:500]
+        capture(session, po, "update", t)
+        req.status, req.po_id = "pending", None
+        _handled(req, user_id, "Supplier could not supply: " + str(reply).strip())
+        capture(session, req, "update", t)
+        set_stage(session, order, "submitted_to_ho", t, back=True)
+    from . import notices
+    notices.post(session, shop_id=req.shop_id, kind="warning", user_id=user_id,
+                 title=f"Supplier cannot supply {req.number}" + (f" (order {order.number})" if order else ""),
+                 body=f"{str(reply).strip()[:200]}. Head office is finding it elsewhere.",
+                 link=f"/orders/{order.id}" if order else "/stock-requests")
+    po_received(session, po)
 
 
 def cancel(session: Session, req: StockRequest, *, user_id: int | None) -> None:

@@ -19,6 +19,7 @@
   <button type="button" class="ho-tab" data-tab="outgoing">Parcels out <b>{{ outgoing|length }}</b></button>
   <button type="button" class="ho-tab" data-tab="stock">Stock</button>
   <button type="button" class="ho-tab" data-tab="franchises">Franchises <b>{{ franchises|selectattr('active')|list|length }}</b></button>
+  <button type="button" class="ho-tab{{ ' ho-tab-warn' if chase.old }}" data-tab="chase">To chase <b>{{ chase.count }}</b></button>
   {% if cancel_rows %}<button type="button" class="ho-tab" data-tab="cancellations">Cancellations <b>{{ cancel_rows|length }}</b></button>{% endif %}
   <button type="button" class="ho-tab" data-tab="done">Done</button>
   <a href="/returns" class="ho-tab">Returns from shops <b>{{ returns_waiting }}</b></a>
@@ -100,6 +101,14 @@
         <input name="tracking" maxlength="80" placeholder="Supplier's tracking no." aria-label="Supplier's tracking number" value="{{ po.tracking_no or '' }}">
         <button class="btn secondary sm">Save{{ ' and tell the shop' if x.reqs }}</button>
         {% if x.wa %}<a class="btn secondary sm" href="{{ x.wa }}" target="_blank" rel="noopener">WhatsApp the shop</a>{% endif %}</div></form>
+    {% for r in x.reqs if r.status == 'ordered' %}
+    <details class="ho-fail-wrap"><summary class="small danger-txt">Supplier cannot supply {{ r.number }}?</summary>
+      <form method="post" action="/head-office/requests/{{ r.id }}/unavailable" autocomplete="off" class="req-do-row mt">
+        <input name="reply" required maxlength="200" placeholder="What the supplier said *" aria-label="What the supplier said" style="flex:1;min-width:240px">
+        <button class="btn secondary sm danger-txt">Take it off this order</button>
+        <span class="muted small">It goes back under Shop requests: buy it elsewhere, send it from a shop, or refuse it. The shop is told.</span>
+      </form></details>
+    {% endfor %}
   </div>
 </article>
 {% else %}
@@ -175,7 +184,12 @@
     {% if x.order %} · order <b class="mono">{{ x.order.number }}</b> <a class="small" href="/head-office/orders/{{ x.order.id }}/tag" target="_blank">dispatch tag</a>{% endif %}
     {% if x.customer %} · {{ x.customer.name }}{% endif %}
     {% if x.order and x.order.is_customer_own_frame %} · <span class="badge warn">customer's own frame</span>{% endif %}</span>
-    {% if j.promised_on %}<span class="muted small">promised {{ j.promised_on.strftime('%d/%m/%Y') }}</span>{% endif %}</header>
+    <span class="muted small">{% if x.order %}ordered {{ x.order.created_at.strftime('%d/%m/%Y') }}{% endif %}
+      {%- if j.promised_on %} · promised <b class="{{ 'warn-txt' if j.promised_on.date() < today() }}">{{ j.promised_on.strftime('%d/%m/%Y') }}</b>{% if j.promised_on.date() < today() %} <span class="badge warn">late</span>{% endif %}{% endif %}</span></header>
+  {% if x.coming_back %}<div class="alert warn small"><b>Damaged on the way to the shop.</b> The shop is sending the glasses back on
+    <a class="mono" href="/track/{{ x.coming_back.code }}" target="_blank">{{ x.coming_back.code }}</a> ({{ 'packed at the shop' if x.coming_back.status == 'packed' else 'on the way' }}).
+    You can remake the lenses now; to pass them, wait for them to arrive.
+    <form method="post" action="/head-office/shipments/{{ x.coming_back.id }}/arrived" class="inline" data-confirm="The damaged glasses for {{ x.order.number if x.order }} reached head office?"><button class="btn sm secondary">They arrived</button></form></div>{% endif %}
   {% if x.order and x.order.is_customer_own_frame and x.order.cof_details %}<p class="small">Own frame: {{ x.order.cof_details }}</p>{% endif %}
   {% if j.status == 'fitted' %}
   {{ outward_form(j, x.target, '/head-office#lab', x.last) }}
@@ -282,6 +296,78 @@
 </section>
 {% endif %}
 
+
+<section id="chase" class="ho-pane" data-n="0">
+<p class="muted small">What is still open after something went wrong: items damaged or missing in a parcel, glasses coming back from a shop, and suppliers that are late or sent only part. Anything 3 days old or more is marked.</p>
+
+<div class="card">
+  <h3>Damaged or missing in a parcel <span class="muted small">{{ chase.problems|length }}</span></h3>
+  {% for r in chase.problems %}{% set pp = r.pp %}
+  <div class="chase-row{{ ' old' if r.days >= 3 }}">
+    <div class="chase-what">
+      <b>{{ 'Missing' if pp.kind == 'missing' else 'Damaged' }}:</b>
+      {% if r.p %}{{ '%g' % pp.qty }} × {{ r.p.name }}{% elif r.order %}glasses for order <span class="mono">{{ r.order.number }}</span>{% endif %}
+      <span class="muted">· worth ₹{{ '%.2f' % pp.value }} at cost</span>
+      <div class="muted small">Opened at {{ r.at.name if r.at else '?' }}{% if r.src %}, sent from {{ r.src.name }}{% endif %}
+        {%- if r.sh %} · parcel <a class="mono" href="/track/{{ r.sh.code }}" target="_blank">{{ r.sh.code }}</a>{% if r.sh.courier %} by {{ r.sh.courier }} {{ r.sh.courier_ref }}{% endif %}{% endif %}
+        · {{ 'today' if r.days == 0 else ('yesterday' if r.days == 1 else r.days ~ ' days ago') }}{% if pp.note %} · “{{ pp.note }}”{% endif %}</div>
+      {% if pp.status == 'claimed' %}<div class="small"><span class="badge info">Claimed ₹{{ '%.2f' % pp.claim_amount }}</span>{% if pp.claim_ref %} ref <span class="mono">{{ pp.claim_ref }}</span>{% endif %} on {{ pp.claimed_at.strftime('%d/%m/%Y') }}</div>{% endif %}
+    </div>
+    <div class="chase-do">
+      {% if pp.status == 'open' %}
+        {% if pp.kind == 'missing' and pp.damage_id %}<form method="post" action="/head-office/problems/{{ pp.id }}/found" data-confirm="It was found at {{ r.at.name if r.at }}? It goes back into their stock."><button class="btn sm secondary">Found it</button></form>{% endif %}
+        <details><summary class="btn sm secondary">Claim from the courier</summary>
+          <form method="post" action="/head-office/problems/{{ pp.id }}/claim" class="chase-form" autocomplete="off">
+            <label class="small">Claim ₹ <input type="number" name="amount" min="0.01" step="0.01" required value="{{ '%.2f' % pp.value }}" aria-label="Amount claimed"></label>
+            <input name="ref" maxlength="80" placeholder="Claim reference" aria-label="Claim reference">
+            <button class="btn sm primary">Save the claim</button></form></details>
+      {% elif pp.status == 'claimed' %}
+        <details><summary class="btn sm primary">Courier paid</summary>
+          <form method="post" action="/head-office/problems/{{ pp.id }}/paid" class="chase-form" autocomplete="off">
+            <label class="small">Received ₹ <input type="number" name="amount" min="0.01" step="0.01" required value="{{ '%.2f' % pp.claim_amount }}" aria-label="Amount received"></label>
+            <select name="method" aria-label="How they paid">{% for m in chase.methods %}<option value="{{ m }}">{{ {'bank': 'Bank transfer', 'upi': 'UPI', 'cash': 'Cash', 'cheque': 'Cheque'}[m] }}</option>{% endfor %}</select>
+            <button class="btn sm primary">Record it</button></form></details>
+        <details><summary class="btn sm secondary">Courier refused</summary>
+          <form method="post" action="/head-office/problems/{{ pp.id }}/refused" class="chase-form" autocomplete="off">
+            <input name="why" maxlength="200" placeholder="What they said" aria-label="What the courier said">
+            <button class="btn sm secondary danger-txt">Close it as a loss</button></form></details>
+      {% endif %}
+      {% if pp.status == 'open' %}<details><summary class="btn sm ghost">Write off</summary>
+        <form method="post" action="/head-office/problems/{{ pp.id }}/write-off" class="chase-form" autocomplete="off">
+          <input name="why" maxlength="200" placeholder="Why (optional)" aria-label="Why it is written off">
+          <button class="btn sm secondary danger-txt">Write it off</button></form></details>{% endif %}
+    </div>
+  </div>
+  {% else %}<div class="empty">Nothing damaged or missing to chase.</div>{% endfor %}
+</div>
+
+<div class="card">
+  <h3>Glasses coming back from a shop <span class="muted small">{{ chase.returns|length }}</span></h3>
+  {% for r in chase.returns %}
+  <div class="chase-row{{ ' old' if r.days >= 3 }}">
+    <div class="chase-what"><b>{{ r.order.number if r.order else '' }}</b> from {{ r.sh.from_name }} ·
+      <a class="mono" href="/track/{{ r.sh.code }}" target="_blank">{{ r.sh.code }}</a>
+      <div class="muted small">{{ 'Still at the shop: not handed to a courier yet' if r.sh.status == 'packed' else 'On the way with ' ~ (r.sh.courier or 'the courier') ~ ' ' ~ r.sh.courier_ref }} · damaged {{ 'today' if r.days == 0 else ('yesterday' if r.days == 1 else r.days ~ ' days ago') }}</div></div>
+    <div class="chase-do"><form method="post" action="/head-office/shipments/{{ r.sh.id }}/arrived" data-confirm="The glasses for {{ r.order.number if r.order }} reached head office?"><button class="btn sm primary">They arrived</button></form></div>
+  </div>
+  {% else %}<div class="empty">No glasses on their way back.</div>{% endfor %}
+</div>
+
+<div class="card">
+  <h3>Suppliers to chase <span class="muted small">{{ chase.suppliers|length }}</span></h3>
+  {% for x in chase.suppliers %}
+  <div class="chase-row{{ ' old' if x.days >= 3 }}">
+    <div class="chase-what"><b class="mono">{{ x.po.number }}</b> · {{ x.sup.name if x.sup }}
+      {% if x.late %}<span class="badge warn">{{ x.days }} day{{ 's' if x.days != 1 }} late</span>{% endif %}
+      {% if x.po.status == 'partial' %}<span class="badge info">part arrived</span>{% endif %}
+      <div class="muted small">Still to come: {% for d in x.due %}{{ '%g' % d.left }} × {{ d.p.name if d.p }}{% if not loop.last %}, {% endif %}{% endfor %}
+        {%- if x.po.expected_date %} · expected {{ x.po.expected_date.strftime('%d/%m/%Y') }}{% endif %}{% if x.sup and x.sup.phone %} · {{ x.sup.phone }}{% endif %}</div></div>
+    <div class="chase-do">{% if x.wa %}<a class="btn sm secondary" href="{{ x.wa }}" target="_blank" rel="noopener">WhatsApp the supplier</a>{% endif %}
+      <a class="btn sm ghost" href="/head-office#incoming">Update the date</a></div>
+  </div>
+  {% else %}<div class="empty">No supplier is late or owes part of an order.</div>{% endfor %}
+</div>
+</section>
 
 <section id="done" class="ho-pane" data-n="0">
 <h3 class="ho-sub">Parcels that arrived</h3>

@@ -31,7 +31,12 @@
     {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.l.qty }}</td>
       <td class="num"><input type="number" name="ok_{{ x.l.product_id }}" min="0" max="{{ '%g' % x.l.qty }}" step="1" value="{{ '%g' % x.l.qty }}" data-sent="{{ '%g' % x.l.qty }}" style="width:80px" aria-label="How many of {{ x.p.name if x.p }} arrived fine"></td></tr>{% endfor %}
     </tbody></table>
-    <div class="field mt" id="rcvWhy" hidden><label>What is wrong? *</label><input name="note" maxlength="300" placeholder="e.g. 1 frame cracked, box crushed"></div>
+    <div class="mt" id="rcvWhy" hidden>
+      {% if not order_parcel %}<div class="seg-choice small"><label class="check"><input type="radio" name="what" value="damaged" checked> Damaged</label>
+        <label class="check"><input type="radio" name="what" value="missing"> Missing</label></div>{% endif %}
+      <div class="field"><label>What is wrong? *</label><input name="note" maxlength="300" placeholder="e.g. 1 frame cracked, box crushed"></div>
+      {% if not order_parcel %}<label class="check small"><input type="checkbox" name="replace" value="1" checked> Ask head office for a replacement</label>{% endif %}
+    </div>
     <div class="actions mt"><button class="btn" id="rcvBtn">All arrived fine — receive</button></div>
   </form>
   {% else %}

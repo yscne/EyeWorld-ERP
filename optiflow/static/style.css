@@ -1797,3 +1797,17 @@ button.btn[aria-label="Remove line"]:not(.so-del) { min-height: 38px; }
 .fr-sum .btn { margin-left: auto; }
 .tbl .nowrap, .ho-pane .nowrap { white-space: nowrap; }
 .tbl td.mono { white-space: nowrap; }
+.seg-choice { display: flex; gap: 16px; margin-bottom: 8px; }
+.ho-tabs a.ho-tab { text-decoration: none; }
+.chase-row { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line, #e7e5e4); }
+.chase-row:first-of-type { border-top: 0; }
+.chase-row.old { box-shadow: inset 3px 0 0 #d97706; padding-left: 10px; }
+.chase-what { flex: 1; min-width: 0; }
+.chase-do { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: flex-start; max-width: 55%; }
+.chase-do details > summary { list-style: none; } .chase-do details > summary::-webkit-details-marker { display: none; }
+.chase-do details[open] > summary { display: none; }
+.chase-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chase-form input, .chase-form select { height: 32px; padding: 4px 8px; width: 150px; }
+.ho-tab-warn b { background: #d97706; color: #fff; border-radius: 9px; padding: 0 6px; }
+form.inline { display: inline; }
+.chase-form label input { width: 110px; margin-left: 4px; }

@@ -74,6 +74,23 @@ function deliverGuard(form) {
   </form>
 </div>
 {% endif %}
+{% if going_back and going_back.status in ('packed', 'in_transit') %}
+<div class="card no-print">
+  <h3>Send the damaged glasses back to head office</h3>
+  <p class="muted">Tracking <b class="mono">{{ going_back.code }}</b> · <a href="/track/{{ going_back.code }}" target="_blank">follow it</a>.
+    {% if going_back.status == 'packed' %}Pack them with the dispatch tag and hand them to the courier.{% else %}On the way{% if going_back.courier %} with {{ going_back.courier }} {{ going_back.courier_ref }}{% endif %}.{% endif %}
+    Head office checks them again or remakes them, then sends them back here.</p>
+  {% if can_change %}<form method="post" action="/orders/{{ order.id }}/return-parcel" class="req-do-row" autocomplete="off">
+    <input name="courier" maxlength="60" placeholder="Courier" value="{{ going_back.courier }}" aria-label="Courier" list="couriers">
+    <input name="courier_ref" maxlength="80" placeholder="Courier's tracking no." value="{{ going_back.courier_ref }}" aria-label="Courier's tracking number">
+    <button class="btn sm {{ 'primary' if going_back.status == 'packed' else 'secondary' }}">{{ 'Handed to the courier' if going_back.status == 'packed' else 'Save' }}</button>
+  </form>
+  <datalist id="couriers"><option value="DTDC"><option value="Professional Couriers"><option value="Blue Dart"><option value="India Post"><option value="Our own staff"></datalist>{% endif %}
+</div>
+{% endif %}
+{% if order.is_customer_own_frame and order.status in ('open', 'partial') and not (lab_job and (lab_job.lab_shop_id or lab_job.status in ('ready', 'delivered', 'cancelled'))) %}
+<div class="alert info no-print"><b>Customer's own frame.</b> {% if order.workflow_stage in ('submitted_to_ho', 'sourcing', 'inward_qc') %}Head office checks the lenses and sends them here{% elif order.workflow_stage == 'in_transit_to_branch' %}The lenses are on their way here{% else %}The lenses are here: send them with the customer's frame to the shop lab, and do the final check on the <a href="/lab/jobs">Lab Job Queue</a> when they come back fitted{% endif %}.</div>
+{% endif %}
 {% if wa_ready %}<div class="alert ok"><b>Ready for pickup.</b> {% if ready_msgs %}A message to the customer is queued. {% endif %}<a class="btn sm secondary" href="{{ wa_ready }}" target="_blank" rel="noopener">WhatsApp the customer</a></div>{% endif %}
 {% if order.status in ('open', 'partial') and not can_change %}<div class="alert info">This order belongs to {{ shop.name if shop else 'another shop' }}, so your account can only view it.</div>{% endif %}
 {% if hold %}

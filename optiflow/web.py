@@ -59,6 +59,7 @@ templates.env.filters["vchtype"] = lambda s: {
 templates.env.globals["identity"] = _Identity()
 templates.env.globals["bg"] = lambda: __import__("optiflow.config", fromlist=["config"]).bg_theme()
 templates.env.globals["now"] = datetime.utcnow()
+templates.env.globals["today"] = lambda: __import__("datetime").date.today()  # called each time, never stale
 templates.env.globals["app_mode"] = lambda: __import__("optiflow.config", fromlist=["config"]).mode()
 templates.env.globals["pimg"] = lambda sku, kind="": _product_img(sku, kind)
 def parse_date(raw, default=None):

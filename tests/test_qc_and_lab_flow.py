@@ -217,6 +217,21 @@ def test_parcel_damaged_on_the_way_goes_back_to_head_office():
         assert not qc.passed and qc.failure_reason == "left lens cracked"
         assert db.execute(select(ShopNotice).where(ShopNotice.shop_id == ho_id,
                                                    ShopNotice.kind == "transit_damage")).first()
+    # the shop sends the glasses back with a tracking code; they cannot pass until they arrive
+    from optiflow.models import ParcelProblem
+    from optiflow.services import supply
+    with _db() as db:
+        back = supply.return_pending(db, o.id)
+        pp = db.execute(select(ParcelProblem).where(ParcelProblem.order_id == o.id)).scalars().one()
+        assert back is not None and back.status == "packed" and pp.kind == "damaged" and pp.status == "open"
+    assert back.code in ho.get("/head-office").text
+    with _shop_user(1) as shop:
+        assert back.code in shop.get(f"/orders/{o.id}").text
+        assert shop.post(f"/orders/{o.id}/return-parcel", follow_redirects=False,
+                         data={"courier": "DTDC", "courier_ref": "R-1"}).status_code == 303
+    r = ho.post(f"/lab/jobs/{job.id}/check", data={"result": "pass", "tick": ALL_TICKS, **GOOD})
+    assert r.status_code == 409 and "way back" in r.text
+    assert ho.post(f"/head-office/shipments/{back.id}/arrived", follow_redirects=False).status_code == 303
     # fixed, checked again and sent again; this time it arrives intact
     assert ho.post(f"/lab/jobs/{job.id}/check", follow_redirects=False,
                    data={"result": "pass", "tick": ALL_TICKS, **GOOD}).status_code == 303

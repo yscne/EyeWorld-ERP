@@ -172,10 +172,30 @@ def to_lab_when_ready(session: Session, order: SalesOrder, user_id: int | None =
            or (r.status == "at_ho" and inward_state(session, r) != "passed") for r in reqs):
         return None
     ho = head_office_shop(session)
+    if order.is_customer_own_frame:
+        return _lenses_to_shop_lab(session, order, user_id)
     if session.execute(select(Transfer.id).where(Transfer.order_id == order.id, Transfer.to_shop == ho.id,
                                                  Transfer.status == "in_transit")).first():
         return None   # the shop's frame is still on its way
     return _to_lab(session, order, ho, user_id)
+
+
+def _lenses_to_shop_lab(session: Session, order: SalesOrder, user_id: int | None) -> LabJob | None:
+    """The customer's own frame stays at the shop: head office sends the
+    checked lenses there, and the shop's lab fits them."""
+    from .orders import make_lab_job, order_lab_job
+    from .stock_requests import dispatch_order
+    job = order_lab_job(session, order.id)
+    if job is None or job.status == "cancelled":
+        if not order.customer_id:
+            return None
+        job = make_lab_job(session, order, lab_name="Shop lab")
+    if job.lab_shop_id:
+        with txn() as t:
+            job.lab_shop_id, job.lab_name = None, "Shop lab"
+            capture(session, job, "update", t)
+    dispatch_order(session, order, user_id)
+    return job
 
 
 def _grn_of(session: Session, req: StockRequest) -> int | None:
@@ -286,6 +306,11 @@ def outward(session: Session, job: LabJob, *, measured: dict, ticks, passed: boo
     want = target(session, job)
     bad = variances(want, measured)
     if passed:
+        from .supply import return_pending
+        coming = return_pending(session, job.order_id)
+        if coming is not None:
+            raise ValueError(f"the glasses are still on their way back from the shop ({coming.code}); "
+                             "mark them arrived first")
         if bad:
             raise ValueError("out of tolerance, so it cannot pass: " + "; ".join(bad))
         if _ticks_missing(ticks, OUTWARD_CHECKS):
@@ -386,6 +411,11 @@ def receive_parcel(session: Session, order: SalesOrder, *, intact: bool, reason:
             qc = _save(session, QualityCheck(stage="branch_transit", order_id=order.id, passed=True,
                                              transfer_id=trs[-1].id, lab_job_id=job.id if job else None,
                                              checked_by=user_id), t)
+        if order.is_customer_own_frame and job is not None and not job.lab_shop_id \
+                and job.status in ("ordered", "surfaced", "edged", "fitted"):
+            # the lenses reached the shop: its lab fits them into the customer's frame
+            set_stage(session, order, "sent_to_lab", back=True)
+            return qc
         if job and job.status not in ("ready", "delivered", "cancelled"):
             from .orders import set_lab_status
             set_lab_status(session, job, "ready")
@@ -419,11 +449,22 @@ def receive_parcel(session: Session, order: SalesOrder, *, intact: bool, reason:
             set_stage(session, order, "outward_qc", t, back=True)
         else:
             set_stage(session, order, "inward_qc", t, back=True)
+    from .supply import add_problem, shipment_of as _ship_of, start_return
+    shop = session.get(Shop, order.shop_id)
+    back = start_return(session, order, shop_name=shop.name if shop else "the shop", ho_name=ho.name)
+    value = 0.0
+    for tr in trs:
+        for tl in session.execute(select(TransferLine).where(TransferLine.transfer_id == tr.id)).scalars():
+            p = session.get(Product, tl.product_id)
+            value += float(tl.qty) * float(p.cost or 0) if p else 0.0
+    add_problem(session, kind="damaged", shop_id=order.shop_id, from_shop=ho.id,
+                shipment=_ship_of(session, "transfer", trs[-1].id), transfer_id=trs[-1].id, order_id=order.id,
+                value=value, note=f"Glasses for {order.number}: {reason}", user_id=user_id)
     notices.post(session, shop_id=ho.id, kind="transit_damage", user_id=user_id,
                  title=f"Damaged on the way: {order.number}",
                  body=f"The parcel for {order.number} reached the shop damaged: {reason}. "
-                      "It comes back to head office to be fixed or remade.",
-                 link="/head-office#lab")
+                      f"The shop sends the glasses back on {back.code}; check or remake them when they arrive.",
+                 link="/head-office#chase")
     return qc
 
 

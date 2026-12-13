@@ -124,7 +124,7 @@ def head_office_page(request: Request, user=Depends(auth.require_perm("transfers
             MaterialReturn.status == "pending")).scalar() or 0,
         "ho": ho, "at_ho_rows": at_ho, "lab_rows": _lab_rows(db, ho), "checks": checks,
         "goods": _goods_rows(db, ho), "franchises": franchises, "balances": supply.balances(db),
-        "cancel_rows": _cancel_rows(db), "bought": request.query_params.get("bought", ""),
+        "cancel_rows": _cancel_rows(db), "bought": request.query_params.get("bought", ""), "chase": _chase_rows(db),
         "stage_labels": __import__("optiflow.services.workflow", fromlist=["LABELS"]).LABELS,
         "pay_methods": __import__("optiflow.services.orders", fromlist=["COLLECT_METHODS"]).COLLECT_METHODS,
         "return_reasons": __import__("optiflow.services.returns", fromlist=["REASONS"]).REASONS,
@@ -152,13 +152,18 @@ def _outgoing(db: Session, request: Request, all_shops: dict, done: bool) -> lis
     from ..models import Franchise, FranchiseSupply, Shipment
     from ..services import supply
     stmt = select(Shipment).order_by(Shipment.id.desc())
+    if not done:
+        stmt = stmt.where(Shipment.kind != "return")   # coming back: under To chase
     stmt = stmt.where(Shipment.status == "received").limit(30) if done else stmt.where(
         Shipment.status.in_(("packed", "in_transit")))
     base = _tracking_base(request)
     out = []
     for sh in db.execute(stmt).scalars():
         phone, link, back = "", f"{base}/track/{sh.code}", ""
-        if sh.kind == "franchise":
+        if sh.kind == "return":
+            o = db.get(SalesOrder, sh.ref_id)
+            ref = f"Glasses back from the shop for {o.number}" if o else ""
+        elif sh.kind == "franchise":
             s = db.get(FranchiseSupply, sh.ref_id)
             f = db.get(Franchise, s.franchise_id) if s else None
             phone, back, ref = (f.phone if f else ""), (f"/head-office/franchises/{f.id}" if f else ""), (s.number if s else "")
@@ -191,7 +196,11 @@ def _lab_rows(db: Session, ho: Shop) -> list[dict]:
     for job in db.execute(select(LabJob).where(LabJob.lab_shop_id == ho.id, LabJob.status.in_(
             ("ordered", "surfaced", "edged", "fitted"))).order_by(LabJob.id)).scalars():
         order = db.get(SalesOrder, job.order_id) if job.order_id else None
+        if order is not None and order.workflow_stage in ("in_transit_to_branch", "ready_for_pickup", "delivered"):
+            continue   # passed and on its way: followed under Parcels out
+        from ..services.supply import return_pending
         out.append({"job": job, "order": order, "target": quality.target(db, job),
+                    "coming_back": return_pending(db, job.order_id),
                     "customer": db.get(Customer, job.customer_id) if job.customer_id else None,
                     "last": quality._latest(db, stage="outward", lab_job_id=job.id)})
     return out
@@ -219,6 +228,98 @@ async def _ho_action(request: Request, rid: int, user, db: Session, act) -> obje
         raise HTTPException(409, str(e))
     db.commit()
     return redirect("/head-office")
+
+
+def _chase_rows(db: Session) -> dict:
+    """Head office's To chase list, with what each row needs on screen."""
+    from datetime import datetime as _dt
+    from ..models import Damage, ParcelProblem, Shipment
+    from ..services import supply
+    data = supply.to_chase(db)
+    shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
+    now = _dt.utcnow()
+    probs = []
+    for pp in data["problems"]:
+        sh = db.get(Shipment, pp.shipment_id) if pp.shipment_id else None
+        probs.append({"pp": pp, "sh": sh, "p": db.get(Product, pp.product_id) if pp.product_id else None,
+                      "order": db.get(SalesOrder, pp.order_id) if pp.order_id else None,
+                      "at": shops.get(pp.shop_id), "src": shops.get(pp.from_shop) if pp.from_shop else None,
+                      "days": (now - pp.created_at).days})
+    rets = []
+    for sh in data["returns"]:
+        o = db.get(SalesOrder, sh.ref_id)
+        rets.append({"sh": sh, "order": o, "days": (now - sh.created_at).days})
+    sups = []
+    for x in data["suppliers"]:
+        po = x["po"]
+        sup = db.get(Supplier, po.supplier_id)
+        due = [{"p": db.get(Product, pl.product_id), "left": float(pl.qty or 0) - float(pl.received_qty or 0)}
+               for pl in db.execute(select(POLine).where(POLine.po_id == po.id)).scalars()
+               if float(pl.qty or 0) - float(pl.received_qty or 0) > 1e-9]
+        text = (f"Hello, about our order {po.ref_no or po.number}: " + ", ".join(
+            f"{d['left']:g} x {d['p'].name if d['p'] else ''}" for d in due) + " still to come. When will it be sent?")
+        sups.append({**x, "sup": sup, "due": due,
+                     "wa": supply.whatsapp(sup.phone, text) if sup and sup.phone else ""})
+    return {"problems": probs, "returns": rets, "suppliers": sups, "count": data["count"],
+            "old": any(r["days"] >= 3 for r in probs + rets) or any(x["days"] >= 3 for x in sups),
+            "labels": supply.PROBLEM_LABEL, "methods": supply.CLAIM_METHODS}
+
+
+@router.post("/head-office/problems/{pid}/{action}")
+async def problem_action(pid: int, action: str, request: Request, user=Depends(auth.require_perm("transfers")),
+                         db: Session = Depends(get_main_session)):
+    """Chase a damaged or missing item: claim it from the courier, record the
+    courier's answer, mark it found, or write it off."""
+    from ..models import ParcelProblem
+    from ..services import supply
+    _ho_or_403(user)
+    pp = db.get(ParcelProblem, pid)
+    if not pp:
+        raise HTTPException(404)
+    form = await request.form()
+    try:
+        if action == "claim":
+            supply.claim(db, pp, amount=form.get("amount"), ref=str(form.get("ref") or ""), user_id=user.id)
+        elif action == "paid":
+            supply.claim_paid(db, pp, amount=form.get("amount"), method=str(form.get("method") or ""), user_id=user.id)
+        elif action == "refused":
+            supply.claim_refused(db, pp, why=str(form.get("why") or ""), user_id=user.id)
+        elif action == "found":
+            supply.found(db, pp, user_id=user.id)
+        elif action == "write-off":
+            supply.write_off(db, pp, why=str(form.get("why") or ""), user_id=user.id)
+        else:
+            raise HTTPException(404)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect("/head-office#chase")
+
+
+@router.post("/head-office/shipments/{sid}/arrived")
+def return_arrived(sid: int, user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
+    """Glasses sent back by a shop reached head office: they can be checked again."""
+    from ..models import Shipment
+    from ..services import supply
+    _ho_or_403(user)
+    sh = db.get(Shipment, sid)
+    if not sh or sh.kind != "return":
+        raise HTTPException(404)
+    if sh.status not in ("packed", "in_transit"):
+        raise HTTPException(409, "This parcel has already arrived.")
+    supply.received(db, sh, by=user.full_name or user.username)
+    db.commit()
+    return redirect("/head-office#lab")
+
+
+@router.post("/head-office/requests/{rid}/unavailable")
+async def request_unavailable(rid: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                              db: Session = Depends(get_main_session)):
+    """The supplier cannot supply it: off the purchase order, back to head office."""
+    def act(req, form):
+        req_svc.supplier_cannot(db, req, user_id=user.id, reply=form.get("reply", ""))
+    return await _ho_action(request, rid, user, db, act)
 
 
 @router.post("/head-office/requests/{rid}/send")
@@ -410,19 +511,38 @@ async def request_reject(rid: int, request: Request, user=Depends(auth.require_p
 
 # ------------------------------------------------------------- shop side
 @router.get("/stock-requests")
-def requests_page(request: Request, ref: str = "", user=Depends(auth.require_perm("pos")),
+def requests_page(request: Request, ref: str = "", show: str = "open", user=Depends(auth.require_perm("pos")),
                   db: Session = Depends(get_main_session)):
     """ref: follow one order by its head office reference or order number."""
     from ..services import supply
     if ref.strip() and supply.by_code(db, ref):
         return redirect(f"/track/{supply.by_code(db, ref).code}")
+    done = ("received", "rejected", "cancelled")
+    show = show if show in ("open", "done", "all") else "open"
     stmt = select(StockRequest).order_by(StockRequest.id.desc()).limit(200)
     if user.shop_id:
         stmt = stmt.where(StockRequest.shop_id == user.shop_id)
+    counts = {"open": 0, "done": 0}
+    for st, n in db.execute(select(StockRequest.status, func.count()).where(
+            StockRequest.shop_id == user.shop_id if user.shop_id else True).group_by(StockRequest.status)).all():
+        counts["done" if st in done else "open"] += n
+    if show == "open":
+        stmt = stmt.where(StockRequest.status.not_in(done))
+    elif show == "done":
+        stmt = stmt.where(StockRequest.status.in_(done))
     found, direct = req_svc.track(db, ref, user.shop_id) if ref.strip() else ([], [])
     reqs = found if ref.strip() else list(db.execute(stmt).scalars())
+    if show == "open" and not ref.strip():
+        # late from the supplier first, then the oldest: what needs chasing is on top
+        import datetime as _dt
+        today = _dt.date.today()
+        pos = {p.id: p for p in db.execute(select(PurchaseOrder).where(
+            PurchaseOrder.id.in_([r.po_id for r in reqs if r.po_id]))).scalars()}
+        late = lambda r: bool(r.status == "ordered" and r.po_id in pos and pos[r.po_id].expected_date  # noqa: E731
+                              and pos[r.po_id].expected_date.date() < today)
+        reqs.sort(key=lambda r: (not late(r), r.id))
     return render(request, "stock_requests.html", {
-        "user": user, "rows": _rows(db, reqs), "ref": ref.strip(),
+        "user": user, "rows": _rows(db, reqs), "ref": ref.strip(), "show": show, "counts": counts,
         "direct": [{"po": po, "supplier": db.get(Supplier, po.supplier_id),
                     "lines": [{"l": l, "p": db.get(Product, l.product_id)} for l in db.execute(
                         select(POLine).where(POLine.po_id == po.id)).scalars()]} for po in direct],

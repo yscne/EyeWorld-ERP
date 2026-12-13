@@ -21,9 +21,9 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import (GRN, Account, Franchise, FranchisePayment, FranchiseSupply, FranchiseSupplyLine, Product,
-                      PurchaseOrder, Shipment, ShipmentEvent, Shop, StockCheck, StockMove, StockRequest, Transfer,
-                      TransferLine)
+from ..models import (GRN, Account, Franchise, FranchisePayment, FranchiseSupply, FranchiseSupplyLine, ParcelProblem,
+                      Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shipment, ShipmentEvent, Shop, StockCheck,
+                      StockMove, StockRequest, Transfer, TransferLine)
 from . import accounting
 from .common import next_number
 from .sync_capture import capture, txn
@@ -163,6 +163,9 @@ def lines_of(session: Session, sh: Shipment) -> list[tuple[Product | None, float
     if sh.kind == "franchise":
         rows = session.execute(select(FranchiseSupplyLine.product_id, FranchiseSupplyLine.qty)
                                .where(FranchiseSupplyLine.supply_id == sh.ref_id)).all()
+    elif sh.kind == "return":   # an order's glasses going back to head office
+        rows = session.execute(select(SalesOrderLine.product_id, SalesOrderLine.qty)
+                               .where(SalesOrderLine.order_id == sh.ref_id, SalesOrderLine.product_id.is_not(None))).all()
     else:
         rows = session.execute(select(TransferLine.product_id, TransferLine.qty)
                                .where(TransferLine.transfer_id == sh.ref_id)).all()
@@ -341,7 +344,8 @@ def make_transfer(session: Session, *, from_shop: int, to_shop: int, lines: list
 
 
 def receive_checked(session: Session, tr: Transfer, ok: dict[int, float], *, note: str = "",
-                    user_id: int | None = None, by: str = "") -> list[str]:
+                    user_id: int | None = None, by: str = "", what: str = "damaged",
+                    replace: bool = False) -> list[str]:
     """The receiving shop counts and looks over the parcel. Everything comes
     into its stock; what arrived damaged or short is written off there and the
     sender is told. Returns the problems found."""
@@ -376,14 +380,29 @@ def receive_checked(session: Session, tr: Transfer, ok: dict[int, float], *, not
             sh.problem = problem_text[:300]
             capture(session, sh, "update", t)
     receive_transfer(session, tr, by=by)
+    missing = what == "missing"
     for pid, q in bad.items():
-        damages.record(session, product_id=pid, qty=q, reason="damaged", shop_id=tr.to_shop, user_id=user_id,
-                       note=f"Arrived damaged or short on {tr.number}: {note}"[:200])
+        # missing: lost on the way (the sender should look for it); damaged: written off here
+        dmg = damages.record(session, product_id=pid, qty=q, reason="lost" if missing else "damaged",
+                             shop_id=tr.to_shop, user_id=user_id,
+                             note=f"{'Missing from' if missing else 'Arrived damaged on'} {tr.number}: {note}"[:200])
+        # head office chases it: found, claimed from the courier, or written off
+        add_problem(session, kind="missing" if missing else "damaged", shop_id=tr.to_shop, from_shop=tr.from_shop,
+                    shipment=sh, transfer_id=tr.id, product_id=pid, qty=q,
+                    value=round(q * float(dmg.unit_cost or 0), 2), damage_id=dmg.id, note=note, user_id=user_id)
+    again = None
+    if bad and replace:
+        from .stock_requests import create_request
+        again = create_request(session, shop_id=tr.to_shop, lines=[{"product_id": p, "qty": q} for p, q in bad.items()],
+                               user_id=user_id, note=f"Replacement for what was {'missing from' if missing else 'damaged in'} "
+                                                     f"{tr.number}: {note}"[:300])
     if problems:
         dst = session.get(Shop, tr.to_shop)
         notices.post(session, shop_id=tr.from_shop, kind="warn", user_id=user_id,
-                     title=f"Problem with parcel {tr.number}",
-                     body=f"{dst.name if dst else 'The shop'} received it with " + problem_text,
+                     title=f"{'Missing from' if missing else 'Damaged in'} parcel {tr.number}",
+                     body=f"{dst.name if dst else 'The shop'} received it with " + problem_text
+                          + (" Please check whether it was left behind or lost by the courier." if missing else "")
+                          + (f" They asked for a replacement: {again.number}." if again else ""),
                      link="/head-office#outgoing")
     return problems
 
@@ -603,3 +622,137 @@ def confirm_by_link(session: Session, sh: Shipment, *, name: str, problem: str =
         notices.post(session, shop_id=head_office_shop(session).id, kind="warn",
                      title=f"Franchise reported a problem with {s.number if s else sh.code}",
                      body=f"{sh.to_name}: {_clean(problem, 300)}", link="/head-office#franchises")
+
+
+# ------------------------------------------------- problems and courier claims
+PROBLEM_LABEL = {"open": "To chase", "claimed": "Claimed from the courier", "recovered": "Courier paid",
+                 "found": "Found", "written_off": "Written off"}
+CLAIM_METHODS = ("bank", "upi", "cash", "cheque")
+
+
+def add_problem(session: Session, *, kind: str, shop_id: int, from_shop: int | None, shipment: Shipment | None,
+                transfer_id: int | None = None, order_id: int | None = None, product_id: int | None = None,
+                qty: float = 0.0, value: float = 0.0, damage_id: int | None = None, note: str = "",
+                user_id: int | None = None) -> ParcelProblem:
+    pp = ParcelProblem(kind=kind if kind in ("damaged", "missing") else "damaged", shop_id=shop_id,
+                       from_shop=from_shop, shipment_id=shipment.id if shipment else None, transfer_id=transfer_id,
+                       order_id=order_id, product_id=product_id, qty=float(qty or 0), value=round(float(value or 0), 2),
+                       damage_id=damage_id, note=_clean(note, 300), created_by=user_id)
+    with txn() as t:
+        session.add(pp)
+        session.flush()
+        capture(session, pp, "insert", t)
+    return pp
+
+
+def _close(session: Session, pp: ParcelProblem, status: str, outcome: str, user_id: int | None, t) -> None:
+    pp.status, pp.outcome = status, _clean(outcome, 300)
+    pp.closed_by, pp.closed_at = user_id, datetime.utcnow()
+    capture(session, pp, "update", t)
+
+
+def claim(session: Session, pp: ParcelProblem, *, amount, ref: str, user_id: int | None) -> None:
+    """Head office files a claim with the courier for what was damaged or lost."""
+    if pp.status != "open":
+        raise ValueError("this problem is already dealt with")
+    try:
+        amount = round(float(amount or 0), 2)
+    except (TypeError, ValueError):
+        raise ValueError("enter the amount claimed as a number")
+    if amount <= 0:
+        raise ValueError("enter the amount claimed from the courier")
+    with txn() as t:
+        pp.status, pp.claim_amount, pp.claim_ref = "claimed", amount, _clean(ref, 80)
+        pp.claimed_at = datetime.utcnow()
+        capture(session, pp, "update", t)
+
+
+def claim_paid(session: Session, pp: ParcelProblem, *, amount, method: str, user_id: int | None) -> None:
+    """The courier paid the claim: the money comes in and lowers the loss
+    already booked for the damaged or lost goods."""
+    from . import damages
+    if pp.status != "claimed":
+        raise ValueError("file the claim with the courier first")
+    try:
+        amount = round(float(amount or 0), 2)
+    except (TypeError, ValueError):
+        raise ValueError("enter the amount received as a number")
+    if amount <= 0:
+        raise ValueError("enter the amount the courier paid")
+    if method not in CLAIM_METHODS:
+        raise ValueError("pick how the courier paid")
+    with txn() as t:
+        pp.recovered = amount
+        accounting.post(session, f"Courier claim {pp.claim_ref or ''} for parcel problem {pp.id}".replace("  ", " "),
+                        [("1100" if method == "cash" else "1120", amount, 0), (damages.SHRINKAGE_ACC, 0, amount)],
+                        source="courier_claim", ref_type="parcel_problem", ref_id=pp.id, ref_uuid=pp.uuid,
+                        shop_id=pp.shop_id, user_id=user_id or 0)
+        _close(session, pp, "recovered", f"Courier paid {amount:.2f} by {method}", user_id, t)
+    if pp.damage_id:
+        damages.write_off(session, pp.damage_id, user_id)
+
+
+def claim_refused(session: Session, pp: ParcelProblem, *, why: str, user_id: int | None) -> None:
+    from . import damages
+    if pp.status != "claimed":
+        raise ValueError("this problem has no claim with the courier")
+    with txn() as t:
+        _close(session, pp, "written_off", "Courier refused the claim: " + (_clean(why, 200) or "no reason given"),
+               user_id, t)
+    if pp.damage_id:
+        damages.write_off(session, pp.damage_id, user_id)
+
+
+def found(session: Session, pp: ParcelProblem, *, user_id: int | None) -> None:
+    """The missing goods turned up at the shop: they come back into its stock."""
+    from . import damages
+    if pp.status not in ("open", "claimed") or pp.kind != "missing" or not pp.damage_id:
+        raise ValueError("only missing goods can be found")
+    damages.recover(session, pp.damage_id, user_id)
+    with txn() as t:
+        _close(session, pp, "found", "Found and taken back into stock", user_id, t)
+
+
+def write_off(session: Session, pp: ParcelProblem, *, why: str, user_id: int | None) -> None:
+    from . import damages
+    if pp.status not in ("open", "claimed"):
+        raise ValueError("this problem is already dealt with")
+    with txn() as t:
+        _close(session, pp, "written_off", _clean(why, 200) or "Written off", user_id, t)
+    if pp.damage_id:
+        damages.write_off(session, pp.damage_id, user_id)
+
+
+# ------------------------------------------------------ glasses coming back
+def return_parcel(session: Session, order: SalesOrder) -> Shipment | None:
+    """The parcel taking an order's damaged glasses back to head office."""
+    return shipment_of(session, "return", order.id)
+
+
+def return_pending(session: Session, order_id: int | None) -> Shipment | None:
+    sh = shipment_of(session, "return", order_id)
+    return sh if sh is not None and sh.status in ("packed", "in_transit") else None
+
+
+def start_return(session: Session, order: SalesOrder, *, shop_name: str, ho_name: str) -> Shipment:
+    return ship(session, kind="return", ref_id=order.id, from_name=shop_name, to_name=ho_name)
+
+
+def to_chase(session: Session) -> dict:
+    """What head office must chase: problems on parcels, glasses on their way
+    back from a shop, and suppliers that are late or sent only part."""
+    from datetime import date
+    problems = list(session.execute(select(ParcelProblem).where(ParcelProblem.status.in_(("open", "claimed")))
+                                    .order_by(ParcelProblem.id)).scalars())
+    returns = list(session.execute(select(Shipment).where(Shipment.kind == "return",
+                                                          Shipment.status.in_(("packed", "in_transit")))
+                                   .order_by(Shipment.id)).scalars())
+    today = date.today()
+    suppliers = []
+    for po in session.execute(select(PurchaseOrder).where(PurchaseOrder.status.in_(("submitted", "partial")))
+                              .order_by(PurchaseOrder.expected_date)).scalars():
+        late = bool(po.expected_date and po.expected_date.date() < today)
+        if po.status == "partial" or late:
+            suppliers.append({"po": po, "late": late, "days": (today - po.expected_date.date()).days if late else 0})
+    return {"problems": problems, "returns": returns, "suppliers": suppliers,
+            "count": len(problems) + len(returns) + len(suppliers)}

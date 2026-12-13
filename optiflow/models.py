@@ -2092,3 +2092,33 @@ class StockCheck(Base):
     checked_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ParcelProblem(Base):
+    """Something damaged or missing when a parcel was opened: head office
+    chases it until it is found, the courier pays a claim, or it is written off."""
+    __tablename__ = "parcel_problems"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    shipment_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    transfer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)            # where it was opened
+    from_shop: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(12), default="damaged")     # damaged|missing
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    qty: Mapped[float] = mapped_column(Float, default=0.0)
+    value: Mapped[float] = mapped_column(Float, default=0.0)             # at cost
+    damage_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    # open|claimed|recovered|found|written_off
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)
+    claim_ref: Mapped[str] = mapped_column(String(80), default="")
+    claim_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    recovered: Mapped[float] = mapped_column(Float, default=0.0)
+    outcome: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    closed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
