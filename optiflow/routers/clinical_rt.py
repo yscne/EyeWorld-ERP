@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import auth
@@ -14,7 +14,7 @@ from ..db import get_main_session
 from ..models import (Appointment, ContactLensRx, Customer, Doctor,
                       EyeExam, InsuranceClaim, InsuranceProvider, LabJob,
                       MedicalPrescription, MedicalPrescriptionLine, Medicine,
-                      Patient, Product, Sale, SaleLine, ServiceTicket, Shop, Visit, Warranty)
+                      Patient, Prescription, Product, Sale, SaleLine, ServiceTicket, Shop, Visit, Warranty)
 from ..services import clinical
 from ..services import customers as cust_svc
 from ..services.common import next_number
@@ -31,83 +31,63 @@ def _perm(user, perm: str):
 
 # ------------------------------------------------- technician fast entry
 @router.get("/clinic/quick")
-def quick_page(request: Request, user=Depends(auth.require_user),
-               db: Session = Depends(get_main_session)):
-    """Fast console for optical technicians: minimal keystrokes to capture a
-    refraction reading for a walk-in or existing customer."""
+def quick_page(user=Depends(auth.require_user)):
+    """The quick reading form is now part of the one eye test form."""
     _perm(user, "clinic")
-    recent = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
-                        .order_by(Customer.id.desc()).limit(60)).scalars().all()
-    last_exam = db.execute(select(EyeExam).order_by(EyeExam.id.desc()).limit(1)
-                           ).scalar_one_or_none()
-    prev = None
-    if last_exam:
-        prev = {f: getattr(last_exam, f) for f in (
-            "od_sphere", "od_cylinder", "od_axis", "od_add",
-            "os_sphere", "os_cylinder", "os_axis", "os_add",
-            "pd_distance", "pd_near")}
-    return render(request, "quick_exam.html", {
-        "user": user, "recent": recent, "prev": prev,
-        **shop_context(request, db, user, "quick-form"),
-        "page_title": "Quick Reading Entry",
-    })
-
-
-@router.post("/clinic/quick")
-async def quick_create(request: Request, user=Depends(auth.require_user),
-                       db: Session = Depends(get_main_session)):
-    """Accepts the compact grid: creates/reuses the customer, records the
-    exam and returns straight to the console for the next walk-in."""
-    _perm(user, "clinic")
-    form = await request.form()
-    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
-
-    def num(key: str) -> float | None:
-        raw = str(form.get(key, "") or "").strip()
-        if not raw:
-            return None
-        return float(raw)
-
-    cust_id = int(form.get("customer_id", 0) or 0)
-    if not cust_id:
-        name = str(form.get("new_name", "") or "").strip()
-        if not name:
-            raise HTTPException(400, "Pick an existing customer or enter a name")
-        phone = str(form.get("new_phone", "") or "").strip()
-        cust = Customer(name=name, phone=phone, active=True)
-        db.add(cust)
-        db.flush()
-        cust_id = cust.id
-        capture(db, cust)
-        cust_svc.holder_patient(db, cust)
-    fields = {
-        "od_sphere": num("od_sphere"), "od_cylinder": num("od_cylinder"),
-        "od_axis": int(num("od_axis")) if num("od_axis") is not None else None,
-        "od_add": num("od_add"),
-        "os_sphere": num("os_sphere"), "os_cylinder": num("os_cylinder"),
-        "os_axis": int(num("os_axis")) if num("os_axis") is not None else None,
-        "os_add": num("os_add"),
-        "pd_distance": num("pd_distance"), "pd_near": num("pd_near"),
-        "vision_type": str(form.get("vision_type", "normal") or "normal"),
-        "power_type": str(form.get("power_type", "emmetropia") or "emmetropia"),
-        "notes": str(form.get("notes", "") or ""),
-    }
-    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=shop_id, fields=fields)
-    db.commit()
-    return redirect(f"/exams/{exam.id}")
+    return redirect("/exams/new")
 
 
 # ------------------------------------------------------------- eye exams
 @router.get("/exams")
 def exams_list(request: Request, user=Depends(auth.require_user),
-               db: Session = Depends(get_main_session)):
-    rows = db.execute(select(EyeExam).order_by(EyeExam.id.desc()).limit(200)).scalars().all()
-    custs = {c.id: c for c in db.execute(select(Customer)).scalars()}
+               db: Session = Depends(get_main_session), q: str = "", date_from: str = "",
+               date_to: str = "", optometrist_id: str = "", shop: str = ""):
+    """Test Records: every eye test given out, newest first, with its
+    prescription number, to look up or reprint."""
+    from sqlalchemy import or_
+    from ..web import may_use_shop, parse_date
+    _perm(user, "crm")
+    shops = [s for s in db.execute(select(Shop).order_by(Shop.id)).scalars()
+             if may_use_shop(user, s.id) and not s.is_head_office]
+    stmt = (select(EyeExam, Customer, Patient, Prescription)
+            .join(Customer, Customer.id == EyeExam.customer_id)
+            .outerjoin(Patient, Patient.id == EyeExam.patient_id)
+            .outerjoin(Prescription, Prescription.exam_id == EyeExam.id)
+            .where(EyeExam.shop_id.in_([s.id for s in shops] or [0])))
+    term = q.strip()
+    if term:
+        digits = cust_svc.digits_of(term)
+        conds = [Customer.name.icontains(term, autoescape=True), Patient.name.icontains(term, autoescape=True),
+                 Patient.mrd_no.icontains(term, autoescape=True), Prescription.number.icontains(term, autoescape=True)]
+        if len(digits) >= 3:
+            conds.append(cust_svc._phone_digits().contains(digits[-10:]))
+        stmt = stmt.where(or_(*conds))
+    errors = []
+    for raw, op in ((date_from, "ge"), (date_to, "le")):
+        if not raw.strip():
+            continue
+        try:
+            day = parse_date(raw)
+        except ValueError:
+            errors.append(f"“{raw}” is not a date: use dd/mm/yyyy")
+            continue
+        stmt = stmt.where(EyeExam.exam_date >= day if op == "ge"
+                          else EyeExam.exam_date < day + timedelta(days=1))
+    if optometrist_id.isdigit():
+        stmt = stmt.where(EyeExam.optometrist_id == int(optometrist_id))
+    if shop.isdigit():
+        stmt = stmt.where(EyeExam.shop_id == int(shop))
+    total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0
+    rows = db.execute(stmt.order_by(EyeExam.exam_date.desc(), EyeExam.id.desc()).limit(300)).all()
     doctors = {d.id: d for d in db.execute(select(Doctor)).scalars()}
     return render(request, "exams.html", {
-        "user": user, "rows": rows, "custs": custs, "doctors": doctors,
-        "all_shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
-        "page_title": "Eye Exams",
+        "user": user, "rows": rows, "total": total, "doctors": doctors, "errors": errors,
+        "optoms": [d for d in doctors.values() if d.speciality != "ophthalmologist"],
+        "shops": shops, "all_shops": {s.id: s for s in shops},
+        "f": {"q": q, "date_from": date_from, "date_to": date_to,
+              "optometrist_id": optometrist_id, "shop": shop},
+        "can_test": auth.has_perm(user, "crm"),
+        "page_title": "Test Records",
     })
 
 
@@ -118,22 +98,27 @@ def exam_new(request: Request, user=Depends(auth.require_user),
     visit = db.get(Visit, visit_id) if visit_id else None
     if visit:
         customer_id = visit.customer_id
-    custs = db.execute(select(Customer).where(Customer.active == True)  # noqa: E712
-                       .order_by(Customer.name)).scalars().all()
-    docs = db.execute(select(Doctor).where(Doctor.active == True)).scalars().all()  # noqa: E712
-    # separate rosters: ophthalmologists vs optometrists
-    doctors = [d for d in docs if d.speciality == "ophthalmologist"]
+    cust = db.get(Customer, customer_id) if customer_id and not visit else None
+    pre = ({**cust_svc.holder_entry(db, cust), "customer_id": cust.id, "holder": cust.name,
+            "phone": cust.phone, "place": cust.place} if cust else None)
+    docs = db.execute(select(Doctor).where(Doctor.active == True)  # noqa: E712
+                      .order_by(Doctor.name)).scalars().all()
+    # the test is the optometrist's; the doctor comes after it, on the visit
     optoms = [d for d in docs if d.speciality != "ophthalmologist"]
+    places = db.execute(select(Customer.place).where(Customer.place != "").group_by(Customer.place)
+                        .order_by(func.count().desc()).limit(300)).scalars().all()
     return render(request, "exam_new.html", {
-        "user": user, "custs": custs, "doctors": doctors, "optoms": optoms,
+        "user": user, "optoms": optoms, "places": places,
         **shop_context(request, db, user, "examForm"),
-        "f_customer": customer_id, "visit": visit,
+        "pre": pre, "genders": {k: v for k, v in cust_svc.GENDERS.items() if k},
+        "relations": cust_svc.RELATIONS, "visit": visit,
         "visit_patient": db.get(Patient, visit.patient_id) if visit else None,
         "today": datetime.utcnow().strftime("%Y-%m-%d"),
         "page_title": "New Eye Exam",
     })
 
 
+@router.post("/clinic/quick")
 @router.post("/exams/new")
 async def exam_create(request: Request, user=Depends(auth.require_user),
                       db: Session = Depends(get_main_session)):
@@ -145,18 +130,37 @@ async def exam_create(request: Request, user=Depends(auth.require_user),
         require_shop(user, visit.shop_id)
         if visit.stage not in ("test", "doctor", "shop"):
             raise HTTPException(409, "This visit is already past the eye test.")
-    cust_id = visit.customer_id if visit else int(form.get("customer_id", 0) or 0)
-    if not cust_id:
-        raise HTTPException(400, "customer required")
+    from ..services import visits as visit_svc
+    shop_id = visit.shop_id if visit else posted_shop_id(request, db, user, form.get("shop_id"))
 
     def _person(key: str) -> int | None:
-        raw = form.get(key) or None
-        return int(raw) if raw else None
+        raw = str(form.get(key) or "")
+        return int(raw) if raw.isdigit() and db.get(Doctor, int(raw)) else None
 
     doctor_id = _person("doctor_id")
     optometrist_id = _person("optometrist_id")
     from ..web import parse_date
-    exam_date = parse_date(form.get("exam_date")) if form.get("exam_date") else None
+    try:
+        exam_date = parse_date(form.get("exam_date")) if form.get("exam_date") else None
+        if exam_date and exam_date > datetime.utcnow():
+            raise ValueError("the exam date cannot be in the future")
+        power = visit_svc.read_power(form)
+        if not any(v is not None for k, v in power.items() if k in visit_svc.POWER):
+            raise ValueError("enter the test result first")
+        has_optoms = db.execute(select(Doctor.id).where(
+            Doctor.active == True, Doctor.speciality != "ophthalmologist")).first()  # noqa: E712
+        if has_optoms and not optometrist_id:
+            raise ValueError("pick the optometrist who did the test")
+        patient_id = visit.patient_id if visit else None
+        if visit:
+            cust_id = visit.customer_id
+        else:
+            cust, patient = visit_svc.person(db, form)
+            visit_svc.check_details(cust, patient)
+            cust_id, patient_id = cust.id, patient.id
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
     fields = await bind(request, EyeExam, [
         "od_sphere", "od_cylinder", "od_axis", "od_add", "od_prism", "od_va",
         "os_sphere", "os_cylinder", "os_axis", "os_add", "os_prism", "os_va",
@@ -168,18 +172,22 @@ async def exam_create(request: Request, user=Depends(auth.require_user),
         "occupation", "screen_hours", "outdoor_hours", "drives_night", "sports",
         "notes",
     ])
-    exam = clinical.create_exam(db, customer_id=cust_id,
-                                shop_id=visit.shop_id if visit
-                                else posted_shop_id(request, db, user, form.get("shop_id")),
-                                patient_id=visit.patient_id if visit else None,
+    fields.update(power)
+    if fields.get("power_type") in (None, "", "auto"):
+        fields["power_type"] = visit_svc._power_type(power)
+    exam = clinical.create_exam(db, customer_id=cust_id, shop_id=shop_id,
+                                patient_id=patient_id,
                                 doctor_id=doctor_id,
                                 optometrist_id=optometrist_id,
                                 exam_date=exam_date, fields=fields)
     if visit:
-        from ..services import visits
         with txn() as t:
-            visits.link_exam(db, visit, exam, t)
+            visit_svc.link_exam(db, visit, exam, t)
+    else:
+        visit = visit_svc.exam_visit(db, exam, user_id=user.id)
     db.commit()
+    if form.get("again"):
+        return redirect("/exams/new")
     return redirect(f"/visits/{visit.id}" if visit else f"/exams/{exam.id}")
 
 

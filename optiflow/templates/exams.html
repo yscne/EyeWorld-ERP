@@ -1,25 +1,59 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">Eye Exams <a class="btn sm" href="/exams/new" style="float:right">+ New Exam</a></h1>
+{% macro pw(v, sign=True) %}{% if v is none %}—{% elif sign %}{{ '%+.2f'|format(v) }}{% else %}{{ v }}{% endif %}{% endmacro %}
+<div class="page-head">
+  <h1 class="page-title">Test Records{% if can_test %} <a class="btn sm" href="/exams/new" style="float:right">+ Eye Test</a>{% endif %}</h1>
+</div>
+<form method="get" class="card tr-filter" role="search">
+  <div class="form-row">
+    <div class="field grow"><label for="trQ">Search</label><input id="trQ" type="search" name="q" value="{{ f.q }}" placeholder="Name, phone, MRD-…, PRX-…" autofocus></div>
+    <div class="field"><label for="trFrom">From</label><input id="trFrom" name="date_from" value="{{ f.date_from }}" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
+    <div class="field"><label for="trTo">To</label><input id="trTo" name="date_to" value="{{ f.date_to }}" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
+    <div class="field"><label for="trOpt">Optometrist</label><select id="trOpt" name="optometrist_id"><option value="">Everyone</option>
+      {% for d in optoms %}<option value="{{ d.id }}" {{ 'selected' if f.optometrist_id == d.id|string }}>{{ d.name }}</option>{% endfor %}</select></div>
+    {% if shops|length > 1 %}<div class="field"><label for="trShop">Shop</label><select id="trShop" name="shop"><option value="">All</option>
+      {% for s in shops %}<option value="{{ s.id }}" {{ 'selected' if f.shop == s.id|string }}>{{ s.code }}</option>{% endfor %}</select></div>{% endif %}
+    <div class="field"><label>&nbsp;</label><span class="actions"><button class="btn">Show</button>
+      <button class="btn ghost" type="button" data-range="today">Today</button>
+      {% if f.q or f.date_from or f.date_to or f.optometrist_id or f.shop %}<a class="btn ghost" href="/exams">Clear</a>{% endif %}</span></div>
+  </div>
+  {% for e in errors %}<p class="alert bad">{{ e }}</p>{% endfor %}
+</form>
 <div class="card">
+<p class="muted small">{{ total }} test{{ '' if total == 1 else 's' }}{% if total > rows|length %}, showing the newest {{ rows|length }}. Narrow the search to see older ones{% endif %}.</p>
 {% if rows %}
-<table class="tbl"><thead><tr><th>Date</th><th>Shop</th><th>Customer</th><th>Doctor</th><th>Optometrist</th><th>OD (SPH/CYL/AX)</th><th>OS (SPH/CYL/AX)</th><th class="num">IOP R/L</th><th>Recall</th></tr></thead><tbody>
-{% for e in rows %}
+<div class="tbl-wrap"><table class="tbl tr-tbl"><thead><tr>
+  <th>Date</th><th>Prescription</th><th>Patient</th><th>Phone</th>
+  <th>Right SPH / CYL × Axis · Add</th><th>Left SPH / CYL × Axis · Add</th><th class="num">PD</th>
+  <th>Optometrist</th>{% if shops|length > 1 %}<th>Shop</th>{% endif %}<th></th></tr></thead><tbody>
+{% for e, c, p, rx in rows %}
 <tr>
-  <td class="muted">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
-  <td>{{ all_shops[e.shop_id].code if e.shop_id in all_shops else '—' }}</td>
-  <td><a href="/customers/{{ e.customer_id }}">{{ custs[e.customer_id].name if e.customer_id in custs else e.customer_id }}</a></td>
-  <td>{{ doctors[e.doctor_id].name if e.doctor_id in doctors else '—' }}</td>
+  <td class="muted nowrap">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
+  <td class="mono nowrap">{{ rx.number if rx else '—' }}</td>
+  <td class="tr-who"><a href="/customers/{{ c.id }}">{{ p.name if p else c.name }}</a>{% if p and p.mrd_no %}<br><span class="mono small muted nowrap">{{ p.mrd_no }}</span>{% endif %}</td>
+  <td class="mono nowrap">{{ c.phone or '—' }}</td>
+  <td class="mono nowrap">{{ pw(e.od_sphere) }} / {{ pw(e.od_cylinder) }}{% if e.od_axis is not none %} × {{ e.od_axis }}{% endif %}{% if e.od_add %} · {{ pw(e.od_add) }}{% endif %}</td>
+  <td class="mono nowrap">{{ pw(e.os_sphere) }} / {{ pw(e.os_cylinder) }}{% if e.os_axis is not none %} × {{ e.os_axis }}{% endif %}{% if e.os_add %} · {{ pw(e.os_add) }}{% endif %}</td>
+  <td class="num mono">{{ e.pd_distance if e.pd_distance is not none else '—' }}</td>
   <td>{{ doctors[e.optometrist_id].name if e.optometrist_id in doctors else '—' }}</td>
-  <td class="mono">{{ e.od_sphere if e.od_sphere is not none else '—' }} / {{ e.od_cylinder if e.od_cylinder is not none else '—' }} / {{ e.od_axis if e.od_axis is not none else '—' }}</td>
-  <td class="mono">{{ e.os_sphere if e.os_sphere is not none else '—' }} / {{ e.os_cylinder if e.os_cylinder is not none else '—' }} / {{ e.os_axis if e.os_axis is not none else '—' }}</td>
-  <td class="num">{{ e.od_iop if e.od_iop is not none else '—' }} / {{ e.os_iop if e.os_iop is not none else '—' }}</td>
-  <td class="muted">{{ e.recall_date.strftime('%d/%m/%Y') if e.recall_date else '—' }}</td>
+  {% if shops|length > 1 %}<td>{{ all_shops[e.shop_id].code if e.shop_id in all_shops else '—' }}</td>{% endif %}
+  <td class="nowrap"><a class="btn sm ghost" href="/exams/{{ e.id }}">Open</a> <a class="btn sm ghost" href="/exams/{{ e.id }}/print" target="_blank" rel="noopener">Print</a></td>
 </tr>
 {% endfor %}
-</tbody></table>
+</tbody></table></div>
 {% else %}
-<div class="empty">No exams recorded yet. <a href="/exams/new">Record the first exam</a>.</div>
+<div class="empty">{% if f.q or f.date_from or f.date_to or f.optometrist_id or f.shop %}No test matches this search.{% else %}No tests recorded yet.{% if can_test %} <a href="/exams/new">Record the first one</a>.{% endif %}{% endif %}</div>
 {% endif %}
 </div>
+<script>
+(function () {
+  const today = new Date(), d = n => String(n).padStart(2, '0'), s = `${d(today.getDate())}/${d(today.getMonth() + 1)}/${today.getFullYear()}`;
+  document.querySelector('[data-range=today]').addEventListener('click', e => {
+    const f = e.target.form; f.date_from.value = f.date_to.value = s; f.submit();
+  });
+  ['trFrom', 'trTo'].forEach(id => { const i = document.getElementById(id); i.addEventListener('input', () => {
+    const x = i.value.replace(/\D/g, '').slice(0, 8);
+    i.value = x.length > 4 ? x.slice(0, 2) + '/' + x.slice(2, 4) + '/' + x.slice(4) : x.length > 2 ? x.slice(0, 2) + '/' + x.slice(2) : x; }); });
+})();
+</script>
 {% endblock %}

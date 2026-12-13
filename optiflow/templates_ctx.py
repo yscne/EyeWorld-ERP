@@ -74,8 +74,7 @@ SIDEBAR_SECTIONS = {
             ]},
             {"title": "Clinic", "items": [
                 {"path": "/visits", "label": "Patient Visits"},
-                {"path": "/clinic/quick", "label": "Clinical Quick Console"},
-                {"path": "/exams", "label": "Eye Exams"},
+                {"path": "/exams", "label": "Test Records"},
                 {"path": "/exams/new", "label": "New Exam"},
                 {"path": "/appointments", "label": "Appointments"},
                 {"path": "/appointments/day", "label": "Appointment Diary"},
@@ -235,9 +234,8 @@ SIDEBAR_SECTIONS = {
             ]},
             {"title": "Clinic", "items": [
                 {"path": "/visits", "label": "Patient Visits"},
-                {"path": "/exams", "label": "Eye Exams"},
+                {"path": "/exams", "label": "Test Records"},
                 {"path": "/exams/new", "label": "New Exam"},
-                {"path": "/clinic/quick", "label": "Quick Reading Entry"},
                 {"path": "/prescriptions", "label": "Medical Prescriptions"},
                 {"path": "/prescriptions/new", "label": "New Prescription"},
                 {"path": "/appointments", "label": "Appointments"},
@@ -380,8 +378,8 @@ SIDEBAR_SECTIONS = {
         {"title": "Clinic", "subs": [
             {"title": "Eye Care", "items": [
                 {"path": "/visits", "label": "Patient Visits"},
-                {"path": "/clinic/quick", "label": "Quick Reading Entry"},
-                {"path": "/exams", "label": "Eye Exams"},
+                {"path": "/exams/new", "label": "Eye Test"},
+                {"path": "/exams", "label": "Test Records"},
                 {"path": "/prescriptions", "label": "Medical Prescriptions"},
                 {"path": "/customers", "label": "Customers"},
             ]},
@@ -396,23 +394,17 @@ SIDEBAR_SECTIONS = {
     "optometrist": [
         {"title": "Clinic", "subs": [
             {"title": "Eye Care", "items": [
+                {"path": "/dashboard", "label": "Dashboard"},
+                {"path": "/exams/new", "label": "Eye Test"},
+                {"path": "/customers", "label": "All Patients"},
+                {"path": "/customers/new", "label": "New Patient"},
                 {"path": "/visits", "label": "Patient Visits"},
-                {"path": "/clinic/quick", "label": "Quick Reading Entry"},
-                {"path": "/exams", "label": "Eye Exams"},
-                {"path": "/exams/new", "label": "New Exam"},
+                {"path": "/exams", "label": "Test Records"},
                 {"path": "/prescriptions", "label": "Medical Prescriptions"},
                 {"path": "/prescriptions/new", "label": "New Prescription"},
-                {"path": "/customers", "label": "Customers"},
                 {"path": "/crm/recalls", "label": "Recall Due List"},
                 {"path": "/appointments", "label": "Appointments"},
                 {"path": "/appointments/day", "label": "Appointment Diary"},
-            ]},
-        ]},
-        {"title": "Operations", "subs": [
-            {"title": "Selling", "items": [
-                {"path": "/pos", "label": "Point of Sale"},
-                {"path": "/sales", "label": "Sales History"},
-                {"path": "/dashboard", "label": "Dashboard"},
             ]},
         ]},
     ],
@@ -535,14 +527,22 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/reports/budgets", "target", _P), ("/recurring", "repeat", _P), ("/accounting/journal/import", "upload", _P),
         ("/coa/import", "upload", _P), ("/petty", "coins", _P),
         ("/procurement", "trending", _P), ("/funnel", "funnel", _P), ("/reports/builder", "grid", _P),
-        ("/clinic/quick", "zap", _P), ("/exams/new", "plus", _P),
+        ("/exams/new", "plus", _P),
         ("/sync", "refresh", _P), ("/customers-duplicates", "copy", _P), ("/help/training", "graduation", _P),
         ("/reports/training", "trash", _P),
     ]},
 ]
 
 
-def build_flat_sidebar(tree: list) -> list:
+# A role whose pinned screens differ from the shared Core list. The rest of
+# that role's Core screens move to the top of the Clinic & Service section.
+PINNED_FOR: dict[str, list[tuple[str, str]]] = {
+    "optometrist": [("/dashboard", "home"), ("/exams/new", "eye"), ("/exams", "file-text"), ("/customers", "users"),
+                    ("/customers/new", "user-plus")],
+}
+
+
+def build_flat_sidebar(tree: list, pinned: list[tuple[str, str]] | None = None) -> list:
     """Flat 2-level sidebar for one role, from that role's 3-level tree.
 
     Keeps exactly the role's paths and labels. Each original group's hub
@@ -555,7 +555,15 @@ def build_flat_sidebar(tree: list) -> list:
             labels.setdefault(it["path"], it["label"])
     out: list[dict] = []
     placed: set[str] = set()
-    for sec in SIDEBAR_LAYOUT:
+    layout = SIDEBAR_LAYOUT
+    if pinned:
+        core = next(s for s in SIDEBAR_LAYOUT if s.get("pinned"))
+        mine = {p for p, _ in pinned}
+        rest = [it for it in core["items"] if it[0] not in mine]
+        layout = [{"title": core["title"], "pinned": True, "items": [(p, i, _P) for p, i in pinned]},
+                  *({**s, "items": rest + s["items"]} if s["title"] == "Clinic & Service" else s
+                    for s in SIDEBAR_LAYOUT if not s.get("pinned"))]
+    for sec in layout:
         items = []
         for path, icon, secondary in sec["items"]:
             if path in labels and path not in placed:
@@ -591,7 +599,7 @@ def build_flat_sidebar(tree: list) -> list:
     return out
 
 
-SIDEBAR: dict[str, list] = {role: build_flat_sidebar(tree)
+SIDEBAR: dict[str, list] = {role: build_flat_sidebar(tree, PINNED_FOR.get(role))
                             for role, tree in SIDEBAR_SECTIONS.items()}
 
 
@@ -647,7 +655,7 @@ PAGE_HELP: dict[str, str] = {
     "/crm/recalls": "Customers due for a follow-up or re-check.",
     "/returns": "Give back ordered goods that are damaged, wrong or not needed; head office decides what happens to them.",
     "/visits": "Every patient's way through the shop: register, eye test, doctor, choosing glasses, order and payment.",
-    "/exams": "Clinical eye examination records.",
+    "/exams": "Every eye test result given out: search by name, phone, MRD or prescription number, and reprint.",
     "/appointments": "Book and manage customer appointments.",
     "/doctors": "Consulting optometrists and their schedules.",
     "/prescriptions": "Medical prescriptions issued after exams.",

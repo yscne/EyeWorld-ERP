@@ -61,46 +61,122 @@ def _doctor_id(session: Session, raw) -> int | None:
     return int(raw) if raw.isdigit() and session.get(Doctor, int(raw)) else None
 
 
-def register(session: Session, form, *, shop_id: int, user_id: int | None) -> Visit:
-    """Find or add the customer and patient, and put them in the queue."""
+def person(session: Session, form) -> tuple[Customer, Patient]:
+    """The account and the patient typed or picked on a form.
+
+    customer_id picks a known account; otherwise the phone number finds one or
+    opens a new account in the holder's name (name). patient_id is "0" for the
+    account holder, a patient id, or "new" for someone else on the number
+    (patient_name, or name when the account was picked). Date of birth and
+    gender belong to the patient."""
     from ..web import parse_date
     raw_c, raw_p = str(form.get("customer_id") or ""), str(form.get("patient_id") or "")
     name, gender = str(form.get("name") or ""), str(form.get("gender") or "")
+    other = " ".join(str(form.get("patient_name") or "").split())
     try:
         born = parse_date(form.get("birth_date")) if str(form.get("birth_date") or "").strip() else None
     except ValueError:
         raise ValueError("enter the date of birth as dd/mm/yyyy")
+    cust = None
     if raw_c.isdigit() and int(raw_c):
         cust = session.get(Customer, int(raw_c))
         if not cust:
             raise ValueError("that customer is no longer on file — search again")
-        if raw_p == "new":
-            patient = cust_svc.add_patient(session, cust, name=name, birth_date=born, gender=gender,
-                                           relation=str(form.get("relation") or "other"))
-        else:
-            patient = cust_svc.resolve_patient(session, cust, raw_p or "0")
+        cust_svc.set_place(session, cust, form.get("place", ""))
     elif cust_svc.digits_of(form.get("phone")):
-        cust = cust_svc.quick_create(session, phone=form.get("phone"), name=name, birth_date=born, gender=gender,
-                                     place=form.get("place", ""))
-        patient = cust_svc.holder_patient(session, cust)
+        cust = cust_svc.find_by_phone(session, form.get("phone"))
+        if cust:
+            cust_svc.set_place(session, cust, form.get("place", ""))
+        else:
+            new = raw_p == "new"
+            cust = cust_svc.quick_create(session, phone=form.get("phone"), name=name,
+                                         birth_date=None if new else born, gender="" if new else gender,
+                                         place=form.get("place", ""))
+            if not new:
+                return cust, _fill_gaps(session, cust_svc.holder_patient(session, cust), born, gender)
     else:
         raise ValueError("enter the customer's phone number")
-    waiting = session.execute(select(Visit).where(Visit.patient_id == patient.id, Visit.shop_id == shop_id,
-                                                  Visit.stage.in_(("test", "doctor", "shop")))).scalars().first()
-    if waiting:
-        raise ValueError(f"{patient.name} is already in the queue (token {waiting.token})")
-    stage = str(form.get("stage") or "test")
+    if raw_p == "new":
+        patient = cust_svc.add_patient(session, cust, name=other or name, birth_date=born, gender=gender,
+                                       relation=str(form.get("relation") or "other"))
+    else:
+        patient = _fill_gaps(session, cust_svc.resolve_patient(session, cust, raw_p or "0"), born, gender)
+    return cust, patient
+
+
+def _fill_gaps(session: Session, patient: Patient, born, gender: str) -> Patient:
+    """A date of birth or gender typed for someone on file who had none."""
+    changed = False
+    if born and not patient.birth_date:
+        if born > datetime.utcnow():
+            raise ValueError("date of birth cannot be in the future")
+        patient.birth_date, changed = born, True
+    if gender in cust_svc.GENDERS and gender and not patient.gender:
+        patient.gender, changed = gender, True
+    if changed:
+        with txn() as t:
+            session.flush()
+            capture(session, patient, "update", t)
+    return patient
+
+
+def check_details(cust: Customer, patient: Patient) -> None:
+    """The eye test needs who the patient is: date of birth, gender and place."""
+    missing = [what for what, ok in (("date of birth", patient.birth_date), ("gender", patient.gender),
+                                     ("place", (cust.place or "").strip())) if not ok]
+    if missing:
+        raise ValueError("enter the patient's " + " and ".join(
+            [", ".join(missing[:-1]), missing[-1]] if len(missing) > 1 else missing))
+
+
+def _open_visit(session: Session, patient: Patient, shop_id: int) -> Visit | None:
+    return session.execute(select(Visit).where(Visit.patient_id == patient.id, Visit.shop_id == shop_id,
+                                               Visit.stage.in_(("test", "doctor", "shop")))).scalars().first()
+
+
+def _queue(session: Session, cust: Customer, patient: Patient, *, shop_id: int, stage: str,
+           reason: str, user_id: int | None) -> Visit:
     today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     with txn() as t:
         token = session.execute(select(func.max(Visit.token)).where(
             Visit.shop_id == shop_id, Visit.created_at >= today)).scalar() or 0
         visit = Visit(token=token + 1, shop_id=shop_id, customer_id=cust.id, patient_id=patient.id,
-                      stage=stage if stage in ("test", "doctor", "shop") else "test",
-                      reason=" ".join(str(form.get("reason") or "").split())[:200], created_by=user_id)
+                      stage=stage, reason=reason, created_by=user_id)
         session.add(visit)
         session.flush()
         capture(session, visit, "insert", t)
     return visit
+
+
+def exam_visit(session: Session, exam: EyeExam, *, user_id: int | None) -> Visit | None:
+    """An eye test saved from the optometrist's form sends the patient on to the
+    doctor: it joins their waiting visit, or opens one at the doctor."""
+    patient = session.get(Patient, exam.patient_id) if exam.patient_id else None
+    cust = session.get(Customer, exam.customer_id)
+    if not patient or not cust:
+        return None
+    visit = _open_visit(session, patient, exam.shop_id)
+    if visit and visit.stage != "test":
+        return None  # already past the test; the exam stays on its own
+    with txn() as t:
+        if not visit:
+            visit = _queue(session, cust, patient, shop_id=exam.shop_id, stage="test",
+                           reason="Eye test", user_id=user_id)
+        link_exam(session, visit, exam, t)
+    return visit
+
+
+def register(session: Session, form, *, shop_id: int, user_id: int | None) -> Visit:
+    """Find or add the customer and patient, and put them in the queue."""
+    cust, patient = person(session, form)
+    waiting = session.execute(select(Visit).where(Visit.patient_id == patient.id, Visit.shop_id == shop_id,
+                                                  Visit.stage.in_(("test", "doctor", "shop")))).scalars().first()
+    if waiting:
+        raise ValueError(f"{patient.name} is already in the queue (token {waiting.token})")
+    stage = str(form.get("stage") or "test")
+    return _queue(session, cust, patient, shop_id=shop_id,
+                  stage=stage if stage in ("test", "doctor", "shop") else "test",
+                  reason=" ".join(str(form.get("reason") or "").split())[:200], user_id=user_id)
 
 
 def _power_type(p: dict) -> str:

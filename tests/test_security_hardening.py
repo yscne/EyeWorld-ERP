@@ -165,7 +165,7 @@ def test_qol_quick_add_links_render():
         ("/orders", ['href="/customers/new?next=/orders/new"']),
         ("/orders/new", ['href="/products"', 'Remove line']),
         ("/quotations/new", ['href="/customers/new?next=/quotations/new"']),
-        ("/exams/new", ['href="/customers/new?next=/exams/new"', 'href="/doctors"']),
+        ("/exams/new", ['name="phone"', 'href="/doctors"']),
         ("/prescriptions/new", ['href="/customers/new?next=/prescriptions/new"', 'href="/doctors"']),
         ("/lab/jobs", ['href="/customers/new?next=/lab/jobs"']),
         ("/service/tickets", ['href="/customers/new?next=/service/tickets"']),

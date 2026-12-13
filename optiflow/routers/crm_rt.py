@@ -48,6 +48,31 @@ def customer_search(q: str = "", user=Depends(auth.require_user),
             for c in cust_svc.search(db, q)]
 
 
+@router.get("/api/patients/search")
+def patient_search(q: str = "", by: str = "any", user=Depends(auth.require_user),
+                   db: Session = Depends(get_main_session)):
+    """Typeahead for one person: by phone number, MRD number, or anything."""
+    return cust_svc.search_patients(db, q, by=by if by in ("phone", "mrd", "any") else "any")
+
+
+@router.get("/api/patients/{pid}/last-test")
+def patient_last_test(pid: int, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    """The patient's most recent eye test, to compare or copy on a new one."""
+    from ..models import Doctor, EyeExam
+    from ..services import clinical
+    exam = db.execute(select(EyeExam).where(EyeExam.patient_id == pid)
+                      .order_by(EyeExam.exam_date.desc(), EyeExam.id.desc()).limit(1)).scalars().first()
+    if not exam:
+        return {}
+    rx = clinical.prescription_of(db, exam.id)
+    optom = db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None
+    keys = ("od_sphere", "od_cylinder", "od_axis", "od_add", "od_va", "os_sphere", "os_cylinder",
+            "os_axis", "os_add", "os_va", "pd_distance", "pd_near")
+    return {"id": exam.id, "date": exam.exam_date.strftime("%d/%m/%Y"), "rx": rx.number if rx else "",
+            "optometrist": optom.name if optom else "", "power": {k: getattr(exam, k) for k in keys}}
+
+
 def _cust_json(db: Session, c: Customer) -> dict:
     return {"id": c.id, "name": c.name, "phone": c.phone, "place": c.place,
             "pts": int(c.loyalty_points or 0), "patients": cust_svc.patient_list(db, c)}

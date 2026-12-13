@@ -1,78 +1,97 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">New Eye Exam
+<h1 class="page-title">{{ 'Eye Test' if not visit else 'Eye Test for the visit' }}
   {% include "_shop_pick.html" %}
 </h1>
-<form method="post" action="/exams/new" id="examForm">
+<form method="post" action="/exams/new" id="examForm" autocomplete="off" novalidate>
   {% if visit %}<input type="hidden" name="visit_id" value="{{ visit.id }}">
-  <div class="alert ok">Test for <b>{{ visit_patient.name }}</b> <span class="mono">{{ visit_patient.mrd_no }}</span>, token {{ visit.token }}. <a href="/visits/{{ visit.id }}">Back to the visit</a></div>{% endif %}
+  <div class="alert ok">Test for <b>{{ visit_patient.name }}</b> <span class="mono">{{ visit_patient.mrd_no }}</span>, token {{ visit.token }}. <a href="/visits/{{ visit.id }}">Back to the visit</a></div>
+  {% else %}
   <div class="card">
-    <h3>Visit</h3>
+    <h3>Patient</h3>
+    <input type="hidden" name="customer_id" id="xCust" value="">
+    <input type="hidden" name="patient_id" id="xPid" value="0">
     <div class="form-row">
-      <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/exams/new">+ New customer</a></span></label>
-        <select name="customer_id" required>
-          {% for c in custs %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}{% if c.phone %} — {{ c.phone }}{% endif %}</option>{% endfor %}
+      <div class="field has-hits"><label for="xPhone">Phone number *</label>
+        <input id="xPhone" name="phone" type="tel" inputmode="numeric" maxlength="20" required autofocus
+               placeholder="Type to search" aria-controls="xPhoneHits" aria-describedby="xFound">
+        <div id="xPhoneHits" class="visit-hits" role="listbox" hidden></div></div>
+      <div class="field has-hits"><label for="xMrd">MRD number</label>
+        <input id="xMrd" inputmode="numeric" maxlength="20" placeholder="Search, or given on saving" aria-controls="xMrdHits">
+        <div id="xMrdHits" class="visit-hits" role="listbox" hidden></div></div>
+      <div class="field"><label for="xName">Account holder *</label><input id="xName" name="name" maxlength="120" required autocapitalize="words"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label for="xRel">Patient is</label>
+        <select id="xRel" name="relation">{% for k, v in relations.items() %}<option value="{{ k }}">{{ 'The account holder' if k == 'self' else v }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="xPatient">Patient name *</label><input id="xPatient" name="patient_name" maxlength="120" required autocapitalize="words"></div>
+      <div class="field"><label for="xDob">Date of birth *</label><input id="xDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10" required></div>
+      <div class="field x-age"><label for="xAge">Age</label><input id="xAge" type="number" min="0" max="120" inputmode="numeric" title="Typing the age fills an approximate date of birth"></div>
+    </div>
+    <div class="form-row">
+      <fieldset class="field x-gender"><legend>Gender *</legend>
+        {% for k, v in genders.items() %}<label class="chk"><input type="radio" name="gender" value="{{ k }}" required> {{ v }}</label>{% endfor %}
+      </fieldset>
+      <div class="field"><label for="xPlace">Place *</label><input id="xPlace" name="place" maxlength="80" list="xPlaces" required autocapitalize="words">
+        <datalist id="xPlaces">{% for p in places %}<option value="{{ p }}">{% endfor %}</datalist></div>
+    </div>
+    <div class="x-found" id="xFound" aria-live="polite">
+      <span id="xFoundText">Search by phone or MRD number. A new number opens a new patient record.</span>
+      <span class="x-found-btns">
+        <button type="button" class="btn sm ghost" id="xOther" hidden>+ Someone else on this number</button>
+        <button type="button" class="btn sm ghost" id="xClear" hidden>Clear</button>
+      </span>
+    </div>
+    <div class="x-last" id="xLast" hidden>
+      <span id="xLastText"></span>
+      <button type="button" class="btn sm secondary" id="xCopyLast">Copy into this test</button>
+    </div>
+  </div>
+  {% endif %}
+  <div class="card">
+    <h3>Test</h3>
+    <div class="form-row">
+      <div class="field"><label for="xOptom"><span class="lbl-row"><span>Optometrist *</span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Optometrists ↗</a></span></label>
+        <select name="optometrist_id" id="xOptom" {{ 'required' if optoms }}>
+          <option value="">— pick —</option>
+          {% for d in optoms %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
         </select></div>
-      <div class="field"><label><span class="lbl-row"><span>Doctor <small>(ophthalmologist)</small></span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
-        <select name="doctor_id">
-          <option value="">—</option>
-          {% for d in doctors %}<option value="{{ d.id }}">{{ d.name }} · ophthalmologist</option>{% endfor %}
-        </select></div>
-      <div class="field"><label><span class="lbl-row"><span>Optometrist <small>(refraction)</small></span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Optometrists ↗</a></span></label>
-        <select name="optometrist_id">
-          <option value="">—</option>
-          {% for d in optoms %}<option value="{{ d.id }}">{{ d.name }} · optometrist</option>{% endfor %}
-        </select></div>
-      <div class="field"><label>Exam date</label><input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="exam_date" value="{{ today|dmy if today else '' }}"></div>
+      <div class="field"><label for="xDate">Exam date</label><input id="xDate" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10" name="exam_date" value="{{ today|dmy if today else '' }}"></div>
     </div>
   </div>
 
   <div class="grid cols-2">
-  <div class="card">
-    <h3>Refraction — Right (OD)</h3>
+  {% for eye, title in (('od', 'Right (OD)'), ('os', 'Left (OS)')) %}
+  <div class="card x-eye" data-eye="{{ eye }}">
+    <h3><span class="lbl-row"><span>Refraction — {{ title }}</span>{% if eye == 'os' %}<button type="button" class="btn sm ghost" id="xSame">Same as right</button>{% endif %}</span></h3>
     <div class="form-row">
-      <div class="field"><label>Sphere</label><input name="od_sphere" type="number" step="0.25"></div>
-      <div class="field"><label>Cylinder</label><input name="od_cylinder" type="number" step="0.25"></div>
-      <div class="field"><label>Axis °</label><input name="od_axis" type="number" min="0" max="180"></div>
+      <div class="field"><label for="x{{ eye }}s">Sphere</label><input id="x{{ eye }}s" name="{{ eye }}_sphere" type="number" step="0.25" min="-30" max="30" inputmode="decimal" class="x-pow"></div>
+      <div class="field"><label for="x{{ eye }}c">Cylinder</label><input id="x{{ eye }}c" name="{{ eye }}_cylinder" type="number" step="0.25" min="-12" max="12" inputmode="decimal" class="x-pow"></div>
+      <div class="field"><label for="x{{ eye }}a">Axis °</label><input id="x{{ eye }}a" name="{{ eye }}_axis" type="number" step="1" min="0" max="180" inputmode="numeric"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Add Power</label><input name="od_add" type="number" step="0.25"></div>
-      <div class="field"><label>Prism</label><input name="od_prism" placeholder="2 BO"></div>
-      <div class="field"><label>Acuity</label><input name="od_va" value="6/6" placeholder="6/6"></div>
+      <div class="field"><label for="x{{ eye }}d">Add Power</label><input id="x{{ eye }}d" name="{{ eye }}_add" type="number" step="0.25" min="0" max="5" inputmode="decimal" class="x-pow"></div>
+      <div class="field"><label>Prism</label><input name="{{ eye }}_prism" placeholder="{{ '2 BO' if eye == 'od' else '1 BU' }}"></div>
+      <div class="field"><label>Acuity</label><input name="{{ eye }}_va" list="xVa" placeholder="6/6"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Seg height</label><input name="od_seg_height" type="number" step="0.1"></div>
-      <div class="field"><label>IOP mmHg</label><input name="od_iop" type="number" step="0.1"></div>
-    </div>
-  </div>
-  <div class="card">
-    <h3>Refraction — Left (OS)</h3>
-    <div class="form-row">
-      <div class="field"><label>Sphere</label><input name="os_sphere" type="number" step="0.25"></div>
-      <div class="field"><label>Cylinder</label><input name="os_cylinder" type="number" step="0.25"></div>
-      <div class="field"><label>Axis °</label><input name="os_axis" type="number" min="0" max="180"></div>
-    </div>
-    <div class="form-row">
-      <div class="field"><label>Add Power</label><input name="os_add" type="number" step="0.25"></div>
-      <div class="field"><label>Prism</label><input name="os_prism" placeholder="1 BU"></div>
-      <div class="field"><label>Acuity</label><input name="os_va" value="6/6" placeholder="6/6"></div>
-    </div>
-    <div class="form-row">
-      <div class="field"><label>Seg height</label><input name="os_seg_height" type="number" step="0.1"></div>
-      <div class="field"><label>IOP mmHg</label><input name="os_iop" type="number" step="0.1"></div>
+      <div class="field"><label>Seg height</label><input name="{{ eye }}_seg_height" type="number" step="0.1"></div>
+      <div class="field"><label>IOP mmHg</label><input name="{{ eye }}_iop" type="number" step="0.1" min="0" max="80"></div>
     </div>
   </div>
+  {% endfor %}
   </div>
+  <datalist id="xVa">{% for v in ('6/5', '6/6', '6/9', '6/12', '6/18', '6/24', '6/36', '6/60', 'CF', 'HM', 'PL') %}<option value="{{ v }}">{% endfor %}</datalist>
 
   <div class="card">
     <h3>Pupillary &amp; vision profile</h3>
     <div class="form-row">
-      <div class="field"><label>PD distance (mm)</label><input name="pd_distance" type="number" step="0.5"></div>
-      <div class="field"><label>PD near (mm)</label><input name="pd_near" type="number" step="0.5"></div>
+      <div class="field"><label>PD distance (mm)</label><input name="pd_distance" type="number" step="0.5" min="20" max="90"></div>
+      <div class="field"><label>PD near (mm)</label><input name="pd_near" type="number" step="0.5" min="20" max="90"></div>
       <div class="field"><label>Vision type</label>
         <select name="vision_type"><option value="normal">normal</option><option value="blurred">blurred</option><option value="double">double vision</option><option value="light_sensitivity">light sensitivity</option></select></div>
       <div class="field"><label>Power type</label>
-        <select name="power_type"><option value="emmetropia">Emmetropia</option><option value="myopia">Myopia</option><option value="hypermetropia">Hypermetropia</option><option value="presbyopia">Presbyopia</option><option value="astigmatism">Astigmatism</option></select></div>
+        <select name="power_type"><option value="auto">Work out from the power</option><option value="emmetropia">Emmetropia</option><option value="myopia">Myopia</option><option value="hypermetropia">Hypermetropia</option><option value="presbyopia">Presbyopia</option><option value="astigmatism">Astigmatism</option></select></div>
       <div class="field"><label>Colour vision</label>
         <select name="colour_vision"><option value="normal">Normal</option><option value="red_green">Red–green deficiency</option><option value="other">Other</option></select></div>
     </div>
@@ -100,12 +119,247 @@
     </div>
     <div class="form-row">
       <div class="field"><label>Occupation</label><input name="occupation"></div>
-      <div class="field"><label>Screen hours/day</label><input name="screen_hours" type="number" min="0"></div>
-      <div class="field"><label>Outdoor hours/day</label><input name="outdoor_hours" type="number" min="0"></div>
+      <div class="field"><label>Screen hours/day</label><input name="screen_hours" type="number" min="0" max="24"></div>
+      <div class="field"><label>Outdoor hours/day</label><input name="outdoor_hours" type="number" min="0" max="24"></div>
       <div class="field"><label>Sports</label><input name="sports"></div>
     </div>
     <div class="field"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
   </div>
-  <button class="btn block">Save exam</button>
+  <p class="alert bad" id="xErr" role="alert" hidden></p>
+  <div class="actions">
+    <button class="btn primary">Save and send to the doctor</button>
+    {% if not visit %}<button class="btn secondary" name="again" value="1">Save and start the next patient</button>{% endif %}
+  </div>
 </form>
+<script>
+(function () {
+  const $ = id => document.getElementById(id), BASE = window.OF_BASE || '', form = $('examForm');
+  const field = n => form.querySelector('[name="' + n + '"]');
+  const pad = n => String(n).padStart(2, '0');
+
+  /* ---------- test part: quicker typing ---------- */
+  /* powers go in 0.25 steps: 1.3 becomes 1.25 */
+  form.querySelectorAll('.x-pow').forEach(i => i.addEventListener('blur', () => {
+    if (i.value === '' || isNaN(+i.value)) return;
+    i.value = (Math.round(+i.value * 4) / 4).toFixed(2);
+  }));
+  /* a cylinder needs its axis */
+  ['od', 'os'].forEach(e => {
+    const cyl = $('x' + e + 'c'), ax = $('x' + e + 'a');
+    const sync = () => { ax.required = cyl.value !== '' && +cyl.value !== 0; };
+    cyl.addEventListener('input', sync); sync();
+  });
+  $('xSame').addEventListener('click', () => {
+    ['sphere', 'cylinder', 'axis', 'add', 'prism', 'va', 'seg_height'].forEach(k => { field('os_' + k).value = field('od_' + k).value; });
+    $('xoss').focus();
+  });
+  /* Enter moves to the next box instead of saving half a form */
+  form.addEventListener('keydown', e => {
+    const t = e.target;
+    if (e.key !== 'Enter' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || e.defaultPrevented) return;
+    e.preventDefault();
+    const all = [...form.querySelectorAll('input:not([type=hidden]):not([readonly]):not([disabled]), select:not([disabled]), textarea')]
+      .filter(el => el.offsetParent !== null && !(el.type === 'radio' && !el.checked && form.querySelector('[name="' + el.name + '"]:checked')));
+    const next = all[all.indexOf(t) + 1];
+    if (next) next.focus();
+  });
+  /* dates: 13122026 → 13/12/2026 */
+  function autoSlash(i) {
+    i.addEventListener('input', () => {
+      const d = i.value.replace(/\D/g, '').slice(0, 8);
+      i.value = d.length > 4 ? d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4) : d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d;
+    });
+  }
+  autoSlash($('xDate'));
+  /* the optometrist picked last time on this computer */
+  const optom = $('xOptom'), key = 'of.exam.optometrist';
+  if (!optom.value && localStorage.getItem(key) && [...optom.options].some(o => o.value === localStorage.getItem(key))) optom.value = localStorage.getItem(key);
+  optom.addEventListener('change', () => localStorage.setItem(key, optom.value));
+
+  /* say what is missing before sending, in words */
+  form.addEventListener('submit', e => {
+    if (typeof beforeSave === 'function') beforeSave();
+    const bad = [...form.querySelectorAll('input, select')].find(el => el.offsetParent !== null && !el.checkValidity());
+    if (!bad) { $('xErr').hidden = true; return; }
+    e.preventDefault();
+    const box = bad.closest('.field') || bad.parentElement;
+    const name = (box.querySelector('label, legend') || {}).textContent || bad.name;
+    $('xErr').textContent = 'Check ' + name.replace(/[*↗]|\+ Optometrists/g, '').trim() + ': ' + bad.validationMessage;
+    $('xErr').hidden = false;
+    bad.focus();
+  });
+{% if not visit %}
+  /* ---------- patient part ---------- */
+  const PRE = {{ pre | tojson }};
+  const found = $('xFoundText'), HINT = found.textContent;
+  let picked = null, timer, seq = 0;
+
+  function age(dob) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dob); if (!m) return '';
+    const b = new Date(+m[3], +m[2] - 1, +m[1]), n = new Date();
+    if (isNaN(b) || b > n) return '';
+    return n.getFullYear() - b.getFullYear() - ((n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) ? 1 : 0);
+  }
+  const iso2dmy = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+  autoSlash($('xDob'));
+  $('xDob').addEventListener('input', () => { $('xAge').value = age($('xDob').value); $('xDob').dataset.est = ''; });
+  $('xAge').addEventListener('input', () => {
+    const a = parseInt($('xAge').value, 10);
+    if (isNaN(a) || a < 0 || a > 120) return;
+    $('xDob').value = '01/01/' + (new Date().getFullYear() - a); $('xDob').dataset.est = '1';
+  });
+
+  /* the patient's name follows the account holder's while they are the holder */
+  function relChanged(focus) {
+    const self = $('xRel').value === 'self';
+    $('xPatient').readOnly = self || !!(picked && picked.id !== null);
+    if (self) $('xPatient').value = $('xName').value;
+    else if (focus) { $('xPatient').value = ''; $('xPatient').focus(); }
+  }
+  $('xName').addEventListener('input', () => { if ($('xRel').value === 'self') $('xPatient').value = $('xName').value; });
+  $('xRel').addEventListener('change', () => relChanged(true));
+
+  function lock(on) {
+    $('xPhone').readOnly = $('xName').readOnly = $('xMrd').readOnly = on;
+  }
+  function setGender(g) { form.querySelectorAll('[name=gender]').forEach(r => { r.checked = r.value === g; }); }
+
+  function showFound(text, other) {
+    found.textContent = text;
+    $('xOther').hidden = !other; $('xClear').hidden = !picked && !$('xCust').value;
+  }
+  async function pick(p) {
+    picked = p;
+    [$('xPhoneHits'), $('xMrdHits')].forEach(b => { b.hidden = true; });
+    $('xCust').value = p.customer_id; $('xPid').value = p.id;
+    $('xPhone').value = p.phone || ''; $('xName').value = p.holder; $('xMrd').value = p.mrd || '';
+    $('xRel').value = p.relation; $('xRel').disabled = true;
+    $('xPatient').value = p.name; $('xPatient').readOnly = true;
+    $('xDob').value = iso2dmy(p.dob); $('xAge').value = p.age ?? '';
+    $('xDob').readOnly = $('xAge').readOnly = !!p.dob;
+    setGender(p.gender);
+    form.querySelectorAll('[name=gender]').forEach(r => { r.disabled = !!p.gender && r.value !== p.gender; });
+    $('xPlace').value = p.place || '';
+    lock(true);
+    showFound(`On file: ${p.name}${p.mrd ? ' · ' + p.mrd : ''}${p.age != null ? ' · ' + p.age + ' yrs' : ''}`, true);
+    /* the first box still to fill */
+    const gap = [!p.dob && $('xDob'), !p.gender && form.querySelector('[name=gender]'), !p.place && $('xPlace')].find(Boolean);
+    (gap || (optom.value ? $('xods') : optom)).focus();
+    lastTest(p.id);
+  }
+  async function lastTest(pid) {
+    $('xLast').hidden = true;
+    if (!pid) return;
+    let t = {};
+    try { t = await (await fetch(BASE + '/api/patients/' + pid + '/last-test')).json(); } catch (e) { return; }
+    if (!t.id || !picked || picked.id !== pid) return;
+    const f = (v, sign) => v == null ? '—' : (sign && v > 0 ? '+' : '') + (+v).toFixed(2);
+    const eye = (e) => `${f(t.power[e + '_sphere'], 1)} / ${f(t.power[e + '_cylinder'], 1)}${t.power[e + '_axis'] != null ? ' × ' + t.power[e + '_axis'] : ''}${t.power[e + '_add'] ? ' Add ' + f(t.power[e + '_add'], 1) : ''}`;
+    $('xLastText').textContent = `Last test ${t.date}${t.rx ? ' (' + t.rx + ')' : ''}${t.optometrist ? ' by ' + t.optometrist : ''}: R ${eye('od')} · L ${eye('os')}${t.power.pd_distance ? ' · PD ' + t.power.pd_distance : ''}`;
+    $('xLast').hidden = false;
+    $('xCopyLast').onclick = () => {
+      Object.entries(t.power).forEach(([k, v]) => { const el = field(k); if (el && v != null) el.value = typeof v === 'number' && /sphere|cylinder|add/.test(k) ? v.toFixed(2) : v; });
+      form.querySelectorAll('[name$=_cylinder]').forEach(c => c.dispatchEvent(new Event('input')));
+    };
+  }
+  function someoneElse() {
+    /* same account, a new person on it */
+    const acct = picked;
+    picked = {id: null, customer_id: acct.customer_id};
+    $('xPid').value = 'new'; $('xMrd').value = '';
+    $('xRel').disabled = false; $('xRel').value = 'spouse';
+    $('xPatient').readOnly = false; $('xPatient').value = '';
+    $('xDob').readOnly = $('xAge').readOnly = false; $('xDob').value = $('xAge').value = '';
+    form.querySelectorAll('[name=gender]').forEach(r => { r.disabled = false; r.checked = false; });
+    showFound(`New person on ${acct.holder}'s number. They get their own MRD number when saved.`, false);
+    $('xLast').hidden = true;
+    $('xRel').focus();
+  }
+  function clear(keepPhone) {
+    const phone = $('xPhone').value;
+    picked = null; lock(false);
+    $('xCust').value = ''; $('xPid').value = '0';
+    ['xName', 'xPatient', 'xDob', 'xAge', 'xPlace', 'xMrd'].forEach(id => { $(id).value = ''; $(id).readOnly = false; });
+    $('xRel').disabled = false; $('xRel').value = 'self'; relChanged(false);
+    form.querySelectorAll('[name=gender]').forEach(r => { r.disabled = false; r.checked = false; });
+    if (keepPhone) $('xPhone').value = phone;
+    showFound(HINT, false); $('xLast').hidden = true;
+  }
+  $('xOther').addEventListener('click', someoneElse);
+  $('xClear').addEventListener('click', () => { clear(false); $('xPhone').focus(); });
+
+  function hitButton(p) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'option');
+    const top = document.createElement('b'); top.textContent = p.name;
+    const rel = document.createElement('span'); rel.className = 'muted small';
+    rel.textContent = ` · ${p.relation === 'self' ? 'account holder' : p.relation_label + ' of ' + p.holder}${p.age != null ? ' · ' + p.age + ' yrs' : ''}`;
+    const sub = document.createElement('span'); sub.className = 'x-hit-sub mono small';
+    sub.textContent = [p.phone, p.mrd || 'no MRD yet', p.place].filter(Boolean).join(' · ');
+    b.append(top, rel, sub);
+    b.addEventListener('click', () => pick(p));
+    return b;
+  }
+  function search(input, box, by) {
+    input.addEventListener('input', () => {
+      if (input.readOnly) return;
+      if (picked) clear(by === 'phone');
+      clearTimeout(timer);
+      const q = input.value.trim(), mine = ++seq;
+      const other = by === 'phone' ? $('xMrdHits') : $('xPhoneHits'); other.hidden = true;
+      if (q.replace(/\W/g, '').length < 2) { box.hidden = true; showFound(HINT, false); return; }
+      timer = setTimeout(async () => {
+        let hits = [];
+        try { hits = await (await fetch(BASE + '/api/patients/search?by=' + by + '&q=' + encodeURIComponent(q))).json(); } catch (e) { return; }
+        if (mine !== seq) return;
+        const digits = q.replace(/\D/g, '');
+        /* a full number or MRD number with one person on it picks them */
+        const exact = hits.filter(p => by === 'phone' ? digits.length >= 10 && (p.phone || '').replace(/\D/g, '').slice(-10) === digits.slice(-10)
+                                                      : (p.mrd || '').toUpperCase() === q.toUpperCase());
+        if (exact.length === 1) { pick(exact[0]); return; }
+        box.replaceChildren(...hits.map(hitButton));
+        if (exact.length > 1) {   /* a family on one number: pick who, or add someone */
+          const add = document.createElement('button'); add.type = 'button';
+          add.textContent = '+ Someone else on this number';
+          add.addEventListener('click', () => { pick(exact[0]); someoneElse(); });
+          box.append(add);
+        }
+        if (!hits.length) {
+          box.replaceChildren(Object.assign(document.createElement('p'), {
+            textContent: by === 'phone' ? 'Not on file: fill in the details below for a new patient.' : 'No patient with that MRD number.'}));
+        }
+        box.hidden = false;
+        showFound(hits.length ? 'Pick the patient from the list, or carry on for a new one.' : HINT, false);
+      }, 180);
+    });
+    input.addEventListener('keydown', e => {
+      if (box.hidden) return;
+      const items = [...box.querySelectorAll('button')], at = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); (items[at + 1] || items[0])?.focus(); }
+      if (e.key === 'Enter' && items.length) { e.preventDefault(); items[0].click(); }
+      if (e.key === 'Escape') box.hidden = true;
+    });
+    box.addEventListener('keydown', e => {
+      const items = [...box.querySelectorAll('button')], at = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[at + 1]?.focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); (items[at - 1] || input).focus(); }
+      if (e.key === 'Escape') { box.hidden = true; input.focus(); }
+    });
+  }
+  search($('xPhone'), $('xPhoneHits'), 'phone');
+  search($('xMrd'), $('xMrdHits'), 'mrd');
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.has-hits')) { $('xPhoneHits').hidden = $('xMrdHits').hidden = true; }
+  });
+  /* before sending: what the server needs to know about who this is */
+  window.beforeSave = function () {
+    $('xRel').disabled = false;
+    if ($('xRel').value === 'self' && !(picked && picked.id !== null)) $('xPatient').value = $('xName').value;
+    if (!picked) $('xPid').value = $('xRel').value === 'self' ? '0' : 'new';
+  };
+  relChanged(false);
+  if (PRE) pick(PRE);
+{% endif %}
+})();
+</script>
 {% endblock %}

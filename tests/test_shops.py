@@ -12,7 +12,7 @@ from test_counter_workflows import _admin, _order, _post_order, _sale, _sell, _s
 
 from optiflow import auth
 from optiflow.db import get_sessionmaker
-from optiflow.models import (Appointment, Asset, Backorder, Camp, CommunicationLog, ContactLensRx,
+from optiflow.models import (Appointment, Asset, Backorder, Camp, CommunicationLog, ContactLensRx, Doctor,
                              ContactLensSubscription, CreditNote, Customer, CustomerAdvance,
                              CustomerFeedback, Damage, Expense, EyeExam, GRN, InsuranceClaim,
                              InsuranceProvider, JournalEntry, LabJob, MedicalPrescription,
@@ -67,13 +67,19 @@ def _fixtures() -> dict:
         if not prov:
             prov = InsuranceProvider(name="Shop Test Insurance", coverage_pct=0.5)
             db.add(prov)
+        optom = db.execute(select(Doctor).where(Doctor.speciality == "optometrist")).scalars().first()
+        if not optom:
+            optom = Doctor(name="Shop Test Optometrist", speciality="optometrist", active=True)
+            db.add(optom)
         db.commit()
-        return {"cust": cust.id, "prov": prov.id}
+        return {"cust": cust.id, "prov": prov.id, "optom": str(optom.id)}
 
 
 def _creates(f: dict) -> list[tuple]:
     """(route, form, model): every form that saves something new to the picked shop."""
     c = {"customer_id": f["cust"]}
+    exam = {**c, "od_sphere": "-1", "place": "Kochi", "birth_date": "01/01/1990", "gender": "m",
+            "optometrist_id": f["optom"]}
     voucher = {"kind": "receipt", "mode": "cash", "amount": "50", "counter": json.dumps([{"account": "4100", "amount": 50}])}
     return [
         ("/expenses/new", {"category": "rent", "amount": "115"}, Expense),
@@ -83,8 +89,8 @@ def _creates(f: dict) -> list[tuple]:
         ("/advances", {**c, "amount": "30"}, CustomerAdvance),
         ("/advances/add", {**c, "amount": "40"}, CustomerAdvance),
         ("/assets", {"name": "Test lensmeter", "cost": "900"}, Asset),
-        ("/clinic/quick", {**c, "od_sphere": "-1"}, EyeExam),
-        ("/exams/new", {**c, "od_sphere": "-1"}, EyeExam),
+        ("/clinic/quick", exam, EyeExam),
+        ("/exams/new", exam, EyeExam),
         ("/prescriptions/new", {**c, "item_name": "Eye drops", "item_kind": "medicine"}, MedicalPrescription),
         (f"/customers/{f['cust']}/prescription", {"right_sphere": "-1"}, Prescription),
         (f"/customers/{f['cust']}/clrx", {"od_brand": "Test"}, ContactLensRx),

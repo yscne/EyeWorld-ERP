@@ -28,6 +28,14 @@ def _phone_digits():
     return col
 
 
+def _phone_match(digits: str):
+    """The same number, with or without its country code: the last ten digits
+    decide once ten or more are typed."""
+    if len(digits) >= 10:
+        return func.substr(_phone_digits(), -10) == digits[-10:]
+    return _phone_digits() == digits
+
+
 def search(db: Session, q: str, limit: int = 8) -> list[Customer]:
     q = (q or "").strip()
     if not q:
@@ -38,7 +46,7 @@ def search(db: Session, q: str, limit: int = 8) -> list[Customer]:
                  Patient.mrd_no != "", Patient.mrd_no.icontains(q, autoescape=True)))]
     digits = digits_of(q)
     if len(digits) >= 3:
-        conds.append(_phone_digits().contains(digits))
+        conds.append(_phone_digits().contains(digits[-10:]))
     return list(db.execute(
         select(Customer).where(Customer.active == True, or_(*conds))  # noqa: E712
         .order_by(Customer.name).limit(limit)).scalars())
@@ -54,7 +62,7 @@ def find_or_create(db: Session, *, name: str, phone: str, place: str = "") -> Cu
     if str(phone or "").strip() and not (7 <= len(digits) <= 15):
         raise ValueError("phone looks invalid — enter 7–15 digits")
     if digits:
-        existing = db.execute(select(Customer).where(_phone_digits() == digits)
+        existing = db.execute(select(Customer).where(_phone_match(digits))
                               .order_by(Customer.active.desc(), Customer.id)).scalars().first()
         if existing:
             set_place(db, existing, place)
@@ -85,8 +93,33 @@ def find_by_phone(db: Session, phone: str) -> Customer | None:
     digits = digits_of(phone)
     if not digits:
         return None
-    return db.execute(select(Customer).where(_phone_digits() == digits)
+    return db.execute(select(Customer).where(_phone_match(digits))
                       .order_by(Customer.active.desc(), Customer.id)).scalars().first()
+
+
+def search_patients(db: Session, q: str, *, by: str = "any", limit: int = 10) -> list[dict]:
+    """People (not accounts) for a phone number, name or MRD number, each with
+    the account they are on. by is "phone", "mrd" or "any"."""
+    q = (q or "").strip()
+    if len(q) < 2:
+        return []
+    digits = digits_of(q)
+    conds = []
+    if by in ("mrd", "any"):
+        conds.append(Patient.mrd_no.icontains(q, autoescape=True))
+        if digits and by == "mrd":  # "123" finds MRD-000123
+            conds.append(Patient.mrd_no.endswith(digits.zfill(6)[-6:]))
+    if by in ("phone", "any") and len(digits) >= 3:
+        conds.append(_phone_digits().contains(digits[-10:]))
+    if by == "any":
+        conds += [Patient.name.icontains(q, autoescape=True), Customer.name.icontains(q, autoescape=True)]
+    if not conds:
+        return []
+    rows = db.execute(select(Patient, Customer).join(Customer, Customer.id == Patient.customer_id)
+                      .where(Patient.active == True, Customer.active == True, or_(*conds))  # noqa: E712
+                      .order_by(Customer.id, Patient.relation != "self", Patient.id).limit(limit)).all()
+    return [{**patient_dict(p), "customer_id": c.id, "holder": c.name, "phone": c.phone,
+             "place": c.place} for p, c in rows]
 
 
 def age_years(birth: datetime | None, ref: datetime | None = None) -> int | None:

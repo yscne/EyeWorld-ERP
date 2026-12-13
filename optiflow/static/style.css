@@ -1732,3 +1732,19 @@ button.btn[aria-label="Remove line"]:not(.so-del) { min-height: 38px; }
   .pi-sheet .tbl { max-width: 100%; }
   .pi-meta { flex-wrap: wrap; }
 }
+
+/* Eye test form: patient lookup sits right under the box being typed in */
+#examForm [hidden] { display: none !important; }
+.has-hits { position: relative; }
+.has-hits .visit-hits { max-height: 340px; overflow-y: auto; right: auto; min-width: 100%; width: max-content; max-width: min(460px, 92vw); }
+.x-hit-sub { display: block; margin-top: 2px; color: var(--muted); }
+.x-gender { border: 0; padding: 0; margin: 0; min-width: 0; }
+.x-gender legend { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; padding: 0; }
+.x-gender .chk { display: inline-flex; align-items: center; gap: 6px; margin: 8px 14px 0 0; font-size: 14px; color: inherit; font-weight: 500; }
+.x-age { max-width: 90px; }
+.x-found, .x-last { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: 13.5px; }
+.x-found-btns { display: inline-flex; gap: 6px; }
+.x-last { background: var(--brand-soft); border-radius: 10px; padding: 8px 12px; }
+#examForm input[readonly] { background: #f6f4ef; color: var(--ink, inherit); }
+.tr-tbl .nowrap { white-space: nowrap; }
+.tr-tbl .tr-who { min-width: 130px; }
