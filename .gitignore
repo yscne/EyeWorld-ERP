@@ -17,6 +17,7 @@ data/*.sqlite*
 data/runtime-env.json
 data/config.yaml
 data/.secret_key
+data/backups/
 
 # Build & release artifacts
 dist/
