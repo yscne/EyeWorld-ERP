@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from test_counter_workflows import _order, _post_order, _stocked_product
+from test_counter_workflows import _till_open, _order, _post_order, _stocked_product
 from test_head_office import _head_office, _requests, _shop_user
 
 from optiflow.db import get_sessionmaker
@@ -23,6 +23,7 @@ def _db():
     return get_sessionmaker("main")()
 
 
+@_till_open(1)
 def _delivered(shop, sku: str) -> SalesOrder:
     """A paid and delivered order: a frame and two -1.50 lenses."""
     frame = _stocked_product(sku + "-F", 1, 1)
@@ -112,6 +113,7 @@ def test_recheck_window_closes():
             assert (line.rx_eye, line.rx_sph, line.qty) == ("ou", -1.5, 2)
 
 
+@_till_open(1)
 def _in_progress(shop, sku: str, paid: int = 1000):
     """An order (total 3500) with 1000 paid whose lenses head office has already bought."""
     lens = _stocked_product(sku, 2, 0, kind="lens")
@@ -141,6 +143,7 @@ def test_a_pending_request_order_still_cancels_at_once():
         assert db.get(SalesOrder, o.id).status == "cancelled"
 
 
+@_till_open(1)
 def test_cancelling_an_order_in_progress_needs_head_office():
     with _shop_user(1) as shop:
         o, rid, frame, ho = _in_progress(shop, "AC-CANCEL")

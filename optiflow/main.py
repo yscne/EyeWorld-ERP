@@ -285,6 +285,14 @@ def create_app() -> FastAPI:
             return _error_page(request, 400, "; ".join(parts) or "invalid input")
         return JSONResponse({"detail": exc.errors()}, status_code=400)
 
+    from .services.accounting import ShiftRequired
+
+    @app.exception_handler(ShiftRequired)
+    async def shift_required(request: Request, exc: ShiftRequired):
+        if _wants_html(request):
+            return _error_page(request, 409, str(exc))
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     from .services.node import MainOnly as _MainOnly
 
     @app.exception_handler(_MainOnly)

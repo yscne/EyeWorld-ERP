@@ -8,7 +8,7 @@ import json
 from sqlalchemy import select
 
 from ho_helpers import checked_at_ho
-from test_counter_workflows import _admin, _order, _post_order, _sell, _stocked_product
+from test_counter_workflows import _till_open, _admin, _order, _post_order, _sell, _stocked_product
 from test_head_office import _head_office, _requests, _shop_user
 
 from optiflow.db import get_sessionmaker
@@ -118,6 +118,7 @@ def test_a_frame_on_an_order_is_held_until_delivered_or_cancelled():
         assert _sell(admin, pid, 1, shop_id=1).status_code == 303
 
 
+@_till_open(1)
 def test_delivery_uses_up_the_hold():
     pid = _stocked_product("HUB-DELIVER", 1, 2)
     with _shop_user(1) as shop:
@@ -137,6 +138,7 @@ def test_delivery_uses_up_the_hold():
 
 
 # -------------------------------------------------------- own frame (COF)
+@_till_open(1)
 def test_customer_own_frame_takes_no_stock_and_shows_on_the_papers():
     lens = _stocked_product("HUB-COF-LENS", 1, 4, kind="lens")
     with _shop_user(1) as shop:

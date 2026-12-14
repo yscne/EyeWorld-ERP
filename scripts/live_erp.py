@@ -15,7 +15,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 HOST, PORT = "127.0.0.1", 8765
 ORIGIN = f"http://{HOST}:{PORT}"
-ROLES = ("optometrist", "doctor", "manager", "head_office")
+ROLES = ("optometrist", "doctor", "cashier", "head_office")
 HOME = ["/exams/new", "/exams", "/visits", "/head-office"]
 
 
@@ -40,9 +40,9 @@ def create_runner(folder):
     from optiflow import auth
     from optiflow.db import get_sessionmaker
     from optiflow.models import (Doctor, EyeExam, LabJob, MaterialReturn, Patient, Prescription,
-                                 Product, PurchaseOrder, Sale, SalesOrder, SalesOrderLine,
+                                 Product, PurchaseOrder, Sale, SalesOrder, SalesOrderLine, Shift,
                                  StockRequest, Supplier, User, Visit)
-    from optiflow.services import quality, orders
+    from optiflow.services import accounting, quality, orders
     from optiflow.services.common import stock_on_hand
 
     Session = get_sessionmaker("main")
@@ -127,6 +127,26 @@ def create_runner(folder):
         ho = "/head-office#"
         yield show(2, f"{o.number} · Two lenses unavailable. {req.number} sent to Head Office.",
                    shop=order, ho=ho+"requests")
+        with Session() as db:
+            existing = accounting.current_shift(db, 1)
+        if not existing:
+            if mode == "checks":
+                await request(2, order+"/collect", dict(amount=400, method="cash"), 409)
+                yield show(2, "Cash advance blocked while the drawer is closed", shop=order+"#payment")
+            await request(2, "/pos/shift/open", dict(shop_id=1, order_id=oid, float=100))
+        with Session() as db:
+            shift = accounting.current_shift(db, 1)
+        yield show(2, f"Shift #{shift.id} open · Opening float ₹{shift.opening_float:,.2f}", shop=order+"#payment")
+
+        async def cash_up(received):
+            if existing:  # Do not close a shift started outside this walkthrough.
+                return
+            counted = round(shift.opening_float + received, 2)
+            await request(2, "/pos/shift/close", dict(shop_id=1, counted=counted))
+            with Session() as db:
+                closed = db.get(Shift, shift.id)
+                verify(closed.status == "closed" and closed.expected_cash == counted, "Till did not balance")
+
         await request(2, order+"/collect", dict(amount=400, method="cash"))
         with Session() as db:
             due = orders.order_money(db, db.get(SalesOrder,oid))["due"]
@@ -142,13 +162,14 @@ def create_runner(folder):
                 count = stock_on_hand(db,lens.id,1)
                 balance = orders.order_money(db,db.get(SalesOrder,oid))["due"]
                 status = db.get(StockRequest,req.id).status
+            await cash_up(400)
             yield show(2, f"Override accepted · Stock {count:g} · ₹{balance:,.2f} due · Request {status}",
                        shop=order, ho=ho+"requests", done=True)
             return
         if mode == "checks":
             await request(2, "/head-office", expected=403)
             await request(2, order+"/deliver", {f"deliver_{line.id}":3}, 409)
-            yield show(2, "Blocked branch access to Head Office and delivery above the ordered quantity")
+            yield show(2, "Blocked cashier access to Head Office and delivery above the ordered quantity")
         for attempt in range(2):
             action = f"/head-office/requests/{req.id}"
             await request(3, action+"/order", dict(supplier_id=supplier))
@@ -211,6 +232,10 @@ def create_runner(folder):
         invoice = f"/pos/invoice/{sale.id}"
         bill = await request(2, invoice, expected=200)
         verify(o.number in bill.text, "Invoice missing order reference")
+        if not existing:
+            await cash_up(400 + due)
+            yield show(2, f"Shift #{shift.id} closed · Cash matched ₹{shift.opening_float+400+due:,.2f}",
+                       shop=f"/pos?closed={shift.id}")
         yield show(2, f"{name} · {o.number} delivered · Invoice {sale.number} · ₹0 due · Visit closed",
                    shop=invoice, done=True)
 
@@ -320,13 +345,26 @@ li{padding:8px 0;border-bottom:1px solid #dfe6ee;line-height:1.5}
 <script>
 const $=s=>document.querySelector(s)
 const mode=$('#mode'), play=$('#play'), step=$('#step'), log=$('ol'), dialog=$('dialog')
-const labels=['Optometrist','Doctor','Shopkeeper','Head Office']
+const labels=['Optometrist','Doctor','Cashier','Head Office']
 const cards=labels.map((label,i)=>{
  const card=document.createElement('article')
- card.innerHTML='<section><b></b><button>Expand</button></section><div><iframe></iframe></div>'
+ card.innerHTML='<section><b></b><button class="dashboard">Dashboard</button><button class="expand">Expand</button></section><div><iframe></iframe></div>'
  card.querySelector('b').textContent=label
  card.querySelector('iframe').title=label
- card.querySelector('button').onclick=e=>{
+ card.querySelector('.dashboard').onclick=e=>{
+   pause()
+   const frame=card.querySelector('iframe')
+   if(frame.dataset.workflow){
+     frame.src=frame.dataset.workflow
+     delete frame.dataset.workflow
+     e.target.textContent='Dashboard'
+   }else{
+     frame.dataset.workflow=frame.src
+     frame.src='http://127.0.0.1:'+(8765+i)+'/dashboard'
+     e.target.textContent='Back'
+   }
+ }
+ card.querySelector('.expand').onclick=e=>{
    pause()
    e.target.textContent=card.classList.toggle('big')?'Restore':'Expand'
  }
@@ -372,13 +410,16 @@ async function advance(){
    record(label+' · '+labels[data.seat]+' — '+data.message)
    cards.forEach((card,i)=>{
      card.classList.toggle('active',i===data.seat)
-     const path=data.pages[i]
+     const frame=card.querySelector('iframe')
+     const path=data.pages[i]||frame.dataset.workflow
      if(path){
        const url=new URL(path,'http://127.0.0.1:'+(8765+i))
        // Refresh even when only the Head Office tab fragment changes.
        url.searchParams.set('_run',Date.now())
        if(path==='/exams')url.searchParams.set('status','waiting')
-       card.querySelector('iframe').src=url.href
+       delete frame.dataset.workflow
+       card.querySelector('.dashboard').textContent='Dashboard'
+       frame.src=url.href
      }
    })
    if(!key){pause();play.textContent='Replay'}

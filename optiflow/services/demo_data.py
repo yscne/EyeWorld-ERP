@@ -232,6 +232,8 @@ def generate(months: int = 3, shop_id: int = 1, reset: bool = False,
     """
     Session = get_sessionmaker("main")
     db = Session()
+    # This dedicated session reconstructs historical transactions and shifts.
+    db.info["generating_demo_history"] = True
     rng = random.Random(20240707)
     now = datetime.utcnow()
     stats = {"sales": 0, "grns": 0, "expenses": 0, "days": 0, "exams": 0,

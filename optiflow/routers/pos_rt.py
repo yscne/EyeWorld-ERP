@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..models import Brand, Customer, Freelancer, Payment, Product, Sale, SaleLine, Serial, Shift, Shop, Staff, StockMove
+from ..models import Brand, Customer, Freelancer, Payment, Product, Sale, SaleLine, SalesOrder, Serial, Shift, Shop, Staff, StockMove
 from ..services import customers as cust_svc, discounts
 from ..services import sales as sales_svc
+from ..services.accounting import current_shift
 from ..web import (render, redirect, parse_lines_json, selling_shops,
                    current_shop_id, posted_shop_id, require_shop)
 
@@ -22,19 +24,13 @@ router = APIRouter()
 QUICK_TILES = 12
 
 
-def _open_shift(db: Session, shop_id: int) -> Shift | None:
-    """Each shop has its own drawer, so its own open shift."""
-    return db.execute(select(Shift).where(Shift.status == "open", Shift.shop_id == shop_id)
-                      .order_by(Shift.id.desc()).limit(1)).scalar_one_or_none()
-
-
 @router.get("/pos")
 def pos_home(request: Request, user=Depends(auth.require_user),
              db: Session = Depends(get_main_session), customer_id: int = 0, closed: int = 0):
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403, "no POS permission")
     shops = selling_shops(db, user)
-    shifts = {s.id: _open_shift(db, s.id) for s in shops}
+    shifts = {s.id: current_shift(db, s.id) for s in shops}
     done = db.get(Shift, closed) if closed else None      # the shift just closed
     if done is not None and (done.status != "closed" or done.shop_id not in shifts):
         done = None
@@ -91,7 +87,7 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     shop_id = posted_shop_id(request, db, user, payload.get("shop_id"))
     _not_held(db, shop_id, items)
     # Every sale belongs to a till shift, so the cash count at close adds up.
-    if _open_shift(db, shop_id) is None:
+    if current_shift(db, shop_id) is None:
         raise HTTPException(409, "No shift is open for this shop. Open a shift on the "
                                  "Point of Sale screen, then check out again.")
     customer_id = payload.get("customer_id") or None
@@ -151,7 +147,7 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
     if redeem_used > 0 and sale.customer_id:
         from ..services.clinical import redeem_loyalty
         redeem_loyalty(db, sale.customer_id, redeem_used, sale=sale, shop_id=sale.shop_id)
-    shift = _open_shift(db, shop_id)
+    shift = current_shift(db, shop_id)
     sales_svc.attach_shift(db, sale, shift.id if shift else None)
     # every till sale is also listed under Sales Orders, already delivered
     from ..services import orders as order_svc
@@ -354,10 +350,26 @@ async def shift_open(request: Request, user=Depends(auth.require_user), db: Sess
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403)
     form = await request.form()
-    sh = sales_svc.open_shift(db, shop_id=posted_shop_id(request, db, user, form.get("shop_id")),
-                              cashier_id=user.id, opening_float=float(form.get("float", 0) or 0))
+    shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
+    back = "/pos"
+    if form.get("order_id"):
+        oid = str(form["order_id"])
+        order = db.get(SalesOrder, int(oid)) if oid.isdecimal() else None
+        if not order or order.shop_id != shop_id:
+            raise HTTPException(409, "Order does not belong to the selected shop.")
+        back = f"/orders/{order.id}#payment"
+    try:
+        opening = float(form.get("float", 0) or 0)
+        if not math.isfinite(opening) or opening < 0:
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, "Enter a valid non-negative opening float.")
+    try:
+        sales_svc.open_shift(db, shop_id=shop_id, cashier_id=user.id, opening_float=opening)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
     db.commit()
-    return redirect("/pos")
+    return redirect(back)
 
 
 @router.post("/pos/shift/close")
@@ -365,7 +377,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
     if not auth.has_perm(user, "pos"):
         raise HTTPException(403)
     form = await request.form()
-    sh = _open_shift(db, posted_shop_id(request, db, user, form.get("shop_id")))
+    sh = current_shift(db, posted_shop_id(request, db, user, form.get("shop_id")))
     if sh:
         sales_svc.close_shift(db, sh.id, float(form.get("counted", 0) or 0))
         db.commit()

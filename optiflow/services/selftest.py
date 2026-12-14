@@ -137,6 +137,9 @@ def run_all(db: Session, user_id: int = 1) -> SelfTestReport:
     """
     rep = SelfTestReport()
     _ensure_test_product(db)
+    own_shift = None
+    if not accounting.current_shift(db, 1):
+        own_shift = sales_svc.open_shift(db, 1, user_id, 0)
     steps = [
         ("purchase_chain", lambda: step_purchase_chain(db, user_id)),
         ("pos_cash_sale", lambda: step_pos_cash_sale(db, user_id)),
@@ -168,6 +171,8 @@ def run_all(db: Session, user_id: int = 1) -> SelfTestReport:
             import traceback
             r = rep.add(name, False, f"{type(e).__name__}: {e}")
             r.error = traceback.format_exc(limit=6)
+    if own_shift and own_shift in db:
+        sales_svc.close_shift(db, own_shift.id, sales_svc.shift_cash(db, own_shift))
     rep.finished = datetime.utcnow()
     db.commit()
     return rep
@@ -375,7 +380,7 @@ def step_credit_note(db: Session, user_id: int) -> str:
     cn.number = f"CN-{shop.code if shop else 'SH'}-{cn.id:06d}"
     accounting.post(db, f"Credit note {cn.number} for sale {sale.number or sale.id}",
                     [("4050", sale_total, 0), ("1100", 0, sale_total)],
-                    source="credit_note", user_id=user_id)
+                    source="credit_note", shop_id=1, user_id=user_id)
     capture(db, cn)
     db.flush()
     cn_row = db.get(CreditNote, cn.id)

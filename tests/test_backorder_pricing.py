@@ -8,7 +8,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from test_counter_workflows import _admin, _order, _post_order, _sale, _sell, _stocked_product
+from test_counter_workflows import _till_open, _admin, _order, _post_order, _sale, _sell, _stocked_product
 from test_head_office import _head_office, _requests, _shop_user
 
 from optiflow.db import get_sessionmaker
@@ -75,6 +75,7 @@ def test_pos_bill_discount_lowers_the_gst_and_receipt_matches():
     assert "Only Only" not in text and "Rupees One Hundred" not in text.split("Rupees", 1)[0]
 
 
+@_till_open(1)
 def test_full_refund_of_a_discounted_sale_returns_what_was_paid():
     client = _admin()
     pid = _lens("BO-REF", 1, 5, tax=0.05)

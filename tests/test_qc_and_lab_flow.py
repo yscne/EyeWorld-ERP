@@ -8,7 +8,7 @@ import json
 
 from sqlalchemy import select
 
-from test_counter_workflows import _order, _post_order, _stocked_product
+from test_counter_workflows import _till_open, _order, _post_order, _stocked_product
 from test_head_office import _head_office, _requests, _shop_user
 
 from optiflow.db import get_sessionmaker
@@ -112,6 +112,7 @@ def test_failed_goods_go_back_to_the_supplier_and_are_ordered_again():
     assert ho.post(f"/head-office/requests/{new_id}/dispatch").status_code == 409
 
 
+@_till_open(1)
 def test_glasses_out_of_tolerance_are_remade_then_dispatched_and_received():
     o, rid, lens, ho = _order_and_buy("QC-OUT")
     assert ho.post(f"/head-office/requests/{rid}/check", follow_redirects=False,

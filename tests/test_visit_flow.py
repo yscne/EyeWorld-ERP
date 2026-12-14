@@ -17,7 +17,7 @@ from optiflow.models import (ApprovalRequest, Category, Customer, EyeExam, Journ
                              Staff, StockRequest, StockRequestLine, Supplier, User, Visit)
 from optiflow.services import numbering, returns as ret_svc
 from optiflow.services.common import stock_on_hand
-from test_counter_workflows import _admin, _order, _post_order, _stocked_product
+from test_counter_workflows import _till_open, _admin, _order, _post_order, _stocked_product
 from test_head_office import _head_office
 
 
@@ -59,6 +59,7 @@ def _visit(client, phone: str, name: str, **kw) -> int:
     return int(r.headers["location"].split("/")[2])
 
 
+@_till_open(1)
 def test_a_patient_goes_from_registration_to_full_payment():
     client = _admin()
     vid = _visit(client, "9811100001", "Flow Patient", birth_date="05/06/1990", gender="f", reason="Blurred")

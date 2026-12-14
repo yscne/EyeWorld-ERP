@@ -13,6 +13,7 @@ from ..models import (Customer, MessageLog, Product, Quotation, QuotationLine, S
 from ..services import customers as cust_svc
 from ..services import notices as notices_svc
 from ..services import discounts
+from ..services.accounting import current_shift
 from ..services import orders as order_svc
 from ..services import sales as sales_svc
 from ..services import tax_categories
@@ -500,6 +501,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "deliveries": deliveries, "quote": quote,
                    "money": money, "payments": payments, "in_shop": in_shop,
                    "pay_methods": order_svc.COLLECT_METHODS,
+                   "till": current_shift(db, order.shop_id),
                    "po_links": po_links, "shorts": shorts,
                    "promised": procurement.promised_date(db, order),
                    "can_procure": _auth.has_perm(user, "purchasing"),

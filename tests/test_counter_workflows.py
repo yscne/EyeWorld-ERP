@@ -285,6 +285,7 @@ def test_picked_shop_is_remembered_on_this_computer():
         assert '<option value="1" selected>' in page.text, junk
 
 
+@_till_open(3)
 def test_order_advance_and_delivery_use_the_order_shop():
     client = _admin()
     pid = _stocked_product("PICK-ORDER", 3, 4)
@@ -730,6 +731,7 @@ def _rows_one(stmt):
         return db.execute(stmt).scalar_one()
 
 
+@_till_open(1)
 def test_money_on_one_order_is_not_spent_on_another():
     client = _admin()
     first, line1 = _paid_order(client, "9000055502")
@@ -752,6 +754,7 @@ def test_cancelled_order_gives_the_advance_back():
     assert r.headers["location"].endswith(f"/orders/{order.id}") and _money(order.id)["held"] == 0
 
 
+@_till_open(1)
 def test_part_delivered_order_cannot_be_cancelled_from_its_page():
     client = _admin()
     order, line = _paid_order(client, "9000055504", qty=2)
@@ -766,7 +769,7 @@ def test_part_delivered_order_cannot_be_cancelled_from_its_page():
 def test_shift_close_counts_cash_taken_on_orders_and_refunds():
     client = _admin()
     before, _ = _paid_order(client, "9000055510")
-    client.post(f"/orders/{before.id}/collect", data={"amount": "11"})      # before the shift: not its cash
+    assert client.post(f"/orders/{before.id}/collect", data={"amount": "11"}).status_code == 409
     client.post("/pos/shift/open", data={"float": "50", "shop_id": "1"})
     order, line = _paid_order(client, "9000055511")
     url = f"/orders/{order.id}"
@@ -779,7 +782,9 @@ def test_shift_close_counts_cash_taken_on_orders_and_refunds():
     adv = _rows_one(select(CustomerAdvance.id).where(CustomerAdvance.order_id == other.id))
     client.post(f"/advances/{adv}/refund", data={"method": "cash"})
     far = _order(_post_order(client, shop_id="2", customer_name="Far", customer_phone="9000055513"))
-    client.post(f"/orders/{far.id}/collect", data={"amount": "5"})           # another shop's drawer
+    assert client.post(f"/orders/{far.id}/collect", data={"amount": "5"}).status_code == 409
+    with _till_open(2):
+        assert client.post(f"/orders/{far.id}/collect", data={"amount": "5"}, follow_redirects=False).status_code == 303
     pid = _stocked_product("DRAWER", 1, 5)
     with get_sessionmaker("main")() as db:
         db.get(Product, pid).tax_rate = 0
@@ -794,6 +799,7 @@ def test_shift_close_counts_cash_taken_on_orders_and_refunds():
         assert (shift.expected_cash, shift.counted_cash) == (50 + 40 + 50 + 100, 235)
 
 
+@_till_open(1)
 def test_editing_an_order_keeps_its_advance_safe():
     client = _admin()
     order, line = _paid_order(client, "9000055520", qty=2)

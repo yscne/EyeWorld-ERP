@@ -15,8 +15,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..models import Account, JournalEntry, JournalLine
+from ..models import Account, JournalEntry, JournalLine, Shift
 from .sync_capture import capture, txn
+
+
+# Keep the shift requirement and cash-up calculation on the same set of postings.
+COUNTER_CASH = ("advance", "advance_refund", "sale_payment", "refund", "credit_note", "order_cancel")
+
+
+class ShiftRequired(Exception):
+    """The customer cash movement must be retried after opening the shop drawer."""
+
+
+def current_shift(session: Session, shop_id: int) -> Shift | None:
+    return session.scalar(select(Shift).where(Shift.status == "open", Shift.shop_id == shop_id)
+                          .order_by(Shift.id.desc()).limit(1))
 
 
 def account_by_code(session: Session, code: str) -> Account:
@@ -44,6 +57,15 @@ def post(
     r_cr = round(sum(round(float(l[2]), 2) for l in lines), 2)
     if abs(r_dr - r_cr) > 1e-6:
         raise ValueError("journal entry not balanced")
+    # Inspect the actual cash leg, including split refunds. Applying deposits,
+    # cancelling debt and recording a non-cash payment do not touch the till.
+    if ((source in COUNTER_CASH or ref_type == "receivable")
+            and any(code == "1100" and (dr or cr) for code, dr, cr, *_ in lines)
+            and not session.info.get("generating_demo_history")):
+        session.flush()
+        if not shop_id or not current_shift(session, shop_id):
+            raise ShiftRequired("Open a shift for this shop before taking or refunding cash. "
+                                "Use the sales order or Point of Sale screen.")
     from .fiscal import ensure_open
     ensure_open(session, date or datetime.utcnow())
     with txn() as t:

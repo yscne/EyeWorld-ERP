@@ -8,7 +8,7 @@ from datetime import datetime
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from test_counter_workflows import _admin, _order, _post_order, _sale, _sell, _stocked_product, app
+from test_counter_workflows import _till_open, _admin, _order, _post_order, _sale, _sell, _stocked_product, app
 
 from optiflow import auth
 from optiflow.db import get_sessionmaker
@@ -117,6 +117,8 @@ def _post(client, url, data=None) -> int:
     return client.post(url, data=data, follow_redirects=False).status_code
 
 
+@_till_open(2)
+@_till_open(3)
 def test_new_records_are_saved_to_the_picked_shop():
     client = _admin()
     for url, form, model in _creates(_fixtures()):
@@ -129,6 +131,7 @@ def test_new_records_are_saved_to_the_picked_shop():
     assert _last(CommunicationLog).shop_id == 2
 
 
+@_till_open(3)
 def test_money_is_posted_to_the_picked_shop():
     client = _admin()
     f = _fixtures()
@@ -173,6 +176,7 @@ def test_every_form_shows_the_shop_it_saves_to():
             assert '<option value="3" selected>' not in r.text, page
 
 
+@_till_open(2)
 def test_user_tied_to_one_shop_saves_only_there():
     f = _fixtures()
     with _tied_to(2) as client:
@@ -199,7 +203,8 @@ def _documents(shop_id: int) -> dict:
     d["sale"] = _sale(_sell(client, pid, shop_id=shop_id)).id
     d["credit_sale"] = _sale(_sell(client, pid, shop_id=shop_id, customer_id=cust,
                                    payments=[{"method": "credit", "amount": 100}])).id
-    _post(client, "/advances", {"customer_id": cust, "amount": "25", "shop_id": shop})
+    with _till_open(shop_id):
+        assert _post(client, "/advances", {"customer_id": cust, "amount": "25", "shop_id": shop}) == 303
     d["advance"] = _last(CustomerAdvance).id
     _post(client, "/inventory/damages", {"product_id": pid, "qty": "1", "reason": "broken",
                                          "note": "dropped while cleaning", "shop_id": shop})
@@ -296,6 +301,7 @@ def test_user_tied_to_one_shop_cannot_change_another_shops_documents():
         assert db.get(SalesOrder, theirs["order2"]).status == "open"
 
 
+@_till_open(2)
 def test_user_tied_to_one_shop_works_normally_in_it():
     mine = _documents(2)
     assert mine["receivable"]

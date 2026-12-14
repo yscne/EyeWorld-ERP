@@ -198,9 +198,32 @@ function deliverGuard(form) {
 </div>
 {% endif %}
 
+{% macro payment_options(preferred='cash') %}
+  {% if not till %}<option value="" selected disabled>Choose method</option>{% endif %}
+  {% for method in pay_methods %}
+    <option value="{{ method }}"{% if not till and method == 'cash' %} disabled{% elif till and method == preferred %} selected{% endif %}>{{ method|pay_method }}</option>
+  {% endfor %}
+{% endmacro %}
 {% set part_paid = money.paid > 0.009 or money.owed > 0.009 %}
 {% if payments or can_pay or money.held > 0.009 %}
 <div class="card no-print" id="payment">
+  {% if can_refund and (money.due > 0.009 or money.held > 0.009) %}
+    {% if till %}
+      <p class="small"><span class="badge ok">Shift #{{ till.id }} open</span> {{ shop.name if shop else '' }}</p>
+    {% else %}
+      <div class="alert info">
+        <b>Shift closed</b> · Open a shift to take or refund cash. Other payment methods are available.
+        {% if can_open(user, '/pos') %}
+        <form method="post" action="/pos/shift/open" class="actions mt">
+          <input type="hidden" name="shop_id" value="{{ order.shop_id }}">
+          <input type="hidden" name="order_id" value="{{ order.id }}">
+          <label>Opening float (₹) <input type="number" name="float" min="0" step="0.01" required value="0"></label>
+          <button class="btn primary">Open shift</button>
+        </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
   {% if order.status == 'cancelled' %}
   <h3>Payment</h3>
   {% if money.held > 0.009 %}<p class="muted">This order is cancelled and {{ money.held|inr }} paid on it is still held. Refund it below, or leave it as credit for the customer's next order.</p>{% endif %}
@@ -219,7 +242,7 @@ function deliverGuard(form) {
     <div class="field"><label for="payAmt">Amount</label><input id="payAmt" name="amount" type="number" step="0.01" min="0.01" max="{{ '%.2f'|format(most) }}" required
       {% if part_paid and money.ask > 0.009 %}value="{{ '%.2f'|format([money.ask, most]|min) }}"{% else %}placeholder="up to {{ '%.2f'|format(most) }}"{% endif %}></div>
     <div class="field"><label for="payHow">Method</label>
-      <select id="payHow" name="method">{% for m in pay_methods %}<option value="{{ m }}">{{ m|pay_method }}</option>{% endfor %}</select></div>
+      <select id="payHow" name="method" required>{{ payment_options() }}</select></div>
     <div class="field"><label for="payNote">Note</label><input id="payNote" name="note" placeholder="optional" maxlength="120"></div>
     <button class="btn primary">{{ 'Collect balance' if part_paid else 'Take advance' }}</button>
   </form>
@@ -240,7 +263,7 @@ function deliverGuard(form) {
         <td class="num">{% if p.free > 0.009 and can_refund %}
           <form method="post" action="/advances/{{ p.adv_id }}/refund" class="inline-form" data-confirm="Refund {{ p.free|inr }} to the customer?">
             <input type="hidden" name="from_order" value="1">
-            <select name="method" class="pay-refund" aria-label="Refund by">{% for m in pay_methods %}<option value="{{ m }}" {{ 'selected' if m == p.method }}>{{ m|pay_method }}</option>{% endfor %}</select>
+            <select name="method" class="pay-refund" aria-label="Refund by" required>{{ payment_options(p.method) }}</select>
             <button class="btn sm secondary">Refund</button></form>{% endif %}</td>
       </tr>
       {% endfor %}

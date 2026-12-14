@@ -2,21 +2,39 @@
 {% block content %}
 <div class="dash-hero">
   <div class="dh-copy">
-    <div class="dh-eyebrow">{{ identity.name }} · {{ app_mode()|upper }} node</div>
+    <div class="dh-eyebrow">{{ user.role|role_name }} · {{ scope_name|default(identity.name) }}</div>
     <h1>{% set _h = now.hour %}Good {{ 'morning' if _h < 12 else ('afternoon' if _h < 17 else 'evening') }}, {{ user.username }}.</h1>
-    <p class="dh-lead">Here is how the business is running — last 7 days unless noted.</p>
+    {% if user.role == 'admin' %}
+    <p class="dh-lead">Business overview · Last {{ days }} days unless noted</p>
     <div class="dh-actions">
-      {% if can_open(user, "/pos") %}<a class="dh-btn primary" href="/pos">◱ New sale</a>{% endif %}
-      {% if can_open(user, "/exams/new") %}<a class="dh-btn" href="/exams/new">◉ Book eye exam</a>{% endif %}
-      {% if can_open(user, "/customers/new") %}<a class="dh-btn" href="/customers/new">+ Add customer</a>{% endif %}
-      {% if can_open(user, "/reports") %}<a class="dh-btn" href="/reports">▤ Management reports</a>{% endif %}
-      {% if can_open(user, "/head-office") %}<a class="dh-btn primary" href="/head-office">⇄ Head office requests</a>{% endif %}
-      <a class="dh-btn no-print" href="/help/training.docx" download>⤓ Training guide (Word)</a>
-      <a class="dh-btn ghost no-print" href="javascript:window.print()">⎙ Print / PDF</a>
+      <a class="dh-btn primary" href="/reports">Management reports</a>
+      <a class="dh-btn" href="/approvals">Approvals</a>
+      <a class="dh-btn" href="/users">Users</a>
+      <a class="dh-btn ghost no-print" href="javascript:window.print()">Print / PDF</a>
     </div>
+    {% else %}
+    <div class="dh-actions">
+      {% for path, label in actions %}
+      <a class="dh-btn{% if loop.first %} primary{% endif %}" href="{{ path }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
   <div class="dh-art" aria-hidden="true"></div>
 </div>
+{% if role_cards %}
+<div class="kpi-grid" style="margin-bottom:18px">
+  {% for c in role_cards %}
+  <a class="kpi-card" href="{{ c.path }}">
+    <div class="kpi-body">
+      <div class="kpi-label">{{ c.label }}</div>
+      <div class="kpi-num">{{ c.value }}</div>
+      <div class="kpi-sub">{{ c.sub }}</div>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
 {% if disc_waiting %}
 <div class="card notices">
   <h3>Discounts waiting for your approval</h3>
@@ -44,6 +62,7 @@
 </div>
 {% endif %}
 
+{% if user.role == "admin" %}
 <!-- ============ Business KPIs (merged KPI Dashboard) ============ -->
 <div id="kpi" class="card mt no-print" style="padding:10px 14px; display:flex; align-items:center; gap:10px">
   <b style="font-size:14px">Business KPIs</b>
@@ -121,21 +140,6 @@
   </table>
   {% else %}<p class="empty">No sales in the period.</p>{% endif %}
 </div>
-
-{% if role_cards %}
-<div class="kpi-grid mt">
-  {% for c in role_cards %}
-  <div class="kpi-card" style="--kc1:#57534e;--kc2:#232220">
-    <div class="kpi-ico">{{ c.icon }}</div>
-    <div class="kpi-body">
-      <div class="kpi-label">{{ c.label }}</div>
-      <div class="kpi-num" style="font-size:22px">{{ c.value }}</div>
-      <div class="kpi-sub">{{ c.sub }}</div>
-    </div>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
 
 <div class="kpi-grid">
   <div class="kpi-card" style="--kc1:#ec9246;--kc2:#b85f19">
@@ -348,4 +352,5 @@ draw('ch-top', () => ({
             label: {show: true, position: 'right', color: MUT, fontWeight: 600, formatter: (p) => MON(p.value)}}],
 }));
 </script>
+{% endif %}
 {% endblock %}

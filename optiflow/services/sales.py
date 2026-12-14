@@ -508,12 +508,11 @@ def open_shift(session: Session, shop_id: int, cashier_id: int, opening_float: f
     sh = Shift(shop_id=shop_id, cashier_id=cashier_id, opening_float=opening_float)
     session.add(sh)
     session.flush()
+    # Check under SQLite's write lock, including simultaneous open requests.
+    if session.scalar(select(Shift.id).where(Shift.shop_id == shop_id, Shift.status == "open",
+                                             Shift.id != sh.id).limit(1)):
+        raise ValueError("A shift is already open for this shop. Refresh the page.")
     return sh
-
-
-# customer cash that moves outside a till sale: advances taken and given back,
-# balances collected on invoices, refunds and credit notes
-_COUNTER_CASH = ("advance", "advance_refund", "sale_payment", "refund", "credit_note")
 
 
 def shift_cash(session: Session, sh: Shift) -> float:
@@ -534,7 +533,7 @@ def shift_cash(session: Session, sh: Shift) -> float:
         .join(Account, Account.id == JournalLine.account_id)
         .where(Account.code == "1100", or_(
             and_(JournalEntry.source == "sale", JournalEntry.ref_id.in_(till_sales)),
-            and_(or_(JournalEntry.source.in_(_COUNTER_CASH),
+            and_(or_(JournalEntry.source.in_(accounting.COUNTER_CASH),
                      JournalEntry.ref_type == "receivable"), *during)))
     ).scalar() or 0.0, 2)
 
@@ -543,11 +542,13 @@ def close_shift(session: Session, shift_id: int, counted_cash: float) -> Shift:
     sh = session.get(Shift, shift_id)
     if not sh or sh.status != "open":
         raise ValueError("shift not open")
+    # Acquire SQLite's write lock before counting, so a concurrent payment
+    # either finishes before the count or sees the closed drawer.
+    sh.status = "closed"
     session.flush()
+    sh.closed_at = datetime.utcnow()
     sh.expected_cash = round(sh.opening_float + shift_cash(session, sh), 2)
     sh.counted_cash = round(counted_cash, 2)
-    sh.closed_at = datetime.utcnow()
-    sh.status = "closed"
     return sh
 
 

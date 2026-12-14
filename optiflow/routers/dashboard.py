@@ -14,7 +14,7 @@ from ..models import (Sale, SaleLine, Product, Category, Payable, Receivable,
                       Shop, ChangeLog, Customer, Supplier, SalesOrder,
                       SalesOrderLine, PurchaseOrder, JournalEntry,
                       JournalLine, Account)
-from ..web import render
+from ..web import can_open, current_shop_id, render, selling_shops
 from ..services.common import stock_map
 from ..services.accounting import pnl
 from ..templates_ctx import SIDEBAR_SECTIONS
@@ -55,6 +55,10 @@ def _today_range() -> tuple[datetime, datetime]:
 @router.get("/dashboard")
 def dashboard(request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session), days: int = 7):
+    # Only administrators need the consolidated reports and chart payload.
+    if user.role != "admin":
+        return _staff_dashboard(request, db, user)
+
     start, end = _today_range()
     today_sales = db.execute(
         select(func.count(Sale.id), func.coalesce(func.sum(Sale.total), 0))
@@ -95,8 +99,7 @@ def dashboard(request: Request, user=Depends(auth.require_user),
 
     # notices from head office: a shop's own, or every shop's for an admin
     from ..services import discounts, notices as notices_svc
-    n_shops = [user.shop_id] if user.shop_id else (None if user.role == "admin" else [])
-    shop_notices = notices_svc.unread(db, n_shops, 20) if n_shops != [] else []
+    shop_notices = notices_svc.unread(db, [user.shop_id] if user.shop_id else None, 20)
 
     return render(request, "dashboard.html", {
         "user": user, "shop_notices": shop_notices, "disc_waiting": discounts.waiting(db, user),
@@ -108,7 +111,6 @@ def dashboard(request: Request, user=Depends(auth.require_user),
         "low_stock": low_stock, "ar_open": ar_open, "ap_open": ap_open,
         "recent_sales": recent, "shops": shops, "fin": fin,
         "charts": charts, "charts_json": json.dumps(charts),
-        "role_cards": _role_cards(db, user),
         "kpi_snap": kpi_snap, "kpi_max_rev": kpi_max_rev, "days": days,
         "page_title": "Dashboard",
     })
@@ -265,7 +267,6 @@ def hub(key: str, request: Request, user=Depends(auth.require_user),
     group = _hub_group(user, key)
     if not group:
         raise HTTPException(404, "section not found")
-    from ..web import can_open
 
     def opens(path) -> bool:
         return not str(path or "").startswith("/") or can_open(user, str(path).split("?")[0])
@@ -283,71 +284,113 @@ def hub(key: str, request: Request, user=Depends(auth.require_user),
         "page_title": group["title"]})
 
 
-# ------------------------------------------------------------------ role cards
-def _role_cards(db: Session, user) -> list[dict]:
-    """Role-specific 'today at a glance' numbers for the dashboard."""
-    from datetime import datetime as _dt
-    start = _dt.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    month_start = start.replace(day=1)
-    role = user.role
-    cards: list[dict] = []
+_ACTIONS = {
+    "cashier": [("/pos", "Point of sale"), ("/orders/new", "New sales order"), ("/visits", "Patient visits")],
+    "manager": [("/orders", "Sales orders"), ("/approvals", "Approvals"), ("/inventory", "Stock levels")],
+    "optometrist": [("/exams/new", "New eye test"), ("/customers/new", "New patient"), ("/appointments/day", "Diary")],
+    "technician": [("/exams/new", "New eye test"), ("/inventory", "Stock levels"), ("/inventory/labels", "Print labels")],
+    "doctor": [("/exams?status=waiting", "Review tests"), ("/customers", "All patients")],
+    "head_office": [("/head-office", "Head Office"), ("/purchasing/new", "New purchase order"),
+                    ("/transfers/new", "Move stock")],
+    "accountant": [("/accounting", "General ledger"), ("/vouchers", "Vouchers"), ("/recon", "Bank reconciliation")],
+    "hr_officer": [("/hr", "HR management"), ("/staff", "Staff"), ("/payroll", "Payroll")],
+}
 
-    if role == "cashier":
-        mine = db.execute(
-            select(func.count(Sale.id), func.coalesce(func.sum(Sale.total), 0))
-            .where(Sale.created_at >= start, Sale.cashier_id == user.id,
-                   Sale.ref_sale_id == None)).one()  # noqa: E711
-        month = db.execute(
-            select(func.coalesce(func.sum(Sale.total), 0))
-            .where(Sale.created_at >= month_start, Sale.cashier_id == user.id,
-                   Sale.ref_sale_id == None)).scalar() or 0  # noqa: E711
-        cards.append({"icon": "🧾", "label": "My sales today",
-                      "value": str(mine[0]), "sub": f"{mine[1]:,.2f} today · {month:,.2f} this month"})
-        appts = db.execute(select(func.count(Customer.id))).scalar() or 0
-        cards.append({"icon": "🛏", "label": "Customers on file",
-                      "value": str(appts), "sub": "use POS to serve the next one"})
+
+def _staff_dashboard(request, db, user):
+    from urllib.parse import urlsplit
+    from ..models import (AttendanceDay, EyeExam, GRN, LeaveRequest, Prescription, PurchaseInvoice,
+                          Shift, Staff, StockCheck, StockRequest, Transfer, Visit)
+    from ..services import discounts, notices
+
+    role = user.role
+    sid = None if role == "head_office" else user.shop_id
+    if role in ("cashier", "manager") and not sid:
+        sid = current_shop_id(request, selling_shops(db, user))
+    start, end = _today_range()
+    cards = []
+
+    def visible(path):
+        return can_open(user, urlsplit(path).path)
+
+    def add(path, label, value, sub):
+        if visible(path):
+            cards.append(dict(path=path, label=label, value=value, sub=sub))
+
+    def scoped(stmt, model):
+        return stmt.where(model.shop_id == sid) if sid else stmt
+
+    def count(model, *where):
+        return db.scalar(scoped(select(func.count(model.id)).where(*where), model))
+
+    if role in ("cashier", "manager"):
+        shift = count(Shift, Shift.status == "open")
+        add("/pos", "Till shift", "Open" if shift else "Closed",
+            "Manage drawer in POS" if shift else "Open in POS before taking cash")
+        sales = select(func.count(Sale.id), func.sum(Sale.total)).where(
+            Sale.created_at >= start, Sale.created_at < end, Sale.ref_sale_id.is_(None))
+        if role == "cashier":
+            sales = sales.where(Sale.cashier_id == user.id)
+        n, total = db.execute(scoped(sales, Sale)).one()
+        add("/sales", "My sales today" if role == "cashier" else "Branch sales today",
+            f"₹{total or 0:,.2f}", f"{n} invoices before refunds")
+        active = SalesOrder.status.in_(("open", "partial"))
+        add("/orders", "Open sales orders", count(SalesOrder, active), "Includes partial deliveries")
+        add("/orders", "Ready for pickup", count(SalesOrder, active, SalesOrder.workflow_stage == "ready_for_pickup"),
+            "Awaiting collection")
+        if role == "manager":
+            add("/stock-requests", "Stock requests", count(StockRequest, StockRequest.status.in_(("pending", "ordering"))),
+                "Awaiting Head Office")
+    elif role in ("doctor", "optometrist", "technician"):
+        if role != "doctor":
+            add("/visits", "Waiting for eye test", count(Visit, Visit.stage == "test"), "Open visits")
+        add("/exams", "Eye tests today", count(EyeExam, EyeExam.exam_date >= start, EyeExam.exam_date < end),
+            "Test records")
+        waiting = select(func.count(EyeExam.id)).outerjoin(Prescription, Prescription.exam_id == EyeExam.id).where(
+            EyeExam.exam_date >= datetime.utcnow() - timedelta(days=7), Prescription.prescribed_at.is_(None))
+        add("/exams?status=waiting", "Awaiting prescription", db.scalar(scoped(waiting, EyeExam)), "Last 7 days")
+        if role == "doctor":
+            add("/exams?status=done", "Prescriptions today", count(Prescription, Prescription.prescribed_at >= start,
+                Prescription.prescribed_at < end), "Signed prescriptions")
     elif role == "head_office":
-        from ..models import StockRequest, Transfer
-        waiting = db.execute(select(func.count(StockRequest.id))
-                             .where(StockRequest.status == "pending")).scalar() or 0
-        cards.append({"icon": "📥", "label": "Requests waiting",
-                      "value": str(waiting), "sub": "from the shops — answer them on the Head Office page"})
-        moving = db.execute(select(func.count(Transfer.id))
-                            .where(Transfer.status == "in_transit")).scalar() or 0
-        cards.append({"icon": "⇄", "label": "Transfers on the way",
-                      "value": str(moving), "sub": "waiting for the shop to receive them"})
-        cards.append({"icon": "✅", "label": "Purchase orders open",
-                      "value": str(db.execute(select(func.count(PurchaseOrder.id))
-                                              .where(PurchaseOrder.status.in_(("submitted", "partial")))).scalar() or 0),
-                      "sub": "goods not yet received"})
-    elif role == "manager":
-        cards.append({"icon": "🧾", "label": "Open sales orders",
-                      "value": str(db.execute(select(func.count(SalesOrder.id))
-                                              .where(SalesOrder.status == "open")).scalar() or 0),
-                      "sub": "open sales orders to fulfil"})
-        cards.append({"icon": "✅", "label": "Purchase orders open",
-                      "value": str(db.execute(select(func.count(PurchaseOrder.id))
-                                              .where(PurchaseOrder.status.in_(("submitted", "partial")))).scalar() or 0),
-                      "sub": "awaiting goods"})
+        add("/head-office#requests", "Requests waiting", count(StockRequest, StockRequest.status.in_(("pending", "ordering"))),
+            "From the shops")
+        add("/head-office#incoming", "Purchase orders open",
+            count(PurchaseOrder, PurchaseOrder.status.in_(("submitted", "partial"))), "Awaiting goods")
+        add("/head-office#receiving", "Goods to check", count(StockRequest, StockRequest.status == "at_ho")
+            + count(StockCheck, StockCheck.status == "waiting"), "Incoming quality checks")
+        add("/head-office#outgoing", "Transfers on the way", count(Transfer, Transfer.status == "in_transit"),
+            "Awaiting receipt")
+    elif role == "hr_officer":
+        staff = scoped(select(Staff.id).where(Staff.active.is_(True)), Staff)
+        add("/staff", "Active staff", count(Staff, Staff.active.is_(True)), "Employee records")
+        present = db.scalar(select(func.count(func.distinct(AttendanceDay.staff_id))).where(
+            AttendanceDay.staff_id.in_(staff), AttendanceDay.day >= start, AttendanceDay.day < end,
+            AttendanceDay.status.in_(("present", "late"))))
+        add("/hr", "Present today", present, "Includes late arrivals")
+        pending = db.scalar(select(func.count(LeaveRequest.id)).where(
+            LeaveRequest.staff_id.in_(staff), LeaveRequest.status == "pending"))
+        add("/hr", "Leave requests", pending, "Awaiting review")
     elif role == "accountant":
-        cash = db.execute(
-            select(func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), 0))
-            .join(JournalEntry, JournalLine.entry_id == JournalEntry.id)
-            .join(Account, JournalLine.account_id == Account.id)
-            .where(Account.code.in_(("1100", "1105", "1150", "1120")))).scalar() or 0
-        cards.append({"icon": "💰", "label": "Cash & bank position",
-                      "value": f"{cash:,.2f}", "sub": "accounts 1100/1105/1120/1150"})
-        cards.append({"icon": "📥", "label": "AR open",
-                      "value": f"{db.execute(select(func.coalesce(func.sum(Receivable.amount - Receivable.paid), 0)).where(Receivable.status != 'paid')).scalar() or 0:,.2f}",
-                      "sub": "customer balances outstanding"})
-        cards.append({"icon": "📤", "label": "AP open",
-                      "value": f"{db.execute(select(func.coalesce(func.sum(Payable.amount - Payable.paid), 0)).where(Payable.status != 'paid')).scalar() or 0:,.2f}",
-                      "sub": "supplier balances outstanding"})
-    elif role in ("optometrist", "technician"):
-        from ..models import EyeExam
-        exams = db.execute(
-            select(func.count(EyeExam.id))
-            .where(EyeExam.created_at >= start)).scalar() or 0
-        cards.append({"icon": "👁", "label": "Exams today",
-                      "value": str(exams), "sub": "completed eye examinations"})
-    return cards
+        cash = (select(func.sum(JournalLine.debit - JournalLine.credit))
+                .join(JournalEntry, JournalLine.entry_id == JournalEntry.id)
+                .join(Account, JournalLine.account_id == Account.id)
+                .where(Account.code.in_(("1100", "1105", "1150", "1120"))))
+        ar = select(func.sum(Receivable.amount - Receivable.paid)).where(Receivable.status != "paid")
+        ap = select(func.sum(Payable.amount - Payable.paid)).where(Payable.status != "paid")
+        if sid:
+            ar = ar.where(Receivable.sale_id.in_(select(Sale.id).where(Sale.shop_id == sid)))
+            ap = ap.where((Payable.grn_id.in_(select(GRN.id).where(GRN.shop_id == sid))) |
+                          (Payable.invoice_id.in_(select(PurchaseInvoice.id).where(PurchaseInvoice.shop_id == sid))))
+        add("/accounting", "Cash and bank", f"₹{db.scalar(scoped(cash, JournalEntry)) or 0:,.2f}", "Ledger balance")
+        add("/accounting/receivables", "Receivables", f"₹{db.scalar(ar) or 0:,.2f}", "Customers owe")
+        add("/accounting/payables", "Payables", f"₹{db.scalar(ap) or 0:,.2f}", "Due to suppliers")
+
+    shop = db.get(Shop, sid) if sid else None
+    return render(request, "dashboard.html", {
+        "user": user, "page_title": "Dashboard", "scope_name": shop.name if shop else "All shops",
+        "actions": [(path, label) for path, label in _ACTIONS.get(role, []) if visible(path)],
+        "role_cards": cards, "disc_waiting": discounts.waiting(db, user) if visible("/approvals") else [],
+        "shop_notices": notices.unread(db, [sid], 20) if role in ("manager", "cashier") and sid else [],
+        "notice_shops": {sid: shop} if shop else {},
+    })

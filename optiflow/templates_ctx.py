@@ -636,7 +636,7 @@ def nav_context(user) -> dict:
 # section hubs and the top bar "?" chip.
 PAGE_HELP: dict[str, str] = {
     "/dashboard": "Today's sales, margin, cash and alerts at a glance.",
-    "/dashboard": "Business KPIs, charts and alerts — printable to PDF.",
+    "/dashboard": "Your role’s key figures and shortcuts.",
     "/pos": "Sell to a walk-in customer: scan, take payment, print receipt.",
     "/sales": "Every invoice raised, with refunds and payment mix.",
     "/orders": "Customer orders awaiting delivery; convert to invoice here.",
