@@ -86,7 +86,8 @@ def visit_page(vid: int, request: Request, user=Depends(auth.require_perm("crm")
         "doctor": db.get(Doctor, visit.doctor_id) if visit.doctor_id else None,
         "doctors": [d for d in docs if d.speciality == "ophthalmologist"] or docs,
         "optoms": [d for d in docs if d.speciality != "ophthalmologist"],
-        "history": history, "clinical": _clinical(user), "can_sell": auth.has_perm(user, "pos"),
+        "history": history, "clinical": _clinical(user),
+        "can_test": _clinical(user) and user.role != "doctor", "can_sell": auth.has_perm(user, "pos"),
         "can_prescribe": auth.has_perm(user, "clinic"),
         "age": cust_svc.age_years(row["patient"].birth_date) if row["patient"] else None,
         "genders": cust_svc.GENDERS, "page_title": f"Token {visit.token}"})
@@ -97,8 +98,10 @@ async def visit_step(vid: int, action: str, request: Request, user=Depends(auth.
                      db: Session = Depends(get_main_session)):
     visit = _visit(db, user, vid)
     form = await request.form()
-    if action in ("test", "doctor") and not _clinical(user):
-        raise HTTPException(403, "Only the optometrist, technician or branch manager records this.")
+    if action == "test" and (not _clinical(user) or user.role == "doctor"):
+        raise HTTPException(403, "The optometrist records the eye test; the doctor prescribes on it.")
+    if action == "doctor" and not _clinical(user):
+        raise HTTPException(403, "Only the doctor, optometrist, technician or branch manager records this.")
     try:
         if action == "test":
             visit_svc.add_test(db, visit, form)

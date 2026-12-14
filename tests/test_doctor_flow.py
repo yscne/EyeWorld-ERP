@@ -117,6 +117,10 @@ def test_the_doctor_portal_has_no_test_form_or_new_patient_page():
     assert doc.get("/customers/new", follow_redirects=False).headers["location"] == "/exams"
     assert doc.post("/exams/new", data=_new("9847100009", "Not Allowed")).status_code == 403
     assert doc.post("/customers/new", data={"name": "X", "phone": "9847100008"}).status_code == 403
+    # nor on a visit: the optometrist records the test
+    with _db() as db:
+        vid = db.execute(select(Visit.id).order_by(Visit.id.desc())).scalars().first()
+    assert doc.post(f"/visits/{vid}/test", data={"r_sph": "-1"}).status_code == 403
     empty = doc.get("/exams", params={"q": "nobody-matches-this"}).text
     assert 'href="/exams/new' not in empty
     assert 'href="/exams/new' not in doc.get("/exams", params={"status": ""}).text

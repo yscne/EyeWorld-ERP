@@ -261,8 +261,9 @@ def approve_cancel(session: Session, order: SalesOrder, *, fee: float, method: s
         raise ValueError("enter the fee as a number")
     advs = _held(session, order)
     held = round(sum(a.amount - a.applied - a.refunded for a in advs), 2)
-    if fee < 0 or fee > held + 0.009:
-        raise ValueError(f"the fee can be 0 to {held:.2f} (the money paid and held for the order)")
+    max_fee = round(max(float(order.total or 0), held), 2)
+    if fee < 0 or fee > max_fee + 0.009:
+        raise ValueError(f"the fee can be 0 to {max_fee:.2f} (the order total)")
     ho = head_office_shop(session)
     # what is already on the way cannot be stopped from here: head office is told
     open_pos, moving = [], []
@@ -298,6 +299,16 @@ def approve_cancel(session: Session, order: SalesOrder, *, fee: float, method: s
                             ref_id=a.id, ref_uuid=a.uuid, shop_id=a.shop_id, date=when, user_id=user_id or 0)
             capture(session, a, "update", t)
             refunded = round(refunded + back, 2)
+        if left_fee > 0.009:
+            # more fee than was paid: the customer owes the rest
+            accounting.post(
+                session,
+                f"Cancel {order.number}: unpaid cut-lens fee {left_fee:.2f}",
+                [("1200", left_fee, 0), (FEE_ACCOUNT, 0, left_fee)],
+                source="order_cancel", ref_type="sales_order",
+                ref_id=order.id, ref_uuid=order.uuid, shop_id=order.shop_id,
+                date=when, user_id=user_id or 0,
+            )
         order.cancel_state, order.cut_lens_fee = "approved", fee
         order.cancel_reason = (order.cancel_reason + (f" · Head office: {reply.strip()}" if reply and reply.strip() else ""))[:300]
         capture(session, order, "update", t)
@@ -312,6 +323,7 @@ def approve_cancel(session: Session, order: SalesOrder, *, fee: float, method: s
     notices.post(session, shop_id=order.shop_id, kind="cancel_answer", user_id=user_id,
                  title=f"Cancellation approved: {order.number}",
                  body=(f"Fee kept for cut lenses: {fee:.2f}. " if fee else "")
+                 + (f"Balance fee due from customer: {left_fee:.2f}. " if left_fee > 0.009 else "")
                  + f"Refunded {refunded:.2f} by {method}." + (f" {reply.strip()}" if reply and reply.strip() else ""),
                  link=f"/orders/{order.id}")
     return {"refunded": refunded, "fee": fee, "flagged": len(open_pos) + len(moving),

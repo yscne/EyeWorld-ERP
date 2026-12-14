@@ -12,7 +12,7 @@ from test_counter_workflows import _order, _post_order, _stocked_product
 from test_head_office import _head_office, _requests, _shop_user
 
 from optiflow.db import get_sessionmaker
-from optiflow.models import (CustomerAdvance, JournalEntry, JournalLine, LabJob, PurchaseOrder, SalesOrder,
+from optiflow.models import (Account, CustomerAdvance, JournalEntry, JournalLine, LabJob, PurchaseOrder, SalesOrder,
                              SalesOrderLine, ServiceTicket, ShopNotice, StockRequest, StockReservation, Supplier,
                              Visit)
 from optiflow.services import visits as visit_svc
@@ -112,8 +112,8 @@ def test_recheck_window_closes():
             assert (line.rx_eye, line.rx_sph, line.qty) == ("ou", -1.5, 2)
 
 
-def _in_progress(shop, sku: str):
-    """An order with 1000 paid whose lenses head office has already bought."""
+def _in_progress(shop, sku: str, paid: int = 1000):
+    """An order (total 3500) with 1000 paid whose lenses head office has already bought."""
     lens = _stocked_product(sku, 2, 0, kind="lens")
     frame = _stocked_product(sku + "-F", 1, 1)
     with _db() as db:
@@ -122,7 +122,8 @@ def _in_progress(shop, sku: str):
                            lines=json.dumps([{"product_id": frame, "qty": 1, "unit_price": 1500},
                                              {"product_id": lens, "qty": 2, "unit_price": 1000, "rx_eye": "ou",
                                               "rx_sph": "-3"}])))
-    shop.post(f"/orders/{o.id}/collect", data={"amount": "1000", "method": "cash"})
+    if paid:
+        shop.post(f"/orders/{o.id}/collect", data={"amount": str(paid), "method": "cash"})
     (req,) = _requests(o.id)
     ho = _head_office()
     assert ho.post(f"/head-office/requests/{req.id}/order", data={"supplier_id": str(sup)},
@@ -158,9 +159,9 @@ def test_cancelling_an_order_in_progress_needs_head_office():
         # head office sees it; a refusal needs a reason
         assert "customer moved away" in ho.get("/head-office").text
         assert ho.post(f"/head-office/orders/{o.id}/cancel", data={"decision": "reject"}).status_code == 409
-        # a fee above what was paid is refused
+        # a fee above the order total is refused
         assert ho.post(f"/head-office/orders/{o.id}/cancel", data={
-            "decision": "approve", "cut_lens_fee": "1500", "method": "cash"}).status_code == 409
+            "decision": "approve", "cut_lens_fee": "5000", "method": "cash"}).status_code == 409
         r = ho.post(f"/head-office/orders/{o.id}/cancel", follow_redirects=False, data={
             "decision": "approve", "cut_lens_fee": "300", "method": "cash", "reply": "lenses were cut"})
         assert r.status_code == 303, r.text
@@ -184,6 +185,27 @@ def test_cancelling_an_order_in_progress_needs_head_office():
         answer = db.execute(select(ShopNotice).where(ShopNotice.shop_id == 1, ShopNotice.kind == "cancel_answer")
                             .order_by(ShopNotice.id.desc())).scalars().first()
         assert "300.00" in answer.body and "700.00" in answer.body
+
+
+def test_a_fee_above_what_was_paid_is_owed_by_the_customer():
+    with _shop_user(1) as shop:
+        o, rid, frame, ho = _in_progress(shop, "AC-UNPAID", paid=0)
+        shop.post(f"/orders/{o.id}/cancel", data={"reason": "customer gone"})
+        r = ho.post(f"/head-office/orders/{o.id}/cancel", follow_redirects=False, data={
+            "decision": "approve", "cut_lens_fee": "800", "method": "cash"})
+        assert r.status_code == 303, r.text
+    with _db() as db:
+        got = db.get(SalesOrder, o.id)
+        assert (got.status, got.cancel_state, got.cut_lens_fee) == ("cancelled", "approved", 800)
+        je = db.execute(select(JournalEntry).where(JournalEntry.source == "order_cancel",
+                                                   JournalEntry.ref_type == "sales_order",
+                                                   JournalEntry.ref_id == o.id)).scalars().one()
+        rows = {db.get(Account, jl.account_id).code: (jl.debit, jl.credit)
+                for jl in db.execute(select(JournalLine).where(JournalLine.entry_id == je.id)).scalars()}
+        assert rows == {"1200": (800, 0), "4100": (0, 800)}
+        answer = db.execute(select(ShopNotice).where(ShopNotice.shop_id == 1, ShopNotice.kind == "cancel_answer")
+                            .order_by(ShopNotice.id.desc())).scalars().first()
+        assert "Balance fee due from customer: 800.00" in answer.body
 
 
 def test_head_office_can_refuse_to_cancel():

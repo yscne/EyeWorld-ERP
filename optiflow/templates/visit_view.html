@@ -33,7 +33,7 @@
 {% endif %}
 
 {% if v.stage == 'test' %}
-{% if clinical %}
+{% if can_test %}
 <form method="post" action="/visits/{{ v.id }}/test" class="card" autocomplete="off"><h3>Eye test</h3>
   {% macro blank(eye, f) %}{% endmacro %}{{ power('t', blank, true) }}
   <div class="form-row mt">
