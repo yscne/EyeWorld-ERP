@@ -14,6 +14,8 @@ already cut, kept from the money paid) or refuses.
 """
 from __future__ import annotations
 
+import json
+
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -172,6 +174,7 @@ def remake_order(session: Session, order: SalesOrder, kind: str, reason: str,
                 "rx_sph": ln.rx_sph, "rx_cyl": ln.rx_cyl, "rx_axis": ln.rx_axis, "rx_add": ln.rx_add}
             lines.append({"product_id": ln.product_id, "qty": ln.qty / len(eyes), "unit_price": 0,
                           "description": ln.description, "rx_eye": eye, "rx_pd": ln.rx_pd,
+                          "special": json.loads(ln.special_details) if ln.special_details else None,
                           "force_order": True, **power})
     with txn() as t:
         new = create_sales_order(

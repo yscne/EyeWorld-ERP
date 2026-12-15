@@ -58,7 +58,7 @@
 
   <div class="card">
     <div class="lbl-row so-title"><h3>Lines</h3>{% if can_open(user, '/products') %}<a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a>{% endif %}</div>
-    {% if not prods %}<div class="callout info">There are no products yet. {% if can_open(user, '/products') %}<a href="/products">Add your products</a> first, then come back to take the order.{% else %}Ask your administrator to add them first.{% endif %}</div>{% endif %}
+    <p class="muted small">Rate includes GST. For a pre-tax quote, use Price + GST. Can't find the item? Choose a category and open Special order.</p>
     <div class="so-grid-wrap">
     <table class="so-table" id="linesTable">
       <thead><tr>
@@ -99,7 +99,7 @@
       <td class="c-code"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
       <td class="c-cat"><select data-f="type" aria-label="Category"><option value="">Choose…</option>{% for t in types %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></td>
       <td class="c-brand so-brand"></td>
-      <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Name or SKU…"></div><span class="so-stock"></span></td>
+      <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Name or SKU…"><button type="button" class="so-link so-special">Special order</button></div><span class="so-stock"></span></td>
       <td class="c-eye"><select data-f="eye" aria-label="Left or right"><option value="">NA</option><option value="od">RIGHT</option><option value="os">LEFT</option><option value="ou">BOTH</option></select></td>
       <td class="c-rx"><input data-f="sph" aria-label="Sph" type="number" step="0.25"></td>
       <td class="c-rx"><input data-f="cyl" aria-label="Cyl" type="number" step="0.25"></td>
@@ -107,7 +107,7 @@
       <td class="c-rx"><input data-f="add" aria-label="Add" type="number" step="0.25"></td>
       <td class="c-rx"><input data-f="pd" aria-label="PD" maxlength="12"></td>
       <td class="c-qty"><input data-f="qty" aria-label="Quantity" type="number" min="1" step="1" value="1"></td>
-      <td class="c-money"><input data-f="price" aria-label="Rate" type="number" min="0" step="0.01"></td>
+      <td class="c-money"><input data-f="price" aria-label="Rate" type="number" min="0" step="0.01"><button type="button" class="so-link so-base" hidden>Price + GST</button><small class="so-tax"></small></td>
       <td class="c-money num mono so-gross"></td>
       <td class="c-pct"><input data-f="pct" aria-label="Discount percent" type="number" min="0" max="100" step="0.01" value="0"></td>
       <td class="c-money"><input data-f="disc" aria-label="Discount value" type="number" min="0" step="0.01" value="0"></td>
@@ -419,7 +419,7 @@
     const readers = (l.p ? l.p.kind : (l.type() || {}).kind) === 'frame';
     RX_K.forEach(k => { l.f[k].value = has(v[k]) ? v[k] : ''; });
     if (readers && has(v.add)) { l.f.sph.value = ((+v.sph || 0) + (+v.add)).toFixed(2); l.f.add.value = ''; }
-    if (has(rx.pd) && (!l.f.pd.value || l.autoRx)) l.f.pd.value = rx.pd;
+    if (!l.special?.ipd && has(rx.pd) && (!l.f.pd.value || l.autoRx)) l.f.pd.value = rx.pd;
     l.autoRx = true;
   }
   function fillAll(force) {
@@ -494,6 +494,77 @@
     });
   }
 
+  const SPECIAL = {{ special_fields | tojson }};
+  const NUMERIC = {{ numeric_fields | tojson }};
+  function customItem(type, details, price) {
+    return {id: null, cat: type.id, tax: type.tax, power: type.power, kind: type.kind, name: details.name, price};
+  }
+  function editDetails(line) {
+    const t = line.type(), f = line.f;
+    if (!t || !SPECIAL[t.kind]) { line.err('Choose a category first.'); return f.type.focus(); }
+    const product = line.p && line.p.id ? line.p : null;
+    if (!product && t.tax == null) return line.err('Configure GST for this category first.');
+    const fields = SPECIAL[t.kind], lens = ['lens', 'contact_lens'].includes(t.kind) && t.power;
+    const info = t.kind === 'service' ? 'This service stays on the order.' : 'Head Office receives these details with the stock request.';
+    const form = modal(t.name + ' · Special order',
+      '<p class="small muted"></p><div class="so-fields"></div>' +
+      '<label class="field">Additional instructions<textarea name="notes" maxlength="500" rows="2"></textarea></label>', data => {
+        for (const [k, title] of fields) if (!data[k].trim()) throw Error('Enter ' + title);
+        if (lens && +data.cyl && !data.axis) throw Error('Enter the cylinder axis.');
+        const details = {category:t.id, original:line.special?.original, notes:data.notes.trim()};
+        for (const [k] of fields) details[k] = data[k].trim();
+        if (!product) {
+          f.barcode.value = '';
+          line.set(customItem(t, details, +data.rate));
+        }
+        if (lens) {
+          for (const k of ['eye', ...RX_K]) f[k].value = data[k];
+          line.autoRx = line.autoEye = false;
+        }
+        line.incl = true;
+        line.tax = product ? product.tax : t.tax;
+        line.applyDetails(details);
+        f.price.value = money(+data.rate);
+        line.recalc(); totals();
+        f.qty.focus();
+      });
+    form.classList.add('so-spec');
+    form.querySelector('p').textContent = info + (lens ? ' Use a separate line per eye when powers differ.' : '');
+    const grid = form.querySelector('.so-fields');
+    function field(k, title, input, value, required=true) {
+      const lbl = el('label', 'field', title + (required ? ' *' : ''));
+      input.name = k; input.required = required; input.value = value ?? '';
+      lbl.appendChild(input); grid.appendChild(lbl);
+      return lbl;
+    }
+    for (const [k, title] of fields) {
+      const input = el('input'), numeric = NUMERIC.includes(k);
+      if (numeric) { input.type = 'number'; input.step = 'any'; input.min = '0.01'; }
+      else input.maxLength = 160;
+      const value = line.special?.[k] ?? (k === 'name' ? f.product.value : k === 'ipd' ? f.pd.value : product?.[k]);
+      const lbl = field(k, title + (numeric && !['index','curve','diameter'].includes(k) ? ' (mm)' : ''), input, value);
+      if (!numeric) lbl.classList.add('wide');
+      if (k === 'frame') input.placeholder = 'e.g. metal, full rim';
+      if (k === 'coating') input.placeholder = 'Enter None if uncoated';
+    }
+    if (lens) {
+      for (const [k,title] of Object.entries({eye:'Eye', sph:'SPH (0 for plano)', cyl:'CYL', axis:'Axis', add:'ADD'}))
+        field(k, title, f[k].cloneNode(true), f[k].value, ['eye','sph'].includes(k));
+    }
+    const tax = product ? product.tax : t.tax;
+    const base = el('input');
+    base.type = 'number'; base.min = '0.01'; base.step = '0.01';
+    base.placeholder = 'Optional';
+    field('base', `Price before ${Pricing.r2(100*tax)}% GST (₹)`, base, '', false).classList.add('wide');
+    const price = f.price.cloneNode();
+    price.min = '0.01';
+    price.removeAttribute('aria-label');
+    field('rate', 'Rate incl. GST (₹)', price, line.incl ? f.price.value : money(Pricing.amounts(+f.price.value, 0, tax, false).total)).classList.add('wide');
+    base.oninput = () => { price.value = base.value ? money(Pricing.amounts(+base.value, 0, tax, false).total) : ''; };
+    price.oninput = () => { base.value = ''; };
+    form.elements.notes.value = line.special?.notes || '';
+    form.elements.namedItem('name').focus();
+  }
   const EYE = ['eye', 'sph', 'cyl', 'axis', 'add', 'pd'];
   function addLine(pre, type) {
     const node = $('lineTpl').content.firstElementChild.cloneNode(true);
@@ -521,6 +592,25 @@
     /* typed by hand: the prescription no longer overwrites it; a new eye takes its own powers */
     RX_K.concat(['pd']).forEach(k => f[k].addEventListener('input', () => { line.autoRx = false; }));
     f.eye.addEventListener('change', () => { line.autoEye = false; if (line.autoRx) fillLine(line, rxNow(), true); });
+    const specialBtn = node.querySelector('.so-special'), baseBtn = node.querySelector('.so-base');
+    // Keep the search field from auto-picking a close match on the way to the dialog.
+    specialBtn.onmousedown = e => e.preventDefault();
+    specialBtn.onclick = () => editDetails(line);
+    baseBtn.onclick = () => {
+      const tax = line.tax ?? line.p.tax;
+      const form = modal('Price + GST',
+        '<label class="field">Price before GST (₹)<input name="base" type="number" min="0.01" step="0.01" required></label><p aria-live="polite"></p>',
+        data => {
+          f.price.value = money(Pricing.amounts(+data.base, 0, tax, false).total);
+          line.recalc(); totals();
+        });
+      const input = form.elements.base;
+      input.oninput = () => {
+        const a = Pricing.amounts(+input.value, 0, tax, false);
+        form.querySelector('p').textContent = `GST (${Pricing.r2(tax*100)}%) ₹${money(a.tax)} · Rate ₹${money(a.total)}`;
+      };
+      input.oninput(); input.focus();
+    };
     const ordBtn = node.querySelector('.so-ord');
     line.setForce = on => {
       line.force = !!on;
@@ -535,7 +625,23 @@
       const b = line.p ? (line.keep && line.keep.brand) || line.p.brand || '—' : '', cell = node.querySelector('.so-brand');
       cell.textContent = cell.title = b;
     };
+    line.applyDetails = details => {
+      line.special = details;
+      if (details.ipd) f.pd.value = details.ipd;
+      f.pd.readOnly = !!details.ipd;
+      specialBtn.textContent = 'Edit details';
+      line.setForce(line.p.kind !== 'service');
+      ordBtn.disabled = true;
+      ordBtn.title = line.force ? 'Special order for Head Office' : 'No stock required';
+      line.err('');
+      line.showStock();
+    };
     line.set = p => {
+      line.special = null;
+      f.pd.readOnly = false;
+      specialBtn.textContent = 'Special order';
+      ordBtn.disabled = false;
+      line.setForce(false);
       line.p = p; line.tax = null; line.incl = true; line.desc = ''; line.keep = null;
       line.showBrand();
       line.err('');
@@ -553,6 +659,7 @@
       const st = node.querySelector('.so-stock'), p = line.p;
       st.textContent = '';
       if (!p || p.kind === 'service') return;
+      if (line.special) { st.textContent = 'Head Office order'; return; }
       const n = (STOCK[$('shopSel').value] || {})[p.id] || 0;
       st.appendChild(el('span', 'stock-pill ' + (n <= 0 ? 'stock-out' : n <= 2 ? 'stock-low' : 'stock-in'),
         n <= 0 ? 'no stock: head office orders it' : 'stock ' + n));
@@ -587,15 +694,16 @@
       p => [p.name, [p.brand, p.sku, p.model, p.colour, p.size, '₹' + money(p.price)].filter(Boolean).join(' · ')],
       p => { line.set(p); f.qty.focus(); f.qty.select(); }, true);
     f.product.addEventListener('focus', () => f.product.select());
-    f.product.addEventListener('blur', () => {
+    f.product.addEventListener('blur', e => {
+      if (e.relatedTarget === specialBtn || e.relatedTarget?.closest('.so-spec')) return;
       const q = f.product.value.trim();
       if (q === label(line.p)) return;
       if (!q) return line.set(null);
       const hit = matches(q, +f.type.value);
       if (hit.length === 1) return line.set(hit[0]);
-      f.product.value = label(line.p);
+      if (line.p) f.product.value = label(line.p);
       if (!line.p) line.err(hit.length ? 'Several products match “' + q + '”. Pick one from the list.'
-        : 'No ' + (line.type() ? line.type().name.toLowerCase() : 'product') + ' matches “' + q + '”.');
+        : 'No ' + (line.type() ? line.type().name.toLowerCase() : 'product') + ' matches “' + q + '”. Use Special order.');
     });
     /* Disc% and Disc.Value are linked: typing one fills the other */
     line.gross = () => line.p ? (+f.qty.value || 0) * (+f.price.value || 0) : 0;
@@ -618,7 +726,8 @@
     $('linesTable').appendChild(node);
     if (!pre) fillLine(line, rxNow(), false);
     if (pre) {
-      const p = PRODS.find(x => x.id === pre.product_id);
+      const t = TYPES.find(x => x.id === pre.special?.category);
+      const p = pre.special?.custom && t ? customItem(t, pre.special, pre.unit_price) : PRODS.find(x => x.id === pre.product_id);
       if (p) {
         line.set(p);
         line.desc = pre.description || '';
@@ -635,12 +744,13 @@
       if (pre.disc_pct) { f.pct.value = pre.disc_pct; line.pctMode = true; fromPct(); }
       else if (pre.discount) { f.disc.value = money(+pre.discount); fromDisc(); }
       line.setForce(pre.force_order);
+      if (p && pre.special) line.applyDetails(pre.special);
       line.needsProduct = !p;
     }
     totals();
     return line;
   }
-  const isBlank = l => !l.p && !l.needsProduct && !l.f.barcode.value.trim() && !l.f.product.value.trim()
+  const isBlank = l => !l.p && !l.needsProduct && !l.f.price.value && !l.f.barcode.value.trim() && !l.f.product.value.trim()
     && !EYE.some(k => l.f[k].value);
   /* keep scanning: move to an empty line's barcode, adding one if needed */
   function nextScan() { (lines.find(isBlank) || addLine()).f.barcode.focus(); }
@@ -650,8 +760,11 @@
     lines.forEach(l => {
       const rate = l.p ? (l.tax === null || l.tax === undefined ? l.p.tax : l.tax) : 0;
       const a = Pricing.amounts(l.gross(), +l.f.disc.value || 0, rate, l.incl);
+      l.node.querySelector('.so-base').hidden = !l.p || !l.incl;
+      const unit = Pricing.amounts(+l.f.price.value, 0, rate, l.incl);
+      l.node.querySelector('.so-tax').textContent = !l.p ? '' : l.incl ? `GST ₹${money(unit.tax)}` : 'GST extra';
       l.node.querySelector('.so-gross').textContent = l.p ? money(a.gross) : '';
-      l.node.querySelector('.so-net').textContent = l.p ? money(a.pay) : '';
+      l.node.querySelector('.so-net').textContent = l.p ? money(a.total) : '';
       gross += a.gross; disc += a.disc; sub += a.net; tax += a.tax;
     });
     const cg = Math.round(tax * 50) / 100;
@@ -700,14 +813,24 @@
     const bad = used.find(l => !l.p);
     const stop = (msg, focus) => { e.preventDefault(); showErr($('formErr'), msg); focus.focus(); };
     if (!used.length) return stop('Add at least one product before saving the order.', lines[0].f.barcode);
-    if (bad) return stop('Line ' + (lines.indexOf(bad) + 1) + ' has no product. Pick one, or remove the line.', bad.f.product);
+    if (bad) return stop('Line ' + (lines.indexOf(bad) + 1) + ' needs a product or Special order details.', bad.f.product);
+    for (const l of used) {
+      const f = l.f;
+      if (!(+f.qty.value > 0)) return stop('Enter the quantity.', f.qty);
+      if (!(+f.price.value > 0) && (l.special || l.p.price > 0)) return stop('Enter the rate including GST.', f.price);
+      if (l.special && l.power() && ['lens','contact_lens'].includes(l.p.kind)) {
+        if (!f.eye.value) return stop('Choose the eye.', f.eye);
+        if (!f.sph.value) return stop('Enter SPH or 0 for plano.', f.sph);
+        if (+f.cyl.value && !f.axis.value) return stop('Enter the axis.', f.axis);
+      }
+    }
     if ($('labJob').checked && !+custId.value && !phone.value.trim() && !cname.value.trim())
       return stop('A lab job needs a customer. Enter the customer\'s phone or name, or untick “Send to lab”.', phone);
     showErr($('formErr'), '');
     const num = i => i.value === '' ? null : +i.value;
     $('linesField').value = JSON.stringify(used.map(l => {
       const f = l.f;
-      const row = Object.assign({}, l.keep || {}, {product_id: l.p.id, description: l.desc, qty: +f.qty.value,
+      const row = Object.assign({}, l.keep || {}, {product_id: l.p.id, special: l.special, description: l.desc, qty: +f.qty.value,
         unit_price: +f.price.value, incl_tax: l.incl, discount: +f.disc.value, disc_pct: l.pctMode ? +f.pct.value || 0 : 0,
         barcode: f.barcode.value.trim(), force_order: l.force,
         rx_eye: f.eye.value, rx_sph: num(f.sph), rx_cyl: num(f.cyl), rx_axis: num(f.axis), rx_add: num(f.add),

@@ -120,6 +120,7 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # sales order grid: discount percent, PD, "order from head office" flag
     ("sales_order_lines", "rx_pd", "VARCHAR(12)", "''"),
     ("sales_order_lines", "disc_pct", "FLOAT", "0"),
+    ("sales_order_lines", "special_details", "TEXT", "''"),
     ("sales_order_lines", "force_order", "BOOLEAN", "0"),
     # back orders become a draft PO at head office; shop sees date + tracking
     ("purchase_orders", "sales_order_id", "INTEGER", "NULL"),

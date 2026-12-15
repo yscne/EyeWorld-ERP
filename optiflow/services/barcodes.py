@@ -254,6 +254,10 @@ def _number_new_rows(session: Session, flush_context, instances) -> None:
         for s in sorted(shops, key=lambda s: not s.is_head_office):
             s.barcode_no = next_shop_no(session, s, taken)
             taken.add(s.barcode_no)
+    # One-off products created at a branch receive their number from HQ on sync.
+    from . import node
+    if node.is_shop():
+        return
     products = [o for o in session.new if isinstance(o, Product) and not o.item_no]
     taken_items: set[str] = set()
     for p in products:

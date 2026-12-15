@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
                       Prescription, Product, Quotation, Receivable, Sale,
                       SaleLine, SalesOrder, SalesOrderLine)
-from . import accounting, discounts, pricing, reservations, visits
+from . import accounting, discounts, pricing, reservations, special_orders, visits
 from .sync_capture import capture, txn
 from .workflow import set_stage
 from .tax_categories import Lookup
@@ -253,18 +253,27 @@ def next_order_number(session: Session, shop_id: int | None) -> str:
     return next_in_series(session, SalesOrder.number, shop_prefix(session, shop_id) + "-")
 
 
-def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
+def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previous=None) -> None:
     """Write the order's lines and totals. Every discount comes off before GST:
     the line's own discount (percent or amount) plus its share of the order
     discount, so the order discount lowers the tax too."""
     rows = []
     look = Lookup(session)
     for ln in lines:
+        if not isinstance(ln, dict):
+            raise ValueError("Invalid order line")
         pid = ln.get("product_id")
-        qty = float(ln.get("qty", 0) or 0)
-        if not pid or qty <= 0:
-            continue
-        p = session.get(Product, pid)
+        qty = special_orders.number(ln.get("qty"), "quantity")
+        if qty <= 0:
+            raise ValueError("Enter a positive quantity")
+        p = session.get(Product, pid) if pid else None
+        if pid and not p:
+            raise ValueError("Product not found")
+        if ln.get("special") is not None:
+            ln, p = special_orders.prepare(session, look, ln, p, order.remake_type, previous)
+            pid = p.id
+        elif not p:
+            raise ValueError("Choose a product or enter special order details")
         # a remake costs the customer nothing
         price = 0.0 if order.remake_type else float(ln.get("unit_price", 0) or 0) or (p.price if p else 0.0)
         # tax rate stored as a fraction (0.18 = 18%), same as Sale lines;
@@ -303,6 +312,7 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
             rx_axis=_fnum(ln.get("rx_axis")),
             rx_add=_fnum(ln.get("rx_add")),
             rx_pd=str(ln.get("rx_pd", "") or "")[:12],
+            special_details=ln["special_details"] if ln.get("special") is not None else "",
             force_order=bool(ln.get("force_order")),
         ))
         subtotal += amt["net"]
@@ -415,7 +425,7 @@ def update_sales_order(
     why = edit_block(session, order)
     if why:
         raise ValueError(f"this order cannot be edited: {why}")
-    if not [ln for ln in lines if ln.get("product_id") and float(ln.get("qty", 0) or 0) > 0]:
+    if not lines:
         raise ValueError("no lines")
     if prescription_id:
         rx = session.get(Prescription, prescription_id)
@@ -436,8 +446,11 @@ def update_sales_order(
                 req.handled_by, req.handled_at = user_id, datetime.utcnow()
                 capture(session, req, "update", t)
         reservations.release_order(session, order, t)
+        previous = {}
         for ln in session.execute(select(SalesOrderLine).where(
                 SalesOrderLine.order_id == order.id)).scalars():
+            if ln.special_details:
+                previous[ln.product_id] = session.get(Product, ln.product_id)
             session.delete(ln)
         session.flush()
         if own_frame is not None:
@@ -453,7 +466,7 @@ def update_sales_order(
         if note is not None:
             order.note = note
         order.discount = 0.0   # the old order discount now sits in the line discounts
-        _add_lines(session, order, lines)
+        _add_lines(session, order, lines, previous=previous)
         reservations.sync_shop(session, order, t)
         capture(session, order, "update", t)
         if user is not None:

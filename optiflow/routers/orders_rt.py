@@ -16,7 +16,7 @@ from ..services import discounts
 from ..services.accounting import current_shift
 from ..services import orders as order_svc
 from ..services import sales as sales_svc
-from ..services import tax_categories
+from ..services import tax_categories, special_orders
 from ..services.common import stock_map
 from ..web import (render, redirect, parse_date, selling_shops,
                    current_shop_id, posted_shop_id, require_shop)
@@ -219,7 +219,9 @@ def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, c
     return render(request, "order_new.html",
                   {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
                    # the item types a line can be: frame, sunglass, lens…
-                   "types": [{"id": c.id, "name": c.name, "power": bool(c.has_power), "kind": c.kind}
+                   "special_fields": {k: list(v.items()) for k, v in special_orders.FIELDS.items()},
+                   "numeric_fields": special_orders.NUMERIC,
+                   "types": [{"id": c.id, "tax": look.tax(c), "name": c.name, "power": bool(c.has_power), "kind": c.kind}
                              for c in look.active if c.kind],
                    **sales_svc.sale_team(db),
                    "seller_id": (edit_order or quote).seller_id if (edit_order or quote) else None,
@@ -253,6 +255,7 @@ def order_edit(order_id: int, request: Request, user=Depends(auth.require_user),
                        .order_by(SalesOrderLine.id)).scalars().all()
     prefill = [{"product_id": l.product_id, "description": l.description, "qty": l.qty,
                 "unit_price": l.unit_price, "tax_rate": l.tax_rate, "discount": l.discount,
+                "special": json.loads(l.special_details) if l.special_details else None,
                 "incl_tax": bool(l.incl_tax),
                 "disc_pct": l.disc_pct or 0, "barcode": l.barcode, "force_order": bool(l.force_order),
                 "rx_eye": l.rx_eye, "rx_sph": l.rx_sph, "rx_cyl": l.rx_cyl, "rx_axis": l.rx_axis,
@@ -497,7 +500,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..services.barcodes import lens_codes_of
     lens = lens_codes_of(db, order_id=order.id)
     return render(request, "order_view.html",
-                  {"user": user, "order": order, "lines": lines, "cust": cust,
+                  {"special_summary": special_orders.summary, "user": user, "order": order, "lines": lines, "cust": cust,
                    "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                    "shop": db.get(Shop, order.shop_id),
                    "deliveries": deliveries, "quote": quote,

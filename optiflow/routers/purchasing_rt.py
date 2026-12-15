@@ -459,7 +459,11 @@ def po_view(po_id: int, request: Request, user=Depends(auth.require_user), db: S
                           .order_by(PurchaseInvoice.id.desc())).scalars().all()
     from ..services.barcodes import lens_codes_of
     lens = lens_codes_of(db, po_id=po.id)
-    return render(request, "po_view.html", {"user": user, "po": po, "lines": lines,
+    from ..models import SalesOrderLine
+    from ..services.stock_requests import lens_text
+    sources = [l.source_so_line_id for l in lines if l.source_so_line_id]
+    specs = {l.id: lens_text(l) for l in db.scalars(select(SalesOrderLine).where(SalesOrderLine.id.in_(sources)))}
+    return render(request, "po_view.html", {"specs": specs, "user": user, "po": po, "lines": lines,
                                             "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                                             "supplier": supplier, "products": products,
                                             "grns": grns, "invoices": invoices,

@@ -1046,6 +1046,7 @@ class SalesOrderLine(Base):
     rx_add: Mapped[float | None] = mapped_column(Float, nullable=True)
     rx_pd: Mapped[str] = mapped_column(String(12), default="")
     disc_pct: Mapped[float] = mapped_column(Float, default=0.0)   # as typed; discount holds the amount
+    special_details: Mapped[str] = mapped_column(Text, default="")  # JSON specifications for sourcing
     # staff asked head office to order this line even if the shop has stock
     force_order: Mapped[bool] = mapped_column(Boolean, default=False)
 

@@ -176,6 +176,11 @@ def lens_text(so_line: SalesOrderLine | None) -> str:
                             ("Axis", so_line.rx_axis, "{:g}"), ("Add", so_line.rx_add, "{:+.2f}")):
         if val is not None:
             bits.append(f"{label} {fmt.format(val)}")
+    from .special_orders import summary
+    if so_line.rx_pd and not so_line.special_details:
+        bits.append("PD " + so_line.rx_pd)
+    if so_line.special_details:
+        bits.append(summary(so_line.special_details))
     if not bits:
         return ""
     return (eye + ": " if eye else "") + " · ".join(bits)

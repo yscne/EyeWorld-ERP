@@ -12,6 +12,7 @@
   {% set p = products.get(l.product_id) %}
   <tr><td>{{ p.name if p else 'Deleted product #%s' % l.product_id }}
         {% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size, p.barcode]|select|join(' · ') }}</div>{% endif %}
+        {% if specs.get(l.source_so_line_id) %}<div class="req-lens">{{ specs[l.source_so_line_id] }}</div>{% endif %}
         {{ lens_codes(lens.get(l.id)) }}</td>
       <td class="num">{{ l.qty }}</td><td class="num">{{ l.received_qty }}</td>
       <td class="num">{{ l.unit_cost|money }}</td>

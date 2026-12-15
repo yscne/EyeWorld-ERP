@@ -98,6 +98,15 @@ def _changed(obj) -> dict:
     return out
 
 
+def _one_off(data):
+    # A branch can insert a new, inactive stock identity for a special order.
+    # It cannot publish a catalogue item, barcode or change any existing row.
+    key = data.get("uuid")
+    return (isinstance(key, str) and len(key) == 32 and data.get("sku") == "SO-" + key
+            and data.get("active") is False and not data.get("barcode") and not data.get("item_no")
+            and not data.get("cost") and not data.get("min_level"))
+
+
 def _before_flush(session: Session, _ctx, _instances) -> None:
     origin = _APPLYING.get()
     shop = node.is_shop()
@@ -105,6 +114,8 @@ def _before_flush(session: Session, _ctx, _instances) -> None:
     if shop and not origin and not _LOCAL.get():
         for obj in list(session.new) + list(session.deleted):
             t = getattr(obj, "__tablename__", "")
+            if t == "products" and obj in session.new and _one_off(_snapshot(obj)):
+                continue
             if t in MAIN_OWNED:
                 raise node.MainOnly(t)
         for obj in session.dirty:
@@ -169,9 +180,11 @@ def _after_flush(session: Session, _ctx) -> None:
 
     def add(obj, op: str, changed: dict | None = None):
         t = getattr(obj, "__tablename__", "")
-        if not t or t in LOCAL_ONLY or (shop and t in MAIN_OWNED):
+        if not t or t in LOCAL_ONLY:
             return
         payload = _snapshot(obj)
+        if shop and t in MAIN_OWNED and not (t == "products" and op == "insert" and _one_off(payload)):
+            return
         if changed is not None:
             payload["_changed"] = sorted(changed)
             payload["_at"] = stamp
@@ -277,21 +290,27 @@ def apply(db: Session, changes: list[dict], origin: str) -> dict:
             if cls is None or ent in LOCAL_ONLY:
                 stats["skipped"] += 1
                 continue
-            if on_main and ent in MAIN_OWNED:
+            payload = ch.get("payload") or {}
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            rid = payload.get("id")
+            new_special = (ent == "products" and op == "insert" and _one_off(payload)
+                           and isinstance(rid, int) and rid >= SPAN)
+            if on_main and ent in MAIN_OWNED and not new_special:
                 stats["rejected"] += 1
                 db.add(MergeLog(shop_code=origin, txn=str(ch.get("txn", ""))[:40], entity=ent,
                                 row_uuid=str(ch.get("row_uuid", ""))[:32], op=op, status="rejected",
                                 detail="only the main computer changes this"))
                 continue
-            payload = ch.get("payload") or {}
-            if isinstance(payload, str):
-                payload = json.loads(payload)
-            rid = payload.get("id")
             at_tok = _APPLY_AT.set(str(payload.get("_at") or ""))
             try:
                 with db.begin_nested():
                     row = db.get(cls, rid) if rid is not None else None
-                    if op == "delete":
+                    if on_main and new_special and row is not None:
+                        if row.uuid != payload["uuid"]:
+                            raise ValueError("Special order product id already used")
+                        # A replay must leave HQ's received cost and barcode intact.
+                    elif op == "delete":
                         if row is not None:
                             db.delete(row)
                     elif row is None:

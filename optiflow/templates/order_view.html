@@ -317,6 +317,7 @@ function deliverGuard(form) {
       {% for l in lines %}
       <tr>
         <td>{{ l.description }}
+          {% if l.special_details %}<div class="req-lens">{{ special_summary(l.special_details) }}</div>{% endif %}
           {% set det = [] %}
           {% if l.brand %}{% set _ = det.append('Brand: ' ~ l.brand) %}{% endif %}
           {% if l.model %}{% set _ = det.append('Model: ' ~ l.model) %}{% endif %}

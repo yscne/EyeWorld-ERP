@@ -39,9 +39,9 @@ def create_runner(folder):
     from optiflow.main import app
     from optiflow import auth
     from optiflow.db import get_sessionmaker
-    from optiflow.models import (Doctor, EyeExam, LabJob, MaterialReturn, Patient, Prescription,
+    from optiflow.models import (Category, Doctor, EyeExam, LabJob, MaterialReturn, Patient, Prescription,
                                  Product, PurchaseOrder, Sale, SalesOrder, SalesOrderLine, Shift,
-                                 StockRequest, Supplier, User, Visit)
+                                 StockRequest, StockRequestLine, Supplier, User, Visit)
     from optiflow.services import accounting, quality, orders
     from optiflow.services.common import stock_on_hand
 
@@ -102,15 +102,22 @@ def create_runner(folder):
             verify(rx.prescribed_at and rx.right_sphere == -2 and rx.exam_id == v.exam_id
                    and db.get(EyeExam, v.exam_id).od_sphere == -1.75
                    and db.get(Visit, v.id).stage == "shop", "Prescription or visit link failed")
+            lens_category = db.query(Category).filter_by(kind="lens", active=True).first().id
             lens = Product(sku="QA-"+tag, name="Test lens "+tag, kind="lens", price=1200, cost=400)
-            db.add(lens)
-            db.commit()
+            if mode != "checks":
+                db.add(lens)
+                db.commit()
         yield show(1, f"{rx.number} · Right eye changed from −1.75 to −2.00. Original test preserved.",
                    opt="/exams?status=done", doc=exam, shop=visit)
         order_form = f"/orders/new?customer_id={v.customer_id}&patient_id={v.patient_id}&prescription_id={rx.id}"
         yield show(2, f"{name} · Shop opens the order with {rx.number}", shop=order_form)
         lines = [dict(product_id=lens.id, qty=2, unit_price=1200, rx_eye="ou",
                       rx_sph=rx.right_sphere, rx_cyl=rx.right_cylinder, rx_axis=rx.right_axis)]
+        if mode == "checks":
+            del lines[0]["product_id"]
+            lines[0]["special"] = dict(category=lens_category, name="Custom single vision " + tag,
+                a=52, b=38, dbl=18, ipd=63, rpd=31, lpd=32, rfh=20, lfh=21,
+                frame="Metal", index="1.60", coating="Anti-reflective")
         result = await request(2, "/orders/new", dict(customer_id=v.customer_id, patient_id=v.patient_id,
                     prescription_id=rx.id, shop_id=1, lines=json.dumps(lines)))
         order = result.headers["location"]
@@ -124,6 +131,10 @@ def create_runner(folder):
             verify(db.get(Visit,v.id).order_id == oid and o.prescription_id == rx.id, "Order link failed")
             req = db.query(StockRequest).filter_by(order_id=oid).one()
             line = db.query(SalesOrderLine).filter_by(order_id=oid).one()
+        if mode == "checks":
+            page = await request(3, "/head-office", expected=200)
+            verify("Anti-reflective" in page.text and "LFH 21 mm" in page.text and o.total == 2400,
+                   "Special order details or GST-inclusive total missing")
         ho = "/head-office#"
         yield show(2, f"{o.number} · Two lenses unavailable. {req.number} sent to Head Office.",
                    shop=order, ho=ho+"requests")
@@ -159,7 +170,7 @@ def create_runner(folder):
             await request(2, order+"/deliver", {f"deliver_{line.id}":2})
             stage("delivered")
             with Session() as db:
-                count = stock_on_hand(db,lens.id,1)
+                count = stock_on_hand(db,line.product_id,1)
                 balance = orders.order_money(db,db.get(SalesOrder,oid))["due"]
                 status = db.get(StockRequest,req.id).status
             await cash_up(400)
@@ -172,7 +183,9 @@ def create_runner(folder):
             yield show(2, "Blocked cashier access to Head Office and delivery above the ordered quantity")
         for attempt in range(2):
             action = f"/head-office/requests/{req.id}"
-            await request(3, action+"/order", dict(supplier_id=supplier))
+            with Session() as db:
+                item = db.query(StockRequestLine).filter_by(request_id=req.id).one()
+            await request(3, action+"/order", {"supplier_id":supplier, f"cost_{item.id}":400})
             stage("sourcing")
             with Session() as db:
                 po = db.get(PurchaseOrder, db.get(StockRequest, req.id).po_id)
@@ -217,7 +230,7 @@ def create_runner(folder):
         await request(2, order+"/parcel", dict(result="intact"))
         stage("ready_for_pickup")
         with Session() as db:
-            verify(stock_on_hand(db,lens.id,1)==2, "Branch did not receive both lenses")
+            verify(stock_on_hand(db,line.product_id,1)==2, "Branch did not receive both lenses")
         yield show(2, "Branch received both lenses intact · Ready for pickup", shop=order, ho=ho+"done")
         await request(2, order+"/collect", dict(amount=due, method="cash"))
         with Session() as db:
@@ -227,7 +240,7 @@ def create_runner(folder):
         stage("delivered")
         with Session() as db:
             sale = db.query(Sale).filter_by(order_id=oid).one()
-            verify(db.get(Visit,v.id).stage == "done" and stock_on_hand(db,lens.id,1)==0
+            verify(db.get(Visit,v.id).stage == "done" and stock_on_hand(db,line.product_id,1)==0
                    and orders.order_money(db,db.get(SalesOrder,oid))["due"]==0, "Closing checks failed")
         invoice = f"/pos/invoice/{sale.id}"
         bill = await request(2, invoice, expected=200)
@@ -334,7 +347,7 @@ li{padding:8px 0;border-bottom:1px solid #dfe6ee;line-height:1.5}
 <header><strong>Eye World · Test data</strong>
 <select id="mode" aria-label="Workflow">
 <option value="full">Patient to invoice</option><option value="return">Supplier return</option>
-<option value="checks">Blocked actions</option><option value="early">Delivery override</option>
+<option value="checks">Custom lenses &amp; blocked actions</option><option value="early">Delivery override</option>
 <option value="all">Run all four</option></select>
 <select id="speed" aria-label="Time per stage"><option value="4000">4 sec</option><option value="1600">Fast</option><option value="8500">Slow</option></select>
 <button id="play">Run</button><button id="step">Step</button><button id="historyBtn">History</button>
