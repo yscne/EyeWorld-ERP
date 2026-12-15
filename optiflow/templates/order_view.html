@@ -99,6 +99,7 @@ function deliverGuard(form) {
   {% else %}<b>The {{ '%g'|format(hold_pct) }}% discount was not approved.</b> Edit the order and lower the discount to go on.{% endif %}</div>
 {% elif order.disc_state == 'approved' %}<div class="alert ok">Discount of up to {{ '%g'|format(order.disc_ok_pct) }}% approved.</div>
 {% endif %}
+{% if just_paid %}<div class="alert ok no-print"><b>{{ just_paid.amount|inr }} received.</b> <a class="btn sm" href="/advances/{{ just_paid.id }}/receipt">🖨 Print advance receipt</a></div>{% endif %}
 <div class="stat-row">
   <div class="stat"><span class="stat-label">Order Value</span><span class="stat-value">{{ order.total|inr_plain }}</span></div>
   <div class="stat"><span class="stat-label">Paid</span><span class="stat-value {{ 'ok' if money.paid > 0 else '' }}">{{ money.paid|inr_plain }}</span></div>
@@ -260,7 +261,8 @@ function deliverGuard(form) {
         <td>{{ p.method|pay_method if p.method else '—' }}</td>
         <td class="muted">{{ p.note }}</td>
         <td class="num">{{ p.amount|inr }}{% if p.refunded > 0.009 %}<div class="muted small">{{ p.refunded|inr }} refunded</div>{% endif %}</td>
-        <td class="num">{% if p.free > 0.009 and can_refund %}
+        <td class="num">{% if p.adv_id %}<a class="btn sm secondary" href="/advances/{{ p.adv_id }}/receipt">🖨 Receipt</a>{% elif p.sale_id %}<a class="btn sm secondary" href="/pos/receipt/{{ p.sale_id }}">🖨 Receipt</a>{% endif %}
+          {% if p.free > 0.009 and can_refund %}
           <form method="post" action="/advances/{{ p.adv_id }}/refund" class="inline-form" data-confirm="Refund {{ p.free|inr }} to the customer?">
             <input type="hidden" name="from_order" value="1">
             <select name="method" class="pay-refund" aria-label="Refund by" required>{{ payment_options(p.method) }}</select>

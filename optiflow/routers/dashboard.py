@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
+from ..services import pricing
 from ..models import (Sale, SaleLine, Product, Category, Payable, Receivable,
                       Shop, ChangeLog, Customer, Supplier, SalesOrder,
                       SalesOrderLine, PurchaseOrder, JournalEntry,
@@ -134,7 +135,7 @@ def _chart_data(db: Session, shops) -> dict:
              "orders": [int(r[2]) for r in rows]}
 
     # -- category mix by revenue (30d)
-    line_rev = func.coalesce(func.sum((SaleLine.unit_price * SaleLine.qty) - SaleLine.discount), 0)
+    line_rev = func.coalesce(func.sum(pricing.net_sql(SaleLine)), 0)
     cat_rows = db.execute(
         select(Category.name, line_rev)
         .join(Product, Product.category_id == Category.id)

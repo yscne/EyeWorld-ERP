@@ -20,6 +20,7 @@
   .sign { margin-top: 70px; border-top: 1px solid #94a3b8; width: 260px; padding-top: 6px; font-size: 13px; }
   .foot { margin-top: 26px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
   .ar { direction: rtl; font-size: 12px; color: #475569; margin-top: 4px; }
+  @media screen { body { padding: 22px; max-width: 900px; } }
   @media print { .noprint { display: none; } }
 </style>
 </head>
@@ -31,7 +32,7 @@
   <img src="{{ identity.logo }}" alt="{{ identity.name }}">
   <div>
     <h1>{{ identity.name }}</h1>
-    <div class="tag">Optical &amp; Eye Care — Optometry Prescription</div>
+    <div class="tag">Optical &amp; Eye Care — Doctor's Prescription</div>
   </div>
 </div>
 
@@ -39,6 +40,7 @@
   <div>
     <b>Patient:</b> {{ patient.name if patient else (cust.name if cust else '—') }}{% if patient and patient.mrd_no %} &nbsp;·&nbsp; <b>MRD:</b> {{ patient.mrd_no }}{% endif %}
     &nbsp;·&nbsp; <b>Age:</b> {{ patient.birth_date|age if patient and patient.birth_date else (cust.birth_date|age if cust and cust.birth_date and not patient else '—') }}
+    {% if patient and patient.gender %} &nbsp;·&nbsp; <b>Gender:</b> {{ genders[patient.gender] }}{% endif %}
     {% if cust and cust.phone %} &nbsp;·&nbsp; <b>Phone:</b> {{ cust.phone }}{% endif %}
   </div>
   <div><b>Date:</b> {{ exam.exam_date|dmy }}</div>
@@ -54,26 +56,32 @@
     <tr><td><b>OD (Right)</b></td>
         <td class="mono">{{ '%+.2f'|format(fin.od_sphere) if fin.od_sphere is not none else '—' }}</td>
         <td class="mono">{{ '%+.2f'|format(fin.od_cylinder) if fin.od_cylinder is not none else '—' }}</td>
-        <td class="mono">{{ fin.od_axis if fin.od_axis is not none else '—' }}°</td>
+        <td class="mono">{{ fin.od_axis ~ '°' if fin.od_axis is not none else '—' }}</td>
         <td class="mono">{{ '%+.2f'|format(fin.od_add) if fin.od_add is not none else '—' }}</td>
         <td>{{ exam.od_prism or '—' }}</td>
-        <td rowspan="2" class="mono">{{ fin.pd or '—' }} mm</td></tr>
+        <td rowspan="2" class="mono">{{ fin.pd ~ ' mm' if fin.pd else '—' }}</td></tr>
     <tr><td><b>OS (Left)</b></td>
         <td class="mono">{{ '%+.2f'|format(fin.os_sphere) if fin.os_sphere is not none else '—' }}</td>
         <td class="mono">{{ '%+.2f'|format(fin.os_cylinder) if fin.os_cylinder is not none else '—' }}</td>
-        <td class="mono">{{ fin.os_axis if fin.os_axis is not none else '—' }}°</td>
+        <td class="mono">{{ fin.os_axis ~ '°' if fin.os_axis is not none else '—' }}</td>
         <td class="mono">{{ '%+.2f'|format(fin.os_add) if fin.os_add is not none else '—' }}</td>
         <td>{{ exam.os_prism or '—' }}</td></tr>
   </table>
   <p style="font-size:12px;margin:10px 0 0">
     Visual acuity: OD {{ exam.od_va or '—' }} · OS {{ exam.os_va or '—' }} &nbsp;|&nbsp;
-    Near PD: {{ exam.pd_near or '—' }} mm &nbsp;|&nbsp; Seg heights: {{ exam.od_seg_height or '—' }} / {{ exam.os_seg_height or '—' }}
+    Near PD: {{ exam.pd_near ~ ' mm' if exam.pd_near else '—' }} &nbsp;|&nbsp; Seg heights: {{ exam.od_seg_height or '—' }} / {{ exam.os_seg_height or '—' }}
     &nbsp;|&nbsp; Type: {{ exam.power_type|capitalize }}
   </p>
 </div>
 
 {% set dx = (rx.diagnosis if rx and rx.diagnosis else (visit.diagnosis if visit else '')) %}{% set adv = (rx.advice if rx and rx.advice else (visit.advice if visit else '')) %}
 {% if dx or adv %}<p style="font-size:13px"><b>Diagnosis:</b> {{ dx or '—' }}{% if adv %}<br><b>Advice:</b> {{ adv }}{% endif %}</p>{% endif %}
+
+{% if medicines %}
+<table style="margin-top:14px">
+  <tr><th>Medicine / Test</th><th>Dosage</th><th>Frequency</th><th>Days</th><th>Instructions</th></tr>
+  {% for m in medicines %}<tr><td><b>{{ m.item_name }}</b></td><td>{{ m.dosage or '—' }}</td><td>{{ m.frequency or '—' }}</td><td>{{ m.duration_days or '—' }}</td><td>{{ m.instructions or '—' }}</td></tr>{% endfor %}
+</table>{% endif %}
 
 <div style="display:flex;justify-content:space-between;gap:24px;margin-top:18px">
   <div class="sign">{{ doctor.name if doctor else '—' }}<br><span style="font-size:11px">{{ 'Ophthalmologist — License / Signature' if doctor else 'Doctor' }}</span></div>

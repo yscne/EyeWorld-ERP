@@ -48,7 +48,7 @@ def create_sale(
     *,
     shop_id: int,
     cashier_id: int,
-    items: list[dict],                 # [{product_id, qty, unit_price, discount, serial_id?}]
+    items: list[dict],                 # [{product_id, qty, unit_price, discount, serial_id?, incl_tax?}]
     payments: list[dict],              # [{method, amount, reference}]
     customer_id: int | None = None,
     prescription_id: int | None = None,
@@ -93,7 +93,9 @@ def create_sale(
             # whose line was quoted zero-rated)
             rate = it.get("tax_rate")
             rate = float(rate) if rate is not None else p.tax_rate
-            amt = pricing.amounts(qty, price, float(it.get("discount", 0.0)) + share, rate)
+            # the price is the MRP, GST included, unless the line was agreed before that
+            incl = bool(it.get("incl_tax", True))
+            amt = pricing.amounts(qty, price, float(it.get("discount", 0.0)) + share, rate, incl)
             line_disc, line_sub, line_tax = amt["disc"], amt["net"], amt["tax"]
             is_service = p.kind == "service"
             unit_cost = 0.0 if is_service else (
@@ -103,7 +105,7 @@ def create_sale(
             _sl = SaleLine(
                 sale_id=sale.id, product_id=p.id, qty=qty,
                 unit_price=price, discount=line_disc,
-                tax_rate=rate, unit_cost=unit_cost,
+                tax_rate=rate, incl_tax=incl, unit_cost=unit_cost,
                 serial_id=it.get("serial_id"),
                 note=str(it.get("note", "") or "")[:160],
                 hsn_code=(str(it.get("hsn_code") or "") or hsn.hsn(p))[:12],
@@ -352,8 +354,7 @@ def _maybe_commission(session: Session, sale: Sale) -> None:
 def bill_disc_in_lines(session: Session, sale: Sale) -> bool:
     """True when the sale's bill discount is already inside its line discounts
     (sales made since discounts come off before GST)."""
-    nets = sum((l.qty or 0) * (l.unit_price or 0) - (l.discount or 0)
-               for l in session.execute(select(SaleLine).where(
+    nets = sum(pricing.line_amounts(l)["net"] for l in session.execute(select(SaleLine).where(
                    SaleLine.sale_id == sale.id)).scalars())
     return abs(round(nets, 2) - round(sale.subtotal or 0, 2)) < 0.05
 
@@ -401,7 +402,7 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
     if items is None:
         items = [
             {"product_id": l.product_id, "qty": l.qty, "unit_price": l.unit_price,
-             "discount": l.discount, "tax_rate": l.tax_rate,
+             "discount": l.discount, "tax_rate": l.tax_rate, "incl_tax": l.incl_tax,
              "unit_cost": l.unit_cost, "serial_id": l.serial_id, "hsn_code": l.hsn_code}
             for l in session.execute(
                 select(SaleLine).where(SaleLine.sale_id == sale_id)
@@ -426,14 +427,15 @@ def refund_sale(session: Session, sale_id: int, cashier_id: int,
             qty = abs(float(it.get("qty", 1)))
             price = float(it.get("unit_price", p.price))
             rate = float(it["tax_rate"]) if it.get("tax_rate") is not None else p.tax_rate
-            amt = pricing.amounts(qty, price, float(it.get("discount", 0.0)), rate)
+            incl = bool(it.get("incl_tax", True))
+            amt = pricing.amounts(qty, price, float(it.get("discount", 0.0)), rate, incl)
             line_disc, line_sub, line_tax = amt["disc"], amt["net"], amt["tax"]
             is_service = p.kind == "service"
             unit_cost = 0.0 if is_service else float(it.get("unit_cost", 0.0) or p.cost)
             line_cost = 0.0 if is_service else unit_cost * qty
             session.add(SaleLine(
                 sale_id=refund.id, product_id=p.id, qty=qty,
-                unit_price=price, discount=line_disc, tax_rate=rate,
+                unit_price=price, discount=line_disc, tax_rate=rate, incl_tax=incl,
                 unit_cost=unit_cost, serial_id=it.get("serial_id"),
                 hsn_code=(str(it.get("hsn_code") or "") or Lookup(session).hsn(p))[:12],
             ))

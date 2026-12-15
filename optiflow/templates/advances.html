@@ -7,6 +7,8 @@
 <b>Amount</b> is what they paid, <b>applied</b> is what has already been offset against
 invoices, and the balance stays in the deposit ledger (liability) until fully applied —
 it is never counted as income.</p>
+{% if saved %}<p class="alert ok">{{ saved.amount|inr }} received{% if saved.customer_id in customers %} from {{ customers[saved.customer_id].name }}{% endif %}.
+  <a class="btn sm" href="/advances/{{ saved.id }}/receipt">🖨 Print receipt</a></p>{% endif %}
 <div class="card form">
   <h3>Receive advance</h3>
   <form method="post" action="/advances" class="grid2" id="advForm">
@@ -17,12 +19,13 @@ it is never counted as income.</p>
   </form>
 </div>
 <div class="card">
-  <table class="tbl"><thead><tr><th>Date</th><th>Shop</th><th>Customer</th><th class="num">Amount</th><th class="num">Applied</th><th class="num">Balance</th><th>Note</th></tr></thead><tbody>
+  <table class="tbl"><thead><tr><th>Date</th><th>Shop</th><th>Customer</th><th class="num">Amount</th><th class="num">Applied</th><th class="num">Balance</th><th>Note</th><th></th></tr></thead><tbody>
   {% for r in rows %}<tr><td>{{ r.created_at.strftime('%d/%m/%Y') }}</td><td>{{ all_shops[r.shop_id].code if r.shop_id in all_shops else '—' }}</td>
     <td>{{ customers[r.customer_id].name if r.customer_id in customers else r.customer_id }}</td>
     <td class="num">{{ r.amount|inr }}</td><td class="num">{{ r.applied|inr }}</td>
-    <td class="num"><b>{{ (r.amount - r.applied - r.refunded)|inr }}</b></td><td>{{ r.note }}</td></tr>
-  {% else %}<tr><td colspan="7" class="empty">No advances yet.</td></tr>{% endfor %}
+    <td class="num"><b>{{ (r.amount - r.applied - r.refunded)|inr }}</b></td><td>{{ r.note }}</td>
+    <td><a class="btn sm ghost" href="/advances/{{ r.id }}/receipt">Receipt</a></td></tr>
+  {% else %}<tr><td colspan="8" class="empty">No advances yet.</td></tr>{% endfor %}
   </tbody></table>
 </div>
 {% endblock %}

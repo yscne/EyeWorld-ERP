@@ -218,10 +218,10 @@ async def customer_create(request: Request, user=Depends(auth.require_user), db:
         raise HTTPException(400, "enter the date of birth as dd/mm/yyyy")
     gender = str(form.get("gender") or "")
     try:
-        cust_svc.need_details(birth_date=data["birth_date"], gender=gender, place=data.get("place", ""))
+        cust_svc.need_details(gender=gender, place=data.get("place", ""))
         if not digits:
             raise ValueError("enter the phone number")
-        if data["birth_date"] > datetime.utcnow():
+        if data["birth_date"] and data["birth_date"] > datetime.utcnow():
             raise ValueError("date of birth cannot be in the future")
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -323,7 +323,9 @@ def customer_view(cid: int, request: Request, user=Depends(auth.require_user), d
     ins_names = {p.id: p.name for p in db.execute(select(InsuranceProvider)).scalars()}
     return render(request, "customer_view.html", {
         "user": user, "cust": cust, "rx": rx, "sales": sales,
-        "exams": exams, "clrx": clrx, "tickets": tickets, "warranties": warranties,
+        "exams": exams, "clrx": clrx,
+        "prescribed": set(db.execute(select(Prescription.exam_id).where(
+            Prescription.customer_id == cid, Prescription.prescribed_at.is_not(None))).scalars()), "tickets": tickets, "warranties": warranties,
         "claims": claims, "appointments": appointments, "loyalty": loyalty,
         "doc_names": doc_names, "ins_names": ins_names,
         "patients": cust_svc.patient_list(db, cust),

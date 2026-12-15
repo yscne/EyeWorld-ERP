@@ -978,6 +978,7 @@ def _build_quotes(db, rng, shop, custs, products, staff_here, now, stats) -> Non
     """Quotations in every state: open, won (some converted to sales),
     lost and expired — the top of the conversion funnel."""
     from ..models import Quotation, QuotationLine
+    from . import pricing
     from . import sales
     from .sync_capture import txn
     sellers = [s for s in staff_here
@@ -993,9 +994,8 @@ def _build_quotes(db, rng, shop, custs, products, staff_here, now, stats) -> Non
         sku = rng.choice(frame_skus)
         p = products[sku]
         ql = [{"p": p, "qty": 1}, {"p": lens, "qty": 2}] if lens else [{"p": p, "qty": 1}]
-        sub = round(sum(l["qty"] * (l["p"].price or 0) for l in ql), 2)
-        tax = round(sum(l["qty"] * (l["p"].price or 0) * (l["p"].tax_rate or 0)
-                        for l in ql), 2)
+        amts = [pricing.amounts(l["qty"], l["p"].price or 0, 0, l["p"].tax_rate, True) for l in ql]
+        sub, tax = round(sum(a["net"] for a in amts), 2), round(sum(a["tax"] for a in amts), 2)
         q = Quotation(number=f"QT-{shop.code}-{(shop.id * 100 + i):06d}",
                       shop_id=shop.id, customer_id=rng.choice(custs).id,
                       seller_id=sellers[0].id if sellers else None,
@@ -1012,7 +1012,7 @@ def _build_quotes(db, rng, shop, custs, products, staff_here, now, stats) -> Non
             db.add(QuotationLine(quotation_id=q.id, product_id=l["p"].id,
                                  description=l["p"].name, qty=l["qty"],
                                  price=l["p"].price, discount=0.0,
-                                 tax_rate=l["p"].tax_rate))
+                                 tax_rate=l["p"].tax_rate, incl_tax=True))
         stats["quotes"] += 1
         roll = rng.random()
         if roll < 0.45 and made_days_ago > 6:

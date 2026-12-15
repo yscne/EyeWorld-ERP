@@ -875,6 +875,7 @@ class SaleLine(Base):
     unit_price: Mapped[float] = mapped_column(Float, default=0.0)
     discount: Mapped[float] = mapped_column(Float, default=0.0)
     tax_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    incl_tax: Mapped[bool] = mapped_column(Boolean, default=False)   # the price includes GST (MRP)
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
     serial_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     note: Mapped[str] = mapped_column(String(160), default="")
@@ -1029,6 +1030,7 @@ class SalesOrderLine(Base):
     unit_price: Mapped[float] = mapped_column(Float, default=0.0)
     discount: Mapped[float] = mapped_column(Float, default=0.0)
     tax_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    incl_tax: Mapped[bool] = mapped_column(Boolean, default=False)   # the price includes GST (MRP)
     line_total: Mapped[float] = mapped_column(Float, default=0.0)
     # optical / paper-invoice fields (mirrors PurchaseInvoiceLine)
     brand: Mapped[str] = mapped_column(String(60), default="")
@@ -1764,6 +1766,7 @@ class QuotationLine(Base):
     price: Mapped[float] = mapped_column(Float, default=0.0)
     discount: Mapped[float] = mapped_column(Float, default=0.0)
     tax_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    incl_tax: Mapped[bool] = mapped_column(Boolean, default=False)   # the price includes GST (MRP)
     # optical Rx quoted for this line
     rx_eye: Mapped[str] = mapped_column(String(4), default="")
     rx_sph: Mapped[float | None] = mapped_column(Float, nullable=True)

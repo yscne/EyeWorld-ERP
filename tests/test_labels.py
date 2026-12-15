@@ -66,7 +66,7 @@ def test_long_codes_get_narrower_bars_instead_of_spilling_off_the_label():
     lab = labels.label(P(), s, company="Co", branch="B")
     width = float(re.search(r"width:([\d.]+)mm", lab["svg"]).group(1))
     assert width <= s["label_w"] - 2 * labels.PAD
-    assert lab["notes"] and lab["below"] == [("price", "₹ 105.00")]
+    assert lab["notes"] and lab["below"] == [("price", "₹ 100.00")]
 
 
 def test_a_shop_can_keep_its_own_settings_and_go_back_to_the_company_default():
@@ -102,7 +102,7 @@ def test_pages_preview_and_print_a_sheet():
     r = c.post("/inventory/labels/settings/preview", data={"shop": "0", "layout": "3x10", "fields": ["price"],
                                                            "sample": "LBL-101417"})
     d = r.json()
-    assert r.status_code == 200 and d["per_sheet"] == 30 and "₹ 1,050.00" in d["html"] and "<svg" in d["html"]
+    assert r.status_code == 200 and d["per_sheet"] == 30 and "₹ 1,000.00" in d["html"] and "<svg" in d["html"]
     page = c.get(f"/inventory/labels?shop={sid}")
     assert page.status_code == 200 and "LBL-101417" in page.text
     r = c.post("/inventory/labels/sheets", data={"shop_id": sid, "items": json.dumps([{"id": pid, "copies": 32}]),

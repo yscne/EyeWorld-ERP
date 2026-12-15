@@ -256,7 +256,7 @@ def label(product, s: dict, *, company: str, branch: str, value: str | None = No
         "brand": brand.name if brand else "", "product_name": product.name or "",
         "product_type": cat.name if cat else (product.kind or "").replace("_", " ").title(),
         "product_code": product.sku or "",
-        "price": f"{s['price_prefix']} {_money((product.price or 0) * (1 + (product.tax_rate or 0)))}".strip(),
+        "price": f"{s['price_prefix']} {_money(product.price or 0)}".strip(),
         "hsn": f"HSN {product.hsn_code}" if product.hsn_code else "", "size": product.size or "",
         "colour": product.colour or "",
     }

@@ -67,6 +67,7 @@
     {% endif %}
     <tr class="rcpt-grand"><td>TOTAL</td><td class="r">{{ sale.total|inr }}</td></tr>
   </table>
+  {% if lines|selectattr("incl_tax")|list %}<div class="rcpt-rx">Rates are MRP and include GST.</div>{% endif %}
   <div class="rcpt-rule"></div>
   <table class="rcpt-kv">
     {% for p in payments %}<tr><td>{{ p.method|pay_method }}</td><td class="r">{{ '%.2f'|format(p.amount) }}</td></tr>{% endfor %}

@@ -297,7 +297,8 @@ def _barcode_clash(db: Session, code: str, pid: int = 0) -> str:
 
 
 @router.get("/products")
-def products(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+def products(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session),
+             added: int = 0):
     rows = db.execute(select(Product).order_by(Product.sku)).scalars().all()
     from ..services.common import stock_map
     qty = stock_map(db)
@@ -305,6 +306,7 @@ def products(request: Request, user=Depends(auth.require_user), db: Session = De
     look = tax_categories.Lookup(db)
     return render(request, "products.html", {"user": user, "rows": rows, "qty": qty, "look": look,
                                              "brands": brands,
+                                             "added": db.get(Product, added) if added else None,
                                              "page_title": "Products & Prices"})
 
 
@@ -313,14 +315,15 @@ async def product_save(request: Request, user=Depends(auth.require_perm("invento
     from urllib.parse import quote
     data = await bind(request, Product, ["sku", "name", "kind", "cost", "price",
                                          "tax_rate", "barcode", "min_level", "track_serial"])
-    name = str(data.get("name", "") or "").strip()
+    form = await request.form()
+    # the page sends product_name: a box called "name" makes browsers offer people's names
+    name = data["name"] = str(form.get("product_name") or data.get("name") or "").strip()
     if not name:
         raise HTTPException(400, "product name is required")
     price = float(data.get("price", 0) or 0)
     cost = float(data.get("cost", 0) or 0)
     if price < 0 or cost < 0:
         raise HTTPException(400, "cost and price cannot be negative")
-    form = await request.form()
     look = tax_categories.Lookup(db)
     raw_cat = str(form.get("category_id") or "")
     cat = look.by_id.get(int(raw_cat)) if raw_cat.isdigit() else look.category(
@@ -362,7 +365,7 @@ async def product_save(request: Request, user=Depends(auth.require_perm("invento
         db.flush()
         capture(db, p, "insert", t)
     db.commit()
-    return redirect("/products")
+    return redirect(f"/products?added={p.id}")
 
 
 @router.get("/products/{pid}/edit")
@@ -389,7 +392,7 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
     if not p:
         raise HTTPException(404)
     form = await request.form()
-    name = str(form.get("name", "") or "").strip()
+    name = str(form.get("product_name") or form.get("name") or "").strip()
     sku = str(form.get("sku", "") or "").strip()
     price = float(form.get("price", 0) or 0)
     cost = float(form.get("cost", 0) or 0)

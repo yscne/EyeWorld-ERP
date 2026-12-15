@@ -10,16 +10,17 @@ from sqlalchemy.orm import Session
 from .accounting import pnl
 from .common import stock_map
 from ..models import Category, Product, Sale, SaleLine, StockMove
+from .pricing import net_sql
 
 
 def top_products(db: Session, since, limit=10):
     rows = db.execute(
         select(SaleLine.product_id, func.sum(SaleLine.qty).label("qty"),
-               func.sum(SaleLine.qty * SaleLine.unit_price - SaleLine.discount).label("rev"))
+               func.sum(net_sql(SaleLine)).label("rev"))
         .join(Sale, SaleLine.sale_id == Sale.id)
         .where(Sale.created_at >= since, Sale.ref_sale_id == None)  # noqa: E711
         .group_by(SaleLine.product_id)
-        .order_by(func.sum(SaleLine.qty * SaleLine.unit_price - SaleLine.discount).desc())
+        .order_by(func.sum(net_sql(SaleLine)).desc())
         .limit(limit)
     ).all()
     out = []

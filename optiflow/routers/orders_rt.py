@@ -61,8 +61,8 @@ def _doc_workbook(title: str, doc, lines, cust) -> "object":
         ws.append([i, l.description, l.qty, unit_p, tax_pct,
                    round(l.qty * unit_p - (getattr(l, "discount", 0) or 0), 2)])
     ws.append([])
-    ws.append(["", "", "", "", "Subtotal", round(doc.subtotal or 0, 2)])
-    ws.append(["", "", "", "", "Tax", round(doc.tax or 0, 2)])
+    ws.append(["", "", "", "", "Taxable value", round(doc.subtotal or 0, 2)])
+    ws.append(["", "", "", "", "GST", round(doc.tax or 0, 2)])
     ws.append(["", "", "", "", "TOTAL", round(doc.total or 0, 2)])
     for col, w in zip("ABCDEF", [5, 46, 8, 12, 8, 13]):
         ws.column_dimensions[col].width = w
@@ -177,6 +177,7 @@ def order_new(request: Request, user=Depends(auth.require_user),
             QuotationLine.quotation_id == quote.id)).scalars().all()
         prefill = [{"product_id": ql.product_id or 0, "description": ql.description,
                     "qty": ql.qty, "unit_price": ql.price, "tax_rate": ql.tax_rate,
+                    "incl_tax": bool(ql.incl_tax),
                     "rx_eye": ql.rx_eye, "rx_sph": ql.rx_sph, "rx_cyl": ql.rx_cyl,
                     "rx_axis": ql.rx_axis, "rx_add": ql.rx_add}
                    for ql in qlines]
@@ -252,6 +253,7 @@ def order_edit(order_id: int, request: Request, user=Depends(auth.require_user),
                        .order_by(SalesOrderLine.id)).scalars().all()
     prefill = [{"product_id": l.product_id, "description": l.description, "qty": l.qty,
                 "unit_price": l.unit_price, "tax_rate": l.tax_rate, "discount": l.discount,
+                "incl_tax": bool(l.incl_tax),
                 "disc_pct": l.disc_pct or 0, "barcode": l.barcode, "force_order": bool(l.force_order),
                 "rx_eye": l.rx_eye, "rx_sph": l.rx_sph, "rx_cyl": l.rx_cyl, "rx_axis": l.rx_axis,
                 "rx_add": l.rx_add, "rx_pd": l.rx_pd,
@@ -438,7 +440,7 @@ def _split_from(db: Session, order: SalesOrder):
 
 @router.get("/orders/{order_id}")
 def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
-               db: Session = Depends(get_main_session)):
+               db: Session = Depends(get_main_session), receipt: int = 0):
     from ..models import CustomerAdvance
     order = db.get(SalesOrder, order_id)
     if not order:
@@ -459,7 +461,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                  "free": round(a.amount - a.applied - a.refunded, 2)} for a in advances]
     payments += [{"at": p.created_at, "amount": p.amount, "method": p.method,
                   "note": " · ".join(x for x in (f"Invoice {inv_no[p.sale_id]}", p.reference) if x),
-                  "used": p.amount, "refunded": 0, "adv_id": None, "free": 0}
+                  "used": p.amount, "refunded": 0, "adv_id": None, "free": 0, "sale_id": p.sale_id}
                  for p in db.execute(select(Payment).where(
                      Payment.sale_id.in_(list(inv_no)), Payment.method != "credit")).scalars()]
     payments.sort(key=lambda p: p["at"] or datetime.min)
@@ -499,6 +501,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                    "shop": db.get(Shop, order.shop_id),
                    "deliveries": deliveries, "quote": quote,
+                   "just_paid": next((a for a in advances if a.id == receipt), None),
                    "money": money, "payments": payments, "in_shop": in_shop,
                    "pay_methods": order_svc.COLLECT_METHODS,
                    "till": current_shift(db, order.shop_id),
@@ -668,7 +671,7 @@ def order_convert(qid: int, user=Depends(auth.require_user),
         QuotationLine.quotation_id == q.id)).scalars().all()
     lines = [{"product_id": ql.product_id, "description": ql.description,
               "qty": ql.qty, "unit_price": ql.price, "discount": ql.discount,
-              "tax_rate": ql.tax_rate,
+              "tax_rate": ql.tax_rate, "incl_tax": bool(ql.incl_tax),
               "rx_eye": ql.rx_eye, "rx_sph": ql.rx_sph, "rx_cyl": ql.rx_cyl,
               "rx_axis": ql.rx_axis, "rx_add": ql.rx_add}
              for ql in qlines if ql.qty > 0]
@@ -696,14 +699,14 @@ async def order_collect(order_id: int, request: Request,
     form = await request.form()
     order = _order_to_change(db, user, order_id)
     try:
-        order_svc.collect_on_order(
+        adv = order_svc.collect_on_order(
             db, order, amount=float(form.get("amount", 0) or 0),
             method=str(form.get("method") or "cash"),
             note=str(form.get("note", "") or "").strip(), user_id=user.id)
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.commit()
-    return redirect(f"/orders/{order_id}")
+    return redirect(f"/orders/{order_id}" + (f"?receipt={adv.id}" if adv else ""))
 
 
 @router.post("/orders/{order_id}/deliver")
@@ -891,6 +894,39 @@ async def order_remake(order_id: int, request: Request, user=Depends(auth.requir
 
 # ------------------------------------------------------------------ advances
 
+@router.get("/advances/{adv_id}/receipt")
+def advance_receipt(adv_id: int, request: Request, user=Depends(auth.require_user),
+                    db: Session = Depends(get_main_session)):
+    """Receipt for money taken before the final bill. It shows the order as it
+    stood when this money was taken, so a reprint reads the same."""
+    from ..models import Patient
+    from ..services.india import words_inr
+    adv = db.get(CustomerAdvance, adv_id)
+    if not adv:
+        raise HTTPException(404)
+    order = db.get(SalesOrder, adv.order_id) if adv.order_id else None
+    shop = db.get(Shop, adv.shop_id)
+    before, items = 0.0, []
+    if order:
+        before = sum(a.amount - a.refunded for a in db.execute(select(CustomerAdvance).where(
+            CustomerAdvance.order_id == order.id, CustomerAdvance.id < adv.id)).scalars())
+        before += sum(p.amount for p in db.execute(select(Payment).join(Sale, Sale.id == Payment.sale_id).where(
+            Sale.order_id == order.id, Sale.ref_sale_id.is_(None), Payment.method != "credit",
+            Payment.created_at < adv.created_at)).scalars())
+        items = [(desc or name, qty) for name, desc, qty in db.execute(
+            select(Product.name, SalesOrderLine.description, SalesOrderLine.qty)
+            .outerjoin(Product, Product.id == SalesOrderLine.product_id)
+            .where(SalesOrderLine.order_id == order.id).order_by(SalesOrderLine.id))]
+    return render(request, "advance_receipt.html", {
+        "user": user, "adv": adv, "order": order, "shop": shop, "items": items,
+        "customer": db.get(Customer, adv.customer_id),
+        "patient": db.get(Patient, order.patient_id) if order and order.patient_id else None,
+        "number": f"ADV-{shop.code if shop else adv.shop_id}-{adv.id:05d}",
+        "before": round(before, 2),
+        "balance": round(max(order.total - before - adv.amount, 0.0), 2) if order else 0.0,
+        "words": words_inr(adv.amount), "page_title": "Advance receipt"})
+
+
 @router.post("/advances/add")
 async def advance_add_v2(request: Request, user=Depends(auth.require_user),
                          db: Session = Depends(get_main_session)):
@@ -900,12 +936,12 @@ async def advance_add_v2(request: Request, user=Depends(auth.require_user),
     shop_id = order.shop_id if order else posted_shop_id(request, db, user, form.get("shop_id"))
     try:
         if order:      # same rules as collecting on the order's own page
-            order_svc.collect_on_order(
+            adv = order_svc.collect_on_order(
                 db, order, amount=float(form.get("amount", 0) or 0),
                 method=str(form.get("method") or "cash"),
                 note=str(form.get("note", "") or ""), user_id=user.id)
         else:
-            order_svc.add_advance(
+            adv = order_svc.add_advance(
                 db, shop_id=shop_id,
                 customer_id=int(form.get("customer_id", 0) or 0),
                 amount=float(form.get("amount", 0) or 0),
@@ -914,7 +950,7 @@ async def advance_add_v2(request: Request, user=Depends(auth.require_user),
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.commit()
-    back = form.get("back") or "/advances"
+    back = form.get("back") or ("/advances" + (f"?saved={adv.id}" if adv else ""))
     return redirect(back)
 
 

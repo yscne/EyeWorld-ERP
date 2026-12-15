@@ -75,9 +75,9 @@ def test_search_by_phone_or_mrd_shows_name_phone_and_mrd():
     assert last["power"]["od_sphere"] == -1.25 and last["rx"].startswith("PRX")
 
 
-def test_dob_gender_and_place_are_required_and_filled_in_for_people_on_file():
+def test_gender_and_place_are_required_dob_is_not_and_gaps_are_filled_for_people_on_file():
     client = _login("examopt4", "optometrist")
-    for missing, words in (("birth_date", "date of birth"), ("gender", "gender"), ("place", "place")):
+    for missing, words in (("gender", "gender"), ("place", "place")):
         data = _new("9847044455", "Lissy")
         data.pop(missing)
         r = client.post("/exams/new", data=data)
@@ -143,22 +143,22 @@ def test_optometrist_menu_pins_only_what_they_use():
     assert "/pos" in [i["path"] for s in SIDEBAR["manager"] if s["pinned"] for i in s["items"]]
 
 
-def test_every_new_patient_needs_dob_gender_and_place():
+def test_every_new_patient_needs_gender_and_place_but_not_dob():
     client = _login("examopt8", "manager")
     base = {"shop_id": "1", "phone": "9847099911", "name": "Visit New"}
     r = client.post("/visits", data=base)
-    assert r.status_code == 409 and "date of birth, gender and place" in r.text
+    assert r.status_code == 409 and "gender and place" in r.text and "date of birth" not in r.text
     r = client.post("/customers/new", data={"name": "Page New", "phone": "9847099912"})
-    assert r.status_code == 400 and "date of birth" in r.text
+    assert r.status_code == 400 and "gender and place" in r.text
     r = client.post("/api/customers/quick", data={"name": "Popup New", "phone": "9847099913", "place": "Kochi"})
-    assert r.status_code == 409 and "date of birth and gender" in r.text
-    ok = client.post("/visits", data={**base, "birth_date": "02/03/1988", "gender": "m", "place": "Aluva"},
+    assert r.status_code == 409 and "gender" in r.text
+    ok = client.post("/visits", data={**base, "gender": "m", "place": "Aluva"},
                      follow_redirects=False)
     assert ok.status_code == 303, ok.text
     with _db() as db:
         cid = db.execute(select(Customer.id).where(Customer.phone == "9847099911")).scalar_one()
     r = client.post(f"/api/customers/{cid}/patients", data={"name": "Kid", "relation": "child"})
-    assert r.status_code == 409 and "date of birth and gender" in r.text
+    assert r.status_code == 409 and "gender" in r.text
     # a typed customer on a sales order is refused without them, pointing to + New customer
     r = client.post("/orders/new", data={"customer_name": "Typed", "customer_phone": "9847099914",
                                          "lines": '[{"product_id": 1, "qty": 1, "unit_price": 100}]'})

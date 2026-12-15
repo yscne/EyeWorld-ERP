@@ -141,6 +141,10 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("categories", "sort", "INTEGER", "100"),
     ("tax_settings", "hsn_digits", "INTEGER", "4"),
     ("sale_lines", "hsn_code", "VARCHAR(12)", "''"),
+    # 0: lines saved before the price became the MRP keep GST on top
+    ("sale_lines", "incl_tax", "BOOLEAN", "0"),
+    ("sales_order_lines", "incl_tax", "BOOLEAN", "0"),
+    ("quotation_lines", "incl_tax", "BOOLEAN", "0"),
     # salesman, lens consultant, discount limits
     ("approval_requests", "ref", "VARCHAR(64)", "''"),
     ("sales", "consultant_id", "INTEGER", "NULL"),

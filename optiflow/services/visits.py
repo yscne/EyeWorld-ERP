@@ -121,12 +121,11 @@ def _fill_gaps(session: Session, patient: Patient, born, gender: str) -> Patient
 
 
 def check_details(cust: Customer, patient: Patient) -> None:
-    """The eye test needs who the patient is: date of birth, gender and place."""
-    missing = [what for what, ok in (("date of birth", patient.birth_date), ("gender", patient.gender),
+    """The eye test needs who the patient is: gender and place."""
+    missing = [what for what, ok in (("gender", patient.gender),
                                      ("place", (cust.place or "").strip())) if not ok]
     if missing:
-        raise ValueError("enter the patient's " + " and ".join(
-            [", ".join(missing[:-1]), missing[-1]] if len(missing) > 1 else missing))
+        raise ValueError("enter the patient's " + " and ".join(missing))
 
 
 def _open_visit(session: Session, patient: Patient, shop_id: int) -> Visit | None:

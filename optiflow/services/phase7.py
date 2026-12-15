@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .pricing import net_sql
+
 from . import accounting
 from .common import next_number
 from .sync_capture import capture
@@ -126,11 +128,11 @@ def kpi_snapshot(session: Session, days: int = 30) -> dict:
 
     # top products by revenue
     top = session.execute(
-        select(Product.name, func.sum(SaleLine.qty * SaleLine.unit_price).label("rev"))
+        select(Product.name, func.sum(net_sql(SaleLine, discount=False)).label("rev"))
         .join(SaleLine, SaleLine.product_id == Product.id)
         .join(Sale, SaleLine.sale_id == Sale.id)
         .where(Sale.created_at >= since, Sale.status == "completed")  # noqa: E712
-        .group_by(Product.name).order_by(func.sum(SaleLine.qty * SaleLine.unit_price).desc())
+        .group_by(Product.name).order_by(func.sum(net_sql(SaleLine, discount=False)).desc())
         .limit(10)).all()
 
     # stock value aging: value by age band of last move-in
@@ -180,13 +182,13 @@ def margin_by_brand(session: Session, since: datetime | None = None) -> list[dic
     since = since or (datetime.utcnow() - timedelta(days=90))
     rows = session.execute(
         select(Brand.name,
-               func.sum(SaleLine.qty * SaleLine.unit_price).label("rev"),
+               func.sum(net_sql(SaleLine, discount=False)).label("rev"),
                func.sum(SaleLine.qty * SaleLine.unit_cost).label("cost"))
         .join(Product, Product.brand_id == Brand.id)
         .join(SaleLine, SaleLine.product_id == Product.id)
         .join(Sale, SaleLine.sale_id == Sale.id)
         .where(Sale.created_at >= since, Sale.status == "completed")  # noqa: E712
-        .group_by(Brand.name).order_by(func.sum(SaleLine.qty * SaleLine.unit_price).desc())
+        .group_by(Brand.name).order_by(func.sum(net_sql(SaleLine, discount=False)).desc())
     ).all()
     return [{"brand": b, "revenue": round(r or 0, 2), "cost": round(c or 0, 2),
              "margin_pct": round((r - c) / r * 100, 1) if r else 0.0}

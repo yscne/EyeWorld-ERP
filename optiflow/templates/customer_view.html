@@ -39,7 +39,7 @@
       <div class="form-row">
         <div class="field"><label for="ptName">Name *</label><input id="ptName" name="name" maxlength="120" required></div>
         <div class="field"><label for="ptRel">Relation</label><select id="ptRel" name="relation">{% for k, v in relations.items() if k != 'self' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-        <div class="field"><label for="ptDob">Date of birth *</label><input id="ptDob" name="birth_date" type="date" required></div>
+        <div class="field"><label for="ptDob">Date of birth</label><input id="ptDob" name="birth_date" type="date"></div>
         <div class="field"><label for="ptGen">Gender *</label><select id="ptGen" name="gender" required><option value="">— pick —</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>
       </div>
       <button class="btn">Save patient</button>
@@ -118,7 +118,8 @@
       <td class="muted">{{ e.recall_date.strftime('%d/%m/%Y') if e.recall_date else '—' }}</td>
       <td class="nowrap"><a class="btn sm secondary" href="/exams/{{ e.id }}">Open</a>
         {% if can_open(user, '/prescriptions/new') %}<a class="btn sm {{ 'secondary' if e.doctor_id else 'primary' }}" href="/exams/{{ e.id }}/prescribe">{{ 'Prescription' if e.doctor_id else 'Add prescription' }}</a>{% endif %}
-        <a class="btn sm secondary" href="/exams/{{ e.id }}/print" target="_blank">Print</a></td>
+        <a class="btn sm secondary" href="/exams/{{ e.id }}/result" target="_blank" title="Print the eye test result">🖨 Test</a>
+        {% if e.id in prescribed %}<a class="btn sm secondary" href="/exams/{{ e.id }}/print" target="_blank" title="Print the doctor's prescription">🖨 Prescription</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody></table></div>

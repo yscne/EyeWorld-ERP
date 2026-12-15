@@ -59,7 +59,8 @@
     <button class="btn primary">{{ 'Save and send to the shop' if visit and visit.stage in ('test', 'doctor', 'shop') else 'Save prescription' }}</button>
     {% if visit and visit.stage in ('test', 'doctor', 'shop') %}<button class="btn secondary" name="next" value="done">Save, nothing to buy</button>{% endif %}
     {% if can_open(user, '/prescriptions/new') %}<a class="btn ghost" href="/prescriptions/new?customer_id={{ cust.id }}&exam_id={{ exam.id }}" target="_blank" rel="noopener">Write medicines ↗</a>{% endif %}
-    {% if rx and rx.prescribed_at %}<a class="btn ghost" href="/exams/{{ exam.id }}/print" target="_blank" rel="noopener">Print</a>{% endif %}
+    {% if rx and rx.prescribed_at %}<a class="btn ghost" href="/exams/{{ exam.id }}/print" target="_blank" rel="noopener">🖨 Print prescription</a>{% endif %}
+    <a class="btn ghost" href="/exams/{{ exam.id }}/result" target="_blank" rel="noopener">🖨 Print eye test</a>
   </div>
 </form>
 

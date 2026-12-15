@@ -24,11 +24,14 @@ window.Pricing = (function () {
       return s;
     });
   }
-  function amounts(gross, disc, taxRate) {
+  /* incl: the rate is the MRP with GST inside it, so the customer pays just
+     that; without it (lines saved before that rule) GST comes on top */
+  function amounts(gross, disc, taxRate, incl) {
     gross = r2(gross);
     disc = r2(Math.min(Math.max(disc, 0), Math.max(gross, 0)));
-    const net = r2(gross - disc), tax = r2(net * (taxRate || 0));
-    return {gross, disc, net, tax, total: r2(net + tax)};
+    const pay = r2(gross - disc), r = taxRate || 0;
+    const tax = r2(incl ? pay * r / (1 + r) : pay * r), net = incl ? r2(pay - tax) : pay;
+    return {gross, disc, pay, net, tax, total: r2(net + tax)};
   }
   return {lineDiscount, spread, amounts, r2};
 })();

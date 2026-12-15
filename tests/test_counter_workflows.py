@@ -114,7 +114,7 @@ def test_order_form_markup():
     # the lines are a grid in the paper invoice's column order
     head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
     cols = ["Del", "Barcode", "Category", "Brand", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
-            "+Add", "Pd", "Qty", "Rate", "Gross Value", "Disc%", "Disc. Value", "Net Value"]
+            "+Add", "Pd", "Qty", "Rate (MRP)", "Gross Value", "Disc%", "Disc. Value", "Net Value"]
     import re
     assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols
     tpl = r.text[r.text.index('id="lineTpl"'):]
@@ -643,8 +643,8 @@ def test_pos_sale_is_listed_as_a_delivered_sales_order():
         assert (order.status, order.delivery_status) == ("completed", "delivered")
         assert order.note == f"POS sale {sale.number}" and order.shop_id == sale.shop_id
         assert order.total == order.amount_paid == sale.total
-        # the bill discount comes off before GST: subtotal is the taxable value
-        assert order.discount == 10 and order.subtotal == 190
+        # subtotal is the taxable value: 190 paid, 15% GST inside it
+        assert (order.discount, order.subtotal, order.total) == (10, 165.22, 190)
         assert [(l.product_id, l.qty, l.delivered_qty) for l in lines] == [(pid, 2, 2)]
         # the order books nothing: one stock move and one journal entry, both the sale's
         assert len(db.execute(select(StockMove).where(StockMove.product_id == pid,

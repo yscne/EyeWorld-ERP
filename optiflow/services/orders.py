@@ -101,9 +101,10 @@ def order_money(session: Session, order: SalesOrder) -> dict:
 
 def collect_on_order(session: Session, order: SalesOrder, *, amount: float,
                      method: str = "cash", note: str = "",
-                     user_id: int | None = None) -> None:
+                     user_id: int | None = None) -> CustomerAdvance | None:
     """Take money on a sales order. It pays invoices already raised first; the
-    rest is kept as an advance until the goods are delivered."""
+    rest is kept as an advance until the goods are delivered. Returns that
+    advance, or None when invoices took it all."""
     if order.status == "cancelled":
         raise ValueError("this order is cancelled — no payment can be taken on it")
     if method not in COLLECT_METHODS and method != "upi":
@@ -118,7 +119,7 @@ def collect_on_order(session: Session, order: SalesOrder, *, amount: float,
         raise ValueError(f"only {money['due']:.2f} is still due on this order")
     if amount > money["owed"] + 0.009 and not order.customer_id:
         raise ValueError("order has no customer — cannot take an advance")
-    left = amount
+    left, adv = amount, None
     with txn():
         for sale_id, owed in money["dues"].items():
             part = round(min(left, owed), 2)
@@ -127,10 +128,11 @@ def collect_on_order(session: Session, order: SalesOrder, *, amount: float,
                                   method=method, reference=note, user_id=user_id)
                 left = round(left - part, 2)
         if left > 0.009:
-            add_advance(session, shop_id=order.shop_id, customer_id=order.customer_id,
-                        amount=left, method=method,
-                        note=note or f"Part payment on {order.number}",
-                        user_id=user_id, order_id=order.id)
+            adv = add_advance(session, shop_id=order.shop_id, customer_id=order.customer_id,
+                              amount=left, method=method,
+                              note=note or f"Part payment on {order.number}",
+                              user_id=user_id, order_id=order.id)
+    return adv
 
 
 LAB_STAGES = ["ordered", "surfaced", "edged", "fitted", "ready", "delivered"]
@@ -275,18 +277,20 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict]) -> None:
         if p and not look.has_power(p):
             # frames, cases and the like have no eye side or power
             ln = {k: v for k, v in ln.items() if not k.startswith("rx_")}
-        rows.append((ln, p, pid, qty, price, rate, pct, disc))
+        # the rate is the MRP, GST included; lines agreed before that keep GST on top
+        incl = bool(ln.get("incl_tax", True))
+        rows.append((ln, p, pid, qty, price, rate, pct, disc, incl))
     shares = pricing.spread_bill_discount(
         [r[3] * r[4] - r[7] for r in rows], order.discount or 0.0)
     subtotal = tax_total = 0.0
-    for (ln, p, pid, qty, price, rate, pct, disc), share in zip(rows, shares):
-        amt = pricing.amounts(qty, price, disc + share, rate)
+    for (ln, p, pid, qty, price, rate, pct, disc, incl), share in zip(rows, shares):
+        amt = pricing.amounts(qty, price, disc + share, rate, incl)
         session.add(SalesOrderLine(
             order_id=order.id, product_id=pid,
             description=ln.get("description", "") or (p.name if p else ""),
             qty=qty, delivered_qty=0, unit_price=price, discount=amt["disc"],
             disc_pct=round(pct, 2) if pct > 0 and not share else 0.0,
-            tax_rate=rate, line_total=amt["total"],
+            tax_rate=rate, incl_tax=incl, line_total=amt["total"],
             brand=(ln.get("brand", "") or (p.brand.name if p and p.brand else ""))[:60],
             model=(ln.get("model", "") or (p.model if p else ""))[:60],
             colour=(ln.get("colour", "") or (p.colour if p else ""))[:40],
@@ -487,14 +491,13 @@ def order_for_pos_sale(session: Session, sale: Sale,
         subtotal = 0.0
         for ln in lines:
             p = session.get(Product, ln.product_id)
-            rate = ln.tax_rate or 0.0
-            line_sub = (ln.qty or 0.0) * (ln.unit_price or 0.0) - (ln.discount or 0.0)
+            amt = pricing.line_amounts(ln)
             session.add(SalesOrderLine(
                 order_id=order.id, product_id=ln.product_id,
                 description=(p.name if p else "")[:200],
                 qty=ln.qty, delivered_qty=ln.qty, unit_price=ln.unit_price,
-                discount=ln.discount or 0.0, tax_rate=rate,
-                line_total=round(line_sub * (1 + rate), 2),
+                discount=ln.discount or 0.0, tax_rate=ln.tax_rate or 0.0,
+                incl_tax=bool(ln.incl_tax), line_total=amt["total"],
                 brand=(p.brand.name if p and p.brand else "")[:60],
                 model=((p.model if p else "") or "")[:60],
                 colour=((p.colour if p else "") or "")[:40],
@@ -504,7 +507,7 @@ def order_for_pos_sale(session: Session, sale: Sale,
                 rx_eye=ln.rx_eye or "", rx_sph=ln.rx_sph, rx_cyl=ln.rx_cyl,
                 rx_axis=ln.rx_axis, rx_add=ln.rx_add,
             ))
-            subtotal += line_sub
+            subtotal += amt["net"]
         order.subtotal = round(subtotal, 2)
         sale.order_id = order.id
         capture(session, order, "insert", t)
@@ -711,7 +714,7 @@ def deliver_order(session: Session, order_id: int, qtys: dict[int, float],
             pro_disc = round((ln.discount or 0.0) * (q / ln.qty), 2) if ln.qty else 0.0
             items.append({"product_id": ln.product_id, "qty": q,
                           "unit_price": ln.unit_price, "discount": pro_disc,
-                          "tax_rate": ln.tax_rate, "hsn_code": ln.hsn_code,
+                          "tax_rate": ln.tax_rate, "incl_tax": bool(ln.incl_tax), "hsn_code": ln.hsn_code,
                           "rx": {"eye": ln.rx_eye, "sph": ln.rx_sph,
                                  "cyl": ln.rx_cyl, "axis": ln.rx_axis,
                                  "add": ln.rx_add},
@@ -803,14 +806,14 @@ def fixed_lines(session: Session, order: SalesOrder) -> dict[int, str]:
 
 
 def _line_amounts(ln: SalesOrderLine, qty: float, disc: float) -> None:
-    amt = pricing.amounts(qty, ln.unit_price, disc, ln.tax_rate)
+    amt = pricing.amounts(qty, ln.unit_price, disc, ln.tax_rate, bool(ln.incl_tax))
     ln.qty, ln.discount, ln.line_total = qty, amt["disc"], amt["total"]
 
 
 def _retotal(session: Session, order: SalesOrder) -> None:
     sub = tax = 0.0
     for ln in session.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == order.id)).scalars():
-        a = pricing.amounts(ln.qty, ln.unit_price, ln.discount, ln.tax_rate)
+        a = pricing.line_amounts(ln)
         sub, tax = sub + a["net"], tax + a["tax"]
     order.subtotal, order.tax, order.total = round(sub, 2), round(tax, 2), round(sub + tax, 2)
     order.discount = 0.0

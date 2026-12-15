@@ -21,7 +21,7 @@
 </div>
 
 {% if rx %}
-<div class="card"><h3>Prescription <span class="mono">{{ rx.number }}</span> {% if exam %}<a class="btn sm secondary" href="/exams/{{ exam.id }}/print" target="_blank">Print</a> <a class="btn sm ghost" href="/exams/{{ exam.id }}">Full test result</a>{% endif %}</h3>
+<div class="card"><h3>Prescription <span class="mono">{{ rx.number }}</span> {% if exam %}<a class="btn sm secondary" href="/exams/{{ exam.id }}/result" target="_blank">🖨 Eye test</a>{% if rx.prescribed_at %} <a class="btn sm secondary" href="/exams/{{ exam.id }}/print" target="_blank">🖨 Prescription</a>{% endif %} <a class="btn sm ghost" href="/exams/{{ exam.id }}">Full test result</a>{% endif %}</h3>
   <table class="tbl"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th><th>Vision</th><th>Pressure</th></tr></thead><tbody>
     <tr><th>Right</th><td class="mono">{{ shown(rx.right_sphere) }}</td><td class="mono">{{ shown(rx.right_cylinder) }}</td><td class="mono">{{ shown(rx.right_axis) }}</td><td class="mono">{{ shown(rx.right_add) }}</td><td>{{ exam.od_va if exam else '' }}</td><td>{{ exam.od_iop if exam and exam.od_iop is not none else '' }}</td></tr>
     <tr><th>Left</th><td class="mono">{{ shown(rx.left_sphere) }}</td><td class="mono">{{ shown(rx.left_cylinder) }}</td><td class="mono">{{ shown(rx.left_axis) }}</td><td class="mono">{{ shown(rx.left_add) }}</td><td>{{ exam.os_va if exam else '' }}</td><td>{{ exam.os_iop if exam and exam.os_iop is not none else '' }}</td></tr>

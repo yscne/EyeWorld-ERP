@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+{# 80 mm receipt for money taken before the final bill; same paper as receipt.html #}
+<style>
+  @media print {
+    @page { size: auto; margin: 0; }   /* printer's own roll, not the app-wide A4 */
+    html, body { width: 80mm; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+    .content { padding: 0 !important; margin: 0 !important; }
+    .rcpt { box-shadow: none !important; border: 0 !important; margin: 0 !important; padding: 3mm 4mm 6mm !important; width: 72mm !important; max-width: none !important; }
+    .rcpt-tools, .page-title { display: none !important; }
+  }
+</style>
+<div class="rcpt" id="receipt">
+  <header class="rcpt-head">
+    {% if identity.logo %}<img class="rcpt-logo" src="{{ identity.logo }}" alt="">{% endif %}
+    <div class="rcpt-co">{{ identity.name }}</div>
+    {% if shop %}
+    <div class="rcpt-branch">{{ shop.name }}</div>
+    {% if shop.address %}<div class="rcpt-small">{{ shop.address }}</div>{% endif %}
+    {% if shop.phone %}<div class="rcpt-small">Ph: {{ shop.phone }}</div>{% endif %}
+    {% if shop.gstin %}<div class="rcpt-small">GSTIN: {{ shop.gstin }}</div>{% endif %}
+    {% endif %}
+  </header>
+  <div class="rcpt-rule"></div>
+  <div class="rcpt-title">ADVANCE RECEIPT</div>
+  <table class="rcpt-kv">
+    <tr><td>Receipt no</td><td class="r"><b>{{ number }}</b></td></tr>
+    <tr><td>Date</td><td class="r">{{ adv.created_at.strftime('%d/%m/%Y') }}</td></tr>
+    <tr><td>Customer</td><td class="r">{{ customer.name if customer else '—' }}{% if customer and customer.phone %}<br>{{ customer.phone }}{% endif %}</td></tr>
+    {% if patient and patient.mrd_no %}<tr><td>MRD No</td><td class="r">{{ patient.mrd_no }}{% if not customer or patient.name != customer.name %}<br>{{ patient.name }}{% endif %}</td></tr>{% endif %}
+    {% if order %}<tr><td>Order</td><td class="r">{{ order.number }}</td></tr>
+    {% if order.expected_date %}<tr><td>Expected on</td><td class="r">{{ order.expected_date.strftime('%d/%m/%Y') }}</td></tr>{% endif %}{% endif %}
+  </table>
+  {% if items %}
+  <div class="rcpt-rule"></div>
+  <table class="rcpt-lines">
+    <thead><tr><th>Item</th><th class="r">Qty</th></tr></thead>
+    <tbody>{% for name, qty in items %}<tr><td>{{ name }}</td><td class="r">{{ '%g'|format(qty) }}</td></tr>{% endfor %}</tbody>
+  </table>{% endif %}
+  <div class="rcpt-rule"></div>
+  <table class="rcpt-kv">
+    {% if order %}<tr><td>Order total</td><td class="r">{{ '%.2f'|format(order.total) }}</td></tr>
+    {% if before > 0.009 %}<tr><td>Paid earlier</td><td class="r">{{ '%.2f'|format(before) }}</td></tr>{% endif %}{% endif %}
+    <tr class="rcpt-grand"><td>Advance received</td><td class="r">{{ '%.2f'|format(adv.amount) }}</td></tr>
+    {% if adv.method %}<tr><td>Paid by</td><td class="r">{{ adv.method|pay_method }}</td></tr>{% endif %}
+    {% if order %}<tr><td><b>Balance to pay</b></td><td class="r"><b>{{ '%.2f'|format(balance) }}</b></td></tr>{% endif %}
+    {% if adv.refunded > 0.009 %}<tr><td><b>Refunded since</b></td><td class="r"><b>{{ '%.2f'|format(adv.refunded) }}</b></td></tr>{% endif %}
+  </table>
+  <div class="rcpt-words">{{ words }}</div>
+  <div class="rcpt-rule"></div>
+  <div class="rcpt-small" style="text-align:center">This is not the final bill.{% if order %} Please bring this receipt when you collect your order.{% endif %}</div>
+  <div class="rcpt-thanks">Thank you!</div>
+</div>
+<div class="actions rcpt-tools">
+  <button class="btn" onclick="window.print()">Print</button>
+  {% if order %}<a class="btn secondary" href="/orders/{{ order.id }}">← {{ order.number }}</a>
+  {% else %}<a class="btn secondary" href="/advances">← Advances</a>{% endif %}
+</div>
+{% endblock %}

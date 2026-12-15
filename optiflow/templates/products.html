@@ -1,11 +1,33 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
+{% if added %}<p class="alert ok" role="status"><b>{{ added.name }}</b> added, item no. <b class="mono">{{ added.item_no }}</b>.
+  <a class="btn sm secondary" href="/products/{{ added.id }}/edit">Open it</a></p>{% endif %}
+<form method="post" action="/products" class="card" autocomplete="off">
+  <h3>Add a new product</h3>
+  <div class="form-row">
+    <div class="field grow"><label for="pName">Product name *</label><input id="pName" name="product_name" maxlength="160" required autocomplete="off"{% if added %} autofocus{% endif %} placeholder="e.g. Ray-Ban RB2140 black"></div>
+    <div class="field"><label for="pCat">Category *</label>
+      <select id="pCat" name="category_id" required><option value="">Choose…</option>{% for c in look.active if c.kind %}<option value="{{ c.id }}">{{ c.name }}{% if look.tax(c) is not none %} · GST {{ '%g'|format(look.tax(c) * 100) }}%{% endif %}</option>{% endfor %}</select></div>
+    <div class="field"><label for="pBrand">Manufacturer</label><input id="pBrand" name="brand" list="brandList" autocomplete="off" placeholder="pick or type new">
+      <datalist id="brandList">{% for b in brands %}<option value="{{ b.name }}">{% endfor %}</datalist></div>
+    <div class="field"><label for="pCost">Cost</label><input id="pCost" name="cost" type="number" step="0.01" value="0" min="0"></div>
+    <div class="field"><label for="pMrp">MRP (GST included)</label><input id="pMrp" name="price" type="number" step="0.01" value="0" min="0"></div>
+  </div>
+  <div class="form-row">
+    <div class="field"><label for="pBar">Maker's barcode <span class="muted">(optional)</span></label><input id="pBar" name="barcode" autocomplete="off" placeholder="code on the box"></div>
+    <div class="field"><label for="pSku">SKU <span class="muted">(blank = item number)</span></label><input id="pSku" name="sku" autocomplete="off" placeholder="auto"></div>
+    <div class="field"><label for="pSer">Serial-tracked</label><select id="pSer" name="track_serial"><option value="">no</option><option value="on">yes</option></select></div>
+    <div class="field"><label>&nbsp;</label><button class="btn primary">Add product</button></div>
+  </div>
+</form>
 <p class="muted small">Every item carries a unique SKU across the whole network. Click
 "Edit" to change description, cost, tax or the minimum stock level; use "Update price"
 for quick price/cost changes (both are captured to the sync ledger).</p>
 <div class="card">
-<table class="tbl"><thead><tr><th></th><th>Item no.</th><th>SKU</th><th>Name</th><th>Category</th><th>HSN</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
+<div class="lbl-row"><h3 class="mb0">Products already added <span class="sub muted" id="pCount">{{ rows|length }}</span></h3>
+  <input id="pFind" type="search" autocomplete="off" placeholder="Find by name, SKU, item no. or category" aria-label="Find a product" style="max-width:320px"></div>
+<table class="tbl mt" id="pList"><thead><tr><th></th><th>Item no.</th><th>SKU</th><th>Product name</th><th>Category</th><th>HSN</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">MRP</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
 {% for p in rows %}
 <tr>
   <td><img class="pimg-thumb" src="{{ pimg(p.sku, p.kind) }}" alt="{{ p.name }}"></td>
@@ -28,23 +50,9 @@ for quick price/cost changes (both are captured to the sync ledger).</p>
     <button class="btn sm ghost" onclick='open3d({{ p.id }}, {{ p.name | tojson }})'>◈ 3D</button>
     {% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="12" class="empty">No products yet — add your first one below.</td></tr>
+{% else %}<tr><td colspan="13" class="empty">No products yet. Add the first one above.</td></tr>
 {% endfor %}
 </tbody></table>
-<h3 class="mt">Add product</h3>
-<form method="post" action="/products" class="form-row">
-  <div class="field"><label>Maker's barcode <span class="muted">(optional)</span></label><input name="barcode" autocomplete="off" placeholder="code on the box"></div>
-  <div class="field"><label>SKU <span class="muted">(blank = item number)</span></label><input name="sku" placeholder="auto"></div>
-  <div class="field"><label>Name *</label><input name="name" required></div>
-  <div class="field"><label>Manufacturer</label><input name="brand" list="brandList" autocomplete="off" placeholder="pick or type new">
-    <datalist id="brandList">{% for b in brands %}<option value="{{ b.name }}">{% endfor %}</datalist></div>
-  <div class="field"><label>Category *</label>
-    <select name="category_id" required><option value="">Choose…</option>{% for c in look.active if c.kind %}<option value="{{ c.id }}">{{ c.name }}{% if look.tax(c) is not none %} · GST {{ '%g'|format(look.tax(c) * 100) }}%{% endif %}</option>{% endfor %}</select></div>
-  <div class="field"><label>Cost</label><input name="cost" type="number" step="0.01" value="0" min="0"></div>
-  <div class="field"><label>Price</label><input name="price" type="number" step="0.01" value="0" min="0"></div>
-  <div class="field"><label>Serial-tracked</label><select name="track_serial"><option value="">no</option><option value="on">yes</option></select></div>
-  <div class="field"><label>&nbsp;</label><button class="btn">Add</button></div>
-</form>
 </div>
 
 <div id="modal3d" style="display:none;position:fixed;inset:0;background:rgba(15,20,30,.55);z-index:1000;align-items:center;justify-content:center" onclick="if(event.target===this)close3d()">
@@ -57,6 +65,18 @@ for quick price/cost changes (both are captured to the sync ledger).</p>
   </div>
 </div>
 <script>
+/* a scanner's Enter in the barcode box must not save a half-filled product */
+document.getElementById('pBar').addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+(function () {
+  const rows = [...document.querySelectorAll('#pList tbody tr')].filter(r => r.cells.length > 1);
+  const text = rows.map(r => [1, 2, 3, 4].map(i => r.cells[i].textContent).join(' ').toLowerCase());
+  document.getElementById('pFind').addEventListener('input', e => {
+    const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0;
+    rows.forEach((r, i) => { r.hidden = !words.every(w => text[i].includes(w)); if (!r.hidden) n++; });
+    document.getElementById('pCount').textContent = words.length ? `${n} of ${rows.length}` : rows.length;
+  });
+})();
 function open3d(id, name) {
   document.getElementById('modal3dTitle').textContent = '3D preview — ' + name;
   document.getElementById('modal3dFrame').src = 'try3d?product=' + id;

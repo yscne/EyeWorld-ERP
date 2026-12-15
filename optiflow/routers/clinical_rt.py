@@ -284,6 +284,23 @@ def exam_view(exam_id: int, request: Request, user=Depends(auth.require_user),
     })
 
 
+@router.get("/exams/{exam_id}/result")
+def exam_result_print(exam_id: int, request: Request, user=Depends(auth.require_user),
+                      db: Session = Depends(get_main_session)):
+    """The eye test result as measured; /print is the doctor's prescription."""
+    exam = db.get(EyeExam, exam_id)
+    if not exam:
+        raise HTTPException(404)
+    cust = db.get(Customer, exam.customer_id)
+    patient = db.get(Patient, exam.patient_id) if exam.patient_id else None
+    born = patient.birth_date if patient else (cust.birth_date if cust else None)
+    return render(request, "exam_print.html", {
+        "user": user, "exam": exam, "cust": cust, "patient": patient,
+        "age": cust_svc.age_years(born, exam.exam_date), "genders": cust_svc.GENDERS,
+        "optom": db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None,
+        "shop": db.get(Shop, exam.shop_id), "page_title": "Eye test result"})
+
+
 @router.get("/exams/{exam_id}/print")
 def exam_print(exam_id: int, request: Request, user=Depends(auth.require_user),
                db: Session = Depends(get_main_session)):
@@ -295,7 +312,13 @@ def exam_print(exam_id: int, request: Request, user=Depends(auth.require_user),
     doc_id = (rx.doctor_id if rx and rx.doctor_id else None) or exam.doctor_id
     doctor = db.get(Doctor, doc_id) if doc_id else None
     optom = db.get(Doctor, exam.optometrist_id) if exam.optometrist_id else None
+    # medicines the doctor wrote on the same test go on the same sheet
+    medicines = db.execute(select(MedicalPrescriptionLine).join(
+        MedicalPrescription, MedicalPrescription.id == MedicalPrescriptionLine.prescription_id)
+        .where(MedicalPrescription.exam_id == exam.id)
+        .order_by(MedicalPrescription.id, MedicalPrescriptionLine.seq)).scalars().all()
     return render(request, "rx_print.html", {
+        "medicines": medicines, "genders": cust_svc.GENDERS,
         "user": user, "exam": exam, "cust": cust, "doctor": doctor,
         "optom": optom,
         "rx": clinical.prescription_of(db, exam.id),

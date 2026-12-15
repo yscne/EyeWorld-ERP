@@ -22,15 +22,16 @@
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
         <td class="num">{{ "%.2f"|format(l.price) }}</td>
         <td class="num">{{ "%.0f%%"|format(l.tax_rate * 100) if l.tax_rate and l.tax_rate <= 1 else (l.tax_rate or 0) }}</td>
-        <td class="num">{{ "%.2f"|format((l.qty * l.price - (l.discount or 0)) * (1 + (l.tax_rate or 0))) }}</td></tr>
+        <td class="num">{{ "%.2f"|format((l.qty * l.price - (l.discount or 0)) * (1 if l.incl_tax else 1 + (l.tax_rate or 0))) }}</td></tr>
       {% endfor %}
     </tbody>
     <tfoot>
-      <tr><td colspan="5" class="num">Subtotal</td><td class="num">{{ "%.2f"|format(q.subtotal or 0) }}</td></tr>
-      <tr><td colspan="5" class="num">Tax</td><td class="num">{{ "%.2f"|format(q.tax or 0) }}</td></tr>
+      <tr><td colspan="5" class="num">Taxable value</td><td class="num">{{ "%.2f"|format(q.subtotal or 0) }}</td></tr>
+      <tr><td colspan="5" class="num">GST</td><td class="num">{{ "%.2f"|format(q.tax or 0) }}</td></tr>
       <tr class="grand"><td colspan="5" class="num"><b>TOTAL</b></td><td class="num"><b>{{ q.total|inr }}</b></td></tr>
     </tfoot>
   </table>
+  {% if lines|selectattr("incl_tax")|list %}<p class="muted small">Rates are MRP and include GST.</p>{% endif %}
   <p class="muted small mt">This quotation is not a tax invoice. To convert it into an order,
   open it and choose "Convert to order".</p>
   <div class="mt" style="display:flex;gap:120px;padding-top:40px">

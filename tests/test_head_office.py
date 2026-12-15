@@ -80,9 +80,9 @@ def test_new_customer_is_added_from_the_order_screen_with_its_patients():
     future = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%d")
     assert client.post("/api/customers/quick", data={
         "phone": "9747055599", "name": "Later", "birth_date": future, "gender": "m", "place": "Kochi"}).status_code == 409
-    # a new patient needs a date of birth, gender and place
+    # a new patient needs a gender and place
     missing = client.post("/api/customers/quick", data={"phone": "9747055598", "name": "No Details"})
-    assert missing.status_code == 409 and "date of birth, gender and place" in missing.json()["detail"]
+    assert missing.status_code == 409 and "gender and place" in missing.json()["detail"]
 
     kid = client.post(f"/api/customers/{c['id']}/patients", data={
         "name": "Anvi Rahul", "relation": "child", "birth_date": "2018-06-01", "gender": "f"}).json()

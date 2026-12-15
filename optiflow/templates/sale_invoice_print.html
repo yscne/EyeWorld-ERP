@@ -74,7 +74,7 @@
     <table class="pi-kv pi-sum">
         <tr><td class="pi-label">Total Units</td><td class="num">{{ '%g'|format(rows|sum(attribute='l.qty')) }}</td></tr>
         <tr><td class="pi-label">Gross Value</td><td class="num">{{ gross | money }}</td></tr>
-        <tr><td class="pi-label">Discount Value</td><td class="num">{{ ([gross - sale.subtotal, 0]|max) | money }}</td></tr>
+        <tr><td class="pi-label">Discount Value</td><td class="num">{{ disc_total | money }}</td></tr>
         <tr><td class="pi-label">Taxable Value</td><td class="num">{{ (sale.subtotal) | money }}</td></tr>
         {% if gst.intra %}<tr><td class="pi-label">CGST</td><td class="num">{{ gst.cgst | money }}</td></tr>
         <tr><td class="pi-label">SGST</td><td class="num">{{ gst.sgst | money }}</td></tr>
@@ -84,6 +84,7 @@
         <tr><td class="pi-label">Balance</td><td class="num">{{ (sale.total - paid_amount) | money }}</td></tr>
     </table>
     <div class="pi-note">
+      {% if rows|selectattr("l.incl_tax")|list %}<div class="pi-sub">Rates are MRP and include GST.</div>{% endif %}
       {% if total_words %}<div>{{ total_words }}</div>{% endif %}
       <div class="pi-sub">{% for p in payments %}<span>{{ p.method|pay_method|upper }} {{ (p.amount) | money }}</span> {% endfor %}</div>
     </div>

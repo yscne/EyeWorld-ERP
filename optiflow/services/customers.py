@@ -73,7 +73,7 @@ def find_or_create(db: Session, *, name: str, phone: str, place: str = "",
     if not digits:
         raise ValueError("a new customer needs their phone number")
     try:
-        need_details(birth_date=birth_date, gender=gender, place=place)
+        need_details(gender=gender, place=place)
     except ValueError as e:
         raise ValueError(f"{digits} is not on file yet: use “+ New customer” to add them. ({e})")
     return quick_create(db, phone=digits, name=name or f"Walk-in {digits[-4:]}", birth_date=birth_date,
@@ -170,14 +170,13 @@ def known_places(db: Session, limit: int = 300) -> list[str]:
                            .order_by(func.count().desc()).limit(limit)).scalars())
 
 
-def need_details(*, birth_date=None, gender: str = "", place: str | None = None) -> None:
-    """A new patient needs a date of birth and gender, and their account a
-    place (place=None when the account already has one or it is not asked)."""
-    missing = [what for what, ok in (("date of birth", birth_date), ("gender", gender in GENDERS and gender),
+def need_details(*, gender: str = "", place: str | None = None) -> None:
+    """A new patient needs a gender, and their account a place (place=None when
+    the account already has one or it is not asked). Date of birth is optional."""
+    missing = [what for what, ok in (("gender", gender in GENDERS and gender),
                                      ("place", place is None or str(place).strip())) if not ok]
     if missing:
-        raise ValueError("enter the patient's " + (" and ".join([", ".join(missing[:-1]), missing[-1]])
-                                                   if len(missing) > 1 else missing[0]))
+        raise ValueError("enter the patient's " + " and ".join(missing))
 
 
 def add_patient(db: Session, cust: Customer, *, name: str, relation: str = "other",
@@ -188,7 +187,7 @@ def add_patient(db: Session, cust: Customer, *, name: str, relation: str = "othe
     if not name:
         raise ValueError("enter the patient's name")
     if required:
-        need_details(birth_date=birth_date, gender=gender)
+        need_details(gender=gender)
     relation = relation if relation in RELATIONS else "other"
     if relation == "self":
         if any(p.relation == "self" for p in patients_of(db, cust.id)):
@@ -232,8 +231,8 @@ def quick_create(db: Session, *, phone: str, name: str, birth_date: datetime | N
                  gender: str = "", place: str = "", email: str = "", holder_is_patient: bool = True) -> Customer:
     """New account typed in from a sales screen, with its holder as a patient.
     Refuses a phone number that is already on file. holder_is_patient=False
-    when the account is opened for someone else on it (the holder's own date of
-    birth and gender are then not asked)."""
+    when the account is opened for someone else on it (the holder's own gender
+    is then not asked)."""
     from .india import state_for_place
     name = _clean_name(name)
     digits = digits_of(phone)
@@ -248,7 +247,7 @@ def quick_create(db: Session, *, phone: str, name: str, birth_date: datetime | N
         raise ValueError("date of birth cannot be in the future")
     place = " ".join(str(place or "").split())[:80]
     if holder_is_patient:
-        need_details(birth_date=birth_date, gender=gender, place=place)
+        need_details(gender=gender, place=place)
     elif not place:
         raise ValueError("enter the place")
     cust = Customer(name=name, phone=digits, birth_date=birth_date,

@@ -108,14 +108,15 @@ def split_gst(tax_amount: float, seller_state: str, buyer_state: str) -> dict:
 def hsn_summary(lines, intra: bool, hsn_of=None) -> list[dict]:
     """Taxable value and GST per HSN/SAC code and rate, as a tax invoice lists
     them. lines: sale lines (the discount already includes the bill's)."""
+    from . import pricing
     rows: dict[tuple, dict] = {}
     for ln in lines:
         code = (getattr(ln, "hsn_code", "") or (hsn_of(ln) if hsn_of else "")) or "—"
         rate = ln.tax_rate or 0.0
-        net = round((ln.qty or 0) * (ln.unit_price or 0) - (ln.discount or 0), 2)
+        amt = pricing.line_amounts(ln)
         row = rows.setdefault((code, rate), {"hsn": code, "rate": rate, "taxable": 0.0, "tax": 0.0})
-        row["taxable"] = round(row["taxable"] + net, 2)
-        row["tax"] = round(row["tax"] + round(net * rate, 2), 2)
+        row["taxable"] = round(row["taxable"] + amt["net"], 2)
+        row["tax"] = round(row["tax"] + amt["tax"], 2)
     for row in rows.values():
         row.update(split_gst(row["tax"], "x", "x" if intra else "y"))
     return sorted(rows.values(), key=lambda r: (r["hsn"], r["rate"]))

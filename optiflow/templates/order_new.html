@@ -65,7 +65,7 @@
         <th class="c-del">Del</th><th class="c-code">Barcode</th><th class="c-cat">Category</th><th class="c-brand">Brand</th>
         <th class="c-prod">Particulars</th><th class="c-eye">Left/Right</th>
         <th class="c-rx">Sph</th><th class="c-rx">Cyl</th><th class="c-rx">Axis</th><th class="c-rx">+Add</th><th class="c-rx">Pd</th>
-        <th class="c-qty">Qty</th><th class="c-money">Rate</th><th class="c-money">Gross Value</th>
+        <th class="c-qty">Qty</th><th class="c-money" title="The MRP. GST is already in it.">Rate (MRP)</th><th class="c-money">Gross Value</th>
         <th class="c-pct">Disc%</th><th class="c-money">Disc. Value</th><th class="c-money">Net Value</th>
       </tr></thead>
     </table>
@@ -82,8 +82,8 @@
         <div class="row"><span>Gross</span><span class="mono" id="tGross">0.00</span></div>
         <div class="row"><span>Discount</span><span class="mono" id="tDisc">0.00</span></div>
         <div class="row"><span>Taxable value</span><span class="mono" id="tSub">0.00</span></div>
-        <div class="row"><span>CGST</span><span class="mono" id="tCgst">0.00</span></div>
-        <div class="row"><span>SGST</span><span class="mono" id="tSgst">0.00</span></div>
+        <div class="row"><span id="lCgst">CGST</span><span class="mono" id="tCgst">0.00</span></div>
+        <div class="row"><span id="lSgst">SGST</span><span class="mono" id="tSgst">0.00</span></div>
         <div class="row grand"><span>Total</span><span class="mono" id="tTotal">0.00</span></div>
         <div class="so-limit small" id="limitNote" role="status" hidden></div>
         <button class="btn primary block" id="createBtn">{{ 'Save changes' if edit_order else 'Create Order' }}</button>
@@ -117,7 +117,7 @@
   </tbody>
 </template>
 
-<script src="/static/pricing.js?v=1"></script>
+<script src="/static/pricing.js?v=2"></script>
 <script>
 (function () {
   const PRODS = {{ prods | tojson }};
@@ -291,7 +291,7 @@
     return form;
   }
   const TODAY = {{ today | tojson }};
-  const dobField = '<div class="field"><label for="mDob">Date of birth *</label><input id="mDob" name="birth_date" type="date" max="' + TODAY + '" required></div>';
+  const dobField = '<div class="field"><label for="mDob">Date of birth</label><input id="mDob" name="birth_date" type="date" max="' + TODAY + '"></div>';
   const genderField = '<div class="field"><label for="mGen">Gender *</label><select id="mGen" name="gender" required><option value="">— pick —</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>';
   function newCustomer() {
     const f = modal('New customer',
@@ -310,7 +310,7 @@
     f.phone.value = phone.value.trim();
     f.name.value = cname.value.trim();
     f.place.value = place.value.trim();
-    (f.name.value ? f.birth_date : f.name).focus();
+    (f.name.value ? f.gender : f.name).focus();
   }
   $('newPopBtn').addEventListener('click', newCustomer);
   let popDismissed = '';
@@ -499,7 +499,7 @@
     const node = $('lineTpl').content.firstElementChild.cloneNode(true);
     const f = {};
     node.querySelectorAll('[data-f]').forEach(i => { f[i.dataset.f] = i; });
-    const line = {node, f, p: null, tax: null, desc: '', force: false, keep: null};
+    const line = {node, f, p: null, tax: null, incl: true, desc: '', force: false, keep: null};
     const err = node.querySelector('.so-err'), errRow = node.querySelector('.so-err-row');
     line.err = msg => { showErr(err, msg); errRow.hidden = !msg; };
     /* only lenses have a side and a power; a frame's boxes are closed */
@@ -536,7 +536,7 @@
       cell.textContent = cell.title = b;
     };
     line.set = p => {
-      line.p = p; line.tax = null; line.desc = ''; line.keep = null;
+      line.p = p; line.tax = null; line.incl = true; line.desc = ''; line.keep = null;
       line.showBrand();
       line.err('');
       f.product.value = f.product.title = label(p);
@@ -624,6 +624,7 @@
         line.desc = pre.description || '';
         f.price.value = pre.unit_price;
         line.tax = pre.tax_rate;
+        line.incl = pre.incl_tax !== false;   // a line saved before rates were MRP keeps GST on top
         if (pre.barcode) f.barcode.value = pre.barcode;
         // an edited order keeps the brand/model/colour/size it was saved with
         if (pre.keep) { line.keep = pre.keep; line.showBrand(); }
@@ -648,9 +649,9 @@
     let gross = 0, disc = 0, sub = 0, tax = 0;
     lines.forEach(l => {
       const rate = l.p ? (l.tax === null || l.tax === undefined ? l.p.tax : l.tax) : 0;
-      const a = Pricing.amounts(l.gross(), +l.f.disc.value || 0, rate);
+      const a = Pricing.amounts(l.gross(), +l.f.disc.value || 0, rate, l.incl);
       l.node.querySelector('.so-gross').textContent = l.p ? money(a.gross) : '';
-      l.node.querySelector('.so-net').textContent = l.p ? money(a.net) : '';
+      l.node.querySelector('.so-net').textContent = l.p ? money(a.pay) : '';
       gross += a.gross; disc += a.disc; sub += a.net; tax += a.tax;
     });
     const cg = Math.round(tax * 50) / 100;
@@ -660,6 +661,9 @@
     $('tCgst').textContent = money(cg);
     $('tSgst').textContent = money(tax - cg);
     $('tTotal').textContent = money(sub + tax);
+    const inside = !lines.some(l => l.p && !l.incl);
+    $('lCgst').textContent = 'CGST' + (inside ? ' (in the rate)' : '');
+    $('lSgst').textContent = 'SGST' + (inside ? ' (in the rate)' : '');
     limitNote();
   }
   /* the server decides; this only tells the salesperson beforehand */
@@ -704,7 +708,7 @@
     $('linesField').value = JSON.stringify(used.map(l => {
       const f = l.f;
       const row = Object.assign({}, l.keep || {}, {product_id: l.p.id, description: l.desc, qty: +f.qty.value,
-        unit_price: +f.price.value, discount: +f.disc.value, disc_pct: l.pctMode ? +f.pct.value || 0 : 0,
+        unit_price: +f.price.value, incl_tax: l.incl, discount: +f.disc.value, disc_pct: l.pctMode ? +f.pct.value || 0 : 0,
         barcode: f.barcode.value.trim(), force_order: l.force,
         rx_eye: f.eye.value, rx_sph: num(f.sph), rx_cyl: num(f.cyl), rx_axis: num(f.axis), rx_add: num(f.add),
         rx_pd: f.pd.value.trim()});

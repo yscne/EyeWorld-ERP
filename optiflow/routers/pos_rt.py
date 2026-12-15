@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import Brand, Customer, Freelancer, Payment, Product, Sale, SaleLine, SalesOrder, Serial, Shift, Shop, Staff, StockMove
-from ..services import customers as cust_svc, discounts
+from ..services import customers as cust_svc, discounts, pricing
 from ..services import sales as sales_svc
 from ..services.accounting import current_shift
 from ..web import (render, redirect, parse_lines_json, selling_shops,
@@ -276,9 +276,7 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
         "user": user, "sale": sale, "lines": lines, "payments": pays,
         "customer": customer, "orig_sale": orig_sale, "pname_map": pname_map,
         "shop": shop,
-        # discount = everything between the price list and the taxable value
-        # (line discounts plus the bill discount, old sales included)
-        "gross": gross, "disc_total": round(max(gross - (sale.subtotal or 0), 0), 2),
+        "gross": gross, "disc_total": pricing.discount_given(lines, sale.subtotal),
         "gst": gst, "hsn_of": hsn_of, "hsn_rows": hsn_summary(lines, gst["intra"], lambda l: hsn_of[l.id]),
         **_bill_people(db, sale),
         # what advances covered is neither a payment here nor still owed
@@ -324,6 +322,7 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
         "hsn_rows": hsn_summary(lines, gst["intra"], lambda l: hsn_of[l.id]),
         **_bill_people(db, sale),
         "gross": round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2),
+        "disc_total": pricing.discount_given(lines, sale.subtotal),
         "page_title": f"Tax Invoice {sale.number}",
     })
 

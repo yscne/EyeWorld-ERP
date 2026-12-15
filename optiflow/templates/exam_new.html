@@ -25,7 +25,7 @@
       <div class="field"><label for="xRel">Patient is</label>
         <select id="xRel" name="relation">{% for k, v in relations.items() %}<option value="{{ k }}">{{ 'The account holder' if k == 'self' else v }}</option>{% endfor %}</select></div>
       <div class="field"><label for="xPatient">Patient name *</label><input id="xPatient" name="patient_name" maxlength="120" required autocapitalize="words"></div>
-      <div class="field"><label for="xDob">Date of birth *</label><input id="xDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10" required></div>
+      <div class="field"><label for="xDob">Date of birth</label><input id="xDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
       <div class="field x-age"><label for="xAge">Age</label><input id="xAge" type="number" min="0" max="120" inputmode="numeric" title="Typing the age fills an approximate date of birth"></div>
     </div>
     <div class="form-row">
@@ -243,7 +243,7 @@
     lock(true);
     showFound(`On file: ${p.name}${p.mrd ? ' · ' + p.mrd : ''}${p.age != null ? ' · ' + p.age + ' yrs' : ''}`, true);
     /* the first box still to fill */
-    const gap = [!p.dob && $('xDob'), !p.gender && form.querySelector('[name=gender]'), !p.place && $('xPlace')].find(Boolean);
+    const gap = [!p.gender && form.querySelector('[name=gender]'), !p.place && $('xPlace')].find(Boolean);
     (gap || (optom.value ? $('xods') : optom)).focus();
     lastTest(p.id);
   }

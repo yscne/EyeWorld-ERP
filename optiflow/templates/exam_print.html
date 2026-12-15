@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Eye test result — {{ patient.name if patient else (cust.name if cust else '') }}</title>
+<style>
+  @page { margin: 16mm; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; margin: 0; }
+  .head { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid #0284c7; padding-bottom: 12px; }
+  .head img { height: 46px; }
+  .head h1 { font-size: 22px; margin: 0; color: #0369a1; }
+  .head .tag { font-size: 11px; color: #64748b; }
+  .meta { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 13px; }
+  h2 { margin: 24px 0 6px; font-size: 14px; letter-spacing: 1px; color: #0369a1; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 13px; text-align: left; }
+  th { background: #e0f2fe; color: #075985; }
+  td.mono { font-family: Consolas, monospace; }
+  .line { font-size: 13px; margin: 8px 0 0; }
+  .sign { margin-top: 64px; border-top: 1px solid #94a3b8; width: 260px; padding-top: 6px; font-size: 13px; }
+  .small { font-size: 11px; }
+  .foot { margin-top: 26px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+  @media screen { body { padding: 22px; max-width: 900px; } }
+  @media print { .noprint { display: none; } }
+</style>
+</head>
+<body>
+{% macro pw(v) %}{{ '%+.2f'|format(v) if v is not none else '—' }}{% endmacro %}
+{% macro n(v, unit='') %}{{ '%g'|format(v) ~ unit if v is not none else '—' }}{% endmacro %}
+<div class="noprint" style="margin-bottom:14px"><button onclick="window.print()">🖨 Print</button></div>
+<div class="head">
+  <img src="{{ identity.logo }}" alt="{{ identity.name }}">
+  <div>
+    <h1>{{ identity.name }}</h1>
+    <div class="tag">{% if shop %}{{ shop.name }}{% if shop.address %}, {{ shop.address }}{% endif %}{% if shop.phone %} · Ph: {{ shop.phone }}{% endif %}{% endif %}</div>
+  </div>
+</div>
+<div class="meta">
+  <span><b>Patient:</b> {{ patient.name if patient else (cust.name if cust else '—') }}</span>
+  {% if patient and patient.mrd_no %}<span><b>MRD:</b> {{ patient.mrd_no }}</span>{% endif %}
+  {% if age is not none %}<span><b>Age:</b> {{ age }} yrs</span>{% endif %}
+  {% if patient and patient.gender %}<span><b>Gender:</b> {{ genders[patient.gender] }}</span>{% endif %}
+  {% if cust and cust.phone %}<span><b>Phone:</b> {{ cust.phone }}</span>{% endif %}
+  <span><b>Test date:</b> {{ exam.exam_date|dmy }}</span>
+</div>
+
+<h2>EYE TEST RESULT</h2>
+<table>
+  <tr><th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th><th>Prism</th><th>Vision</th><th>Pressure</th></tr>
+  {% for eye, name in (('od', 'Right (OD)'), ('os', 'Left (OS)')) %}
+  <tr><td><b>{{ name }}</b></td>
+    <td class="mono">{{ pw(exam[eye ~ '_sphere']) }}</td><td class="mono">{{ pw(exam[eye ~ '_cylinder']) }}</td>
+    <td class="mono">{{ n(exam[eye ~ '_axis'], '°') }}</td><td class="mono">{{ pw(exam[eye ~ '_add']) }}</td>
+    <td>{{ exam[eye ~ '_prism'] or '—' }}</td><td>{{ exam[eye ~ '_va'] or '—' }}</td>
+    <td>{{ n(exam[eye ~ '_iop'], ' mmHg') }}</td></tr>
+  {% endfor %}
+</table>
+<p class="line"><b>PD:</b> {{ n(exam.pd_distance, ' mm') }}
+  {% if exam.pd_near is not none %}&nbsp;·&nbsp; <b>Near PD:</b> {{ n(exam.pd_near, ' mm') }}{% endif %}
+  {% if exam.od_seg_height is not none or exam.os_seg_height is not none %}&nbsp;·&nbsp; <b>Seg heights:</b> {{ n(exam.od_seg_height) }} / {{ n(exam.os_seg_height) }}{% endif %}
+  {% if exam.colour_vision and exam.colour_vision != 'normal' %}&nbsp;·&nbsp; <b>Colour vision:</b> {{ exam.colour_vision|replace('_', ' ') }}{% endif %}</p>
+{% for label, text in (('Front of the eye', exam.anterior_seg), ('Retina', exam.fundus), ('Both eyes together', exam.binocular_notes)) if text %}
+<p class="line"><b>{{ label }}:</b> {{ text }}</p>{% endfor %}
+
+<div class="sign">{{ optom.name if optom else '' }}<br><span class="small">Optometrist</span></div>
+<div class="foot">These are the readings measured at the test. The doctor's prescription is given separately.
+  {% if exam.recall_date %}Next eye test: <b>{{ exam.recall_date|dmy }}</b>.{% endif %}</div>
+</body>
+</html>

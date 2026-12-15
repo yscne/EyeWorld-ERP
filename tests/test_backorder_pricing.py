@@ -41,8 +41,10 @@ def _draft(order_id: int) -> PurchaseOrder | None:
 def test_discount_comes_off_before_gst():
     disc = pricing.line_discount(1, 7000, 10, None)
     assert disc == 700
-    a = pricing.amounts(1, 7000, disc, 0.05)
-    assert (a["net"], a["tax"], a["total"]) == (6300, 315, 6615)   # not 350 tax on 7000
+    a = pricing.amounts(1, 7000, disc, 0.05, True)                 # the MRP includes GST
+    assert (a["net"], a["tax"], a["total"]) == (6000, 300, 6300)
+    a = pricing.amounts(1, 7000, disc, 0.05, False)                # saved before that rule: on top
+    assert (a["net"], a["tax"], a["total"]) == (6300, 315, 6615)
     assert pricing.line_discount(1, 100, 0, 250) == 100              # never more than the line
     shares = pricing.spread_bill_discount([599, 6300, 0], 100)
     assert sum(shares) == 100 and shares[2] == 0 and shares[1] > shares[0]
@@ -57,7 +59,7 @@ def test_sales_order_line_percent_discount_lowers_the_tax():
         order = db.get(SalesOrder, o.id)
         (ln,) = db.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == o.id)).scalars()
         assert (ln.discount, ln.disc_pct, ln.rx_pd) == (700, 10, "63")
-        assert (order.subtotal, order.tax, order.total) == (6300, 315, 6615)
+        assert (order.subtotal, order.tax, order.total) == (6000, 300, 6300)   # GST is inside the MRP
 
 
 def test_pos_bill_discount_lowers_the_gst_and_receipt_matches():
@@ -67,11 +69,11 @@ def test_pos_bill_discount_lowers_the_gst_and_receipt_matches():
     with get_sessionmaker("main")() as db:
         from optiflow.models import Sale
         s = db.get(Sale, sale.id)
-        assert (s.subtotal, s.tax, s.total) == (180, 9, 189)   # 5% of 180, not of 200
+        assert (s.subtotal, s.tax, s.total) == (171.43, 8.57, 180)   # the GST inside 180, not 200
         order = db.get(SalesOrder, s.order_id)
         assert order.total == s.total and order.tax == s.tax
     text = re.sub(r"<[^>]+>", " ", client.get(f"/pos/receipt/{sale.id}").text)
-    assert re.search(r"Taxable value\s+180\.00", text) and re.search(r"CGST\s+4\.50", text)
+    assert re.search(r"Taxable value\s+171\.43", text) and re.search(r"CGST\s+4\.2[89]", text)
     assert "Only Only" not in text and "Rupees One Hundred" not in text.split("Rupees", 1)[0]
 
 
@@ -84,7 +86,7 @@ def test_full_refund_of_a_discounted_sale_returns_what_was_paid():
     with get_sessionmaker("main")() as db:
         from optiflow.models import Sale
         ref = db.execute(select(Sale).where(Sale.ref_sale_id == sale.id)).scalar_one()
-        assert ref.total == db.get(Sale, sale.id).total == 189
+        assert ref.total == db.get(Sale, sale.id).total == 180
 
 
 # -------------------------------------------------------------- back orders
@@ -170,7 +172,7 @@ def test_edit_order_until_head_office_acts():
         assert r.status_code == 303, r.text
         with get_sessionmaker("main")() as db:
             order = db.get(SalesOrder, o.id)
-            assert order.subtotal == 1350
+            assert (order.subtotal, order.total) == (1285.71, 1350)
             reqs = {q.status for q in db.execute(select(StockRequest).where(
                 StockRequest.order_id == o.id)).scalars()}
             assert reqs == {"cancelled", "pending"}

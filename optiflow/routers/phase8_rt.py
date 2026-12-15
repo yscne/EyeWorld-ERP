@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..services import india, phase8
+from ..services import india, phase8, pricing
 from ..services.sync_capture import capture
 from ..web import parse_date, posted_shop_id, render, require_shop, shop_context
 
@@ -131,6 +131,7 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
     qtys = form.getlist("qty")
     prices = form.getlist("price")
     descs = form.getlist("description")
+    incls = form.getlist("incl_tax")      # "0": quoted before the price became the MRP
     if q.id:
         for old in db.execute(select(QuotationLine).where(
                 QuotationLine.quotation_id == q.id)).scalars().all():
@@ -152,6 +153,8 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
         line_desc = str(descs[i] if i < len(descs) else "") or (prod.name if prod else "Item")
         rate = (prod.tax_rate if prod else 0.0) or 0.0
         line_disc = 0.0
+        incl = not (i < len(incls) and incls[i] == "0")
+        amt = pricing.amounts(qty, price, line_disc, rate, incl)
         def _rxval(f):
             rx = form.get(f"rx_{f}_{i}")
             if rx in (None, ""):
@@ -161,14 +164,14 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
             except ValueError:
                 return None
         tl = QuotationLine(quotation_id=q.id, product_id=pid, description=line_desc,
-                           qty=qty, price=price, discount=line_disc, tax_rate=rate,
+                           qty=qty, price=price, discount=line_disc, tax_rate=rate, incl_tax=incl,
                            rx_eye=str(form.get(f"rx_eye_{i}", "") or "")[:4],
                            rx_sph=_rxval("sph"), rx_cyl=_rxval("cyl"),
                            rx_axis=_rxval("axis"), rx_add=_rxval("add"),
                            rx_dia=_rxval("dia"), rx_bc=_rxval("bc"))
         db.add(tl)
-        sub += qty * price
-        tax_total += qty * price * rate
+        sub += amt["net"]
+        tax_total += amt["tax"]
     q.subtotal = round(sub, 2)
     q.tax = round(tax_total, 2)
     q.total = round(sub + tax_total, 2)
@@ -209,7 +212,7 @@ def quotation_convert(qid: int, user=Depends(auth.require_user),
         QuotationLine.quotation_id == q.id)).scalars().all()
     items = [
         {"product_id": ln.product_id, "qty": ln.qty, "unit_price": ln.price,
-         "discount": ln.discount or 0.0, "tax_rate": ln.tax_rate,
+         "discount": ln.discount or 0.0, "tax_rate": ln.tax_rate, "incl_tax": bool(ln.incl_tax),
          "note": (ln.description or "")[:160],
          "rx": {"eye": ln.rx_eye, "sph": ln.rx_sph, "cyl": ln.rx_cyl,
                 "axis": ln.rx_axis, "add": ln.rx_add, "dia": ln.rx_dia,
@@ -283,13 +286,14 @@ async def payment_add(sale_id: int, request: Request, user=Depends(auth.require_
 
 @router.get("/advances")
 def advances_page(request: Request, user=Depends(auth.require_user),
-                  db: Session = Depends(get_main_session), customer_id: int = 0):
+                  db: Session = Depends(get_main_session), customer_id: int = 0, saved: int = 0):
     from ..models import Customer, CustomerAdvance
     rows = db.execute(select(CustomerAdvance).order_by(
         CustomerAdvance.created_at.desc()).limit(100)).scalars().all()
     custs = {c.id: c for c in db.execute(select(Customer)).scalars().all()}
     return render(request, "advances.html", {
         "user": user, "rows": rows, "customers": custs, "f_customer": customer_id,
+        "saved": db.get(CustomerAdvance, saved) if saved else None,
         **shop_context(request, db, user, "advForm"),
         "page_title": "Customer Advances"})
 
@@ -302,7 +306,7 @@ async def advance_add(request: Request, user=Depends(auth.require_user),
     form = await request.form()
     shop_id = posted_shop_id(request, db, user, form.get("shop_id"))
     try:
-        order_svc.add_advance(
+        adv = order_svc.add_advance(
             db, shop_id=shop_id,
             customer_id=int(form.get("customer_id", 0) or 0),
             amount=float(form.get("amount", 0) or 0),
@@ -312,7 +316,7 @@ async def advance_add(request: Request, user=Depends(auth.require_user),
         raise HTTPException(400, str(e))
     db.commit()
     from fastapi.responses import RedirectResponse
-    return RedirectResponse("/advances", status_code=303)
+    return RedirectResponse(f"/advances?saved={adv.id}", status_code=303)
 
 
 # ================================================================== 8E credit notes

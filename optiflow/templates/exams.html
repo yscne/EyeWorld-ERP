@@ -5,7 +5,8 @@
   <h1 class="page-title">Test Records{% if can_test %} <a class="btn sm" href="/exams/new" style="float:right">+ Eye Test</a>{% endif %}</h1>
 </div>
 {% if saved_rx %}<p class="alert ok">Prescription <b class="mono">{{ saved_rx.number }}</b> saved{% if saved_who %} for {{ saved_who.name }}{% endif %}.
-  <a class="btn sm" href="/exams/{{ saved_rx.exam_id }}/print" target="_blank" rel="noopener">Print it</a></p>{% endif %}
+  <a class="btn sm" href="/exams/{{ saved_rx.exam_id }}/print" target="_blank" rel="noopener">🖨 Print prescription</a>
+  <a class="btn sm secondary" href="/exams/{{ saved_rx.exam_id }}/result" target="_blank" rel="noopener">🖨 Print eye test</a></p>{% endif %}
 <nav class="tr-tabs" aria-label="Which tests">
   {% set base = '&'.join(['q=' ~ f.q|urlencode, 'date_from=' ~ f.date_from|urlencode, 'date_to=' ~ f.date_to|urlencode, 'optometrist_id=' ~ f.optometrist_id, 'shop=' ~ f.shop]) %}
   <a href="/exams?status=&{{ base }}" class="{{ 'on' if not f.status }}">All tests</a>
@@ -32,13 +33,14 @@
 <p class="muted small">{{ total }} test{{ '' if total == 1 else 's' }}{% if total > rows|length %}, showing the newest {{ rows|length }}. Narrow the search to see older ones{% endif %}.</p>
 {% if rows %}
 <div class="tbl-wrap"><table class="tbl tr-tbl"><thead><tr>
-  <th>Date</th><th>Prescription</th><th>Patient</th><th>Doctor</th><th>Phone</th>
+  <th>Date</th><th>Prescription</th><th>Print</th><th>Patient</th><th>Doctor</th><th>Phone</th>
   <th>Right SPH / CYL × Axis · Add</th><th>Left SPH / CYL × Axis · Add</th><th class="num">PD</th>
   <th>Optometrist</th>{% if shops|length > 1 %}<th>Shop</th>{% endif %}<th></th></tr></thead><tbody>
 {% for e, c, p, rx in rows %}
 <tr>
   <td class="muted nowrap">{{ e.exam_date.strftime('%d/%m/%Y') }}</td>
   <td class="mono nowrap">{{ rx.number if rx else '—' }}</td>
+  <td><a class="btn sm ghost" href="/exams/{{ e.id }}/result" target="_blank" rel="noopener" title="Print the eye test result">🖨 Test</a>{% if rx and rx.prescribed_at %} <a class="btn sm ghost" href="/exams/{{ e.id }}/print" target="_blank" rel="noopener" title="Print the doctor's prescription">🖨 Prescription</a>{% endif %}</td>
   <td class="tr-who"><a href="/customers/{{ c.id }}">{{ p.name if p else c.name }}</a>{% if p and p.mrd_no %}<br><span class="mono small muted nowrap">{{ p.mrd_no }}</span>{% endif %}</td>
   <td>{% if rx and rx.prescribed_at %}{{ doctors[rx.doctor_id].name if rx.doctor_id in doctors else 'Prescribed' }}{% if rx.diagnosis %}<br><span class="small muted">{{ rx.diagnosis }}</span>{% endif %}
       {% elif can_prescribe %}<a class="btn sm primary" href="/exams/{{ e.id }}/prescribe">Add prescription</a>{% else %}<span class="muted">Waiting</span>{% endif %}</td>
@@ -48,7 +50,7 @@
   <td class="num mono">{{ e.pd_distance if e.pd_distance is not none else '—' }}</td>
   <td>{{ doctors[e.optometrist_id].name if e.optometrist_id in doctors else '—' }}</td>
   {% if shops|length > 1 %}<td>{{ all_shops[e.shop_id].code if e.shop_id in all_shops else '—' }}</td>{% endif %}
-  <td class="nowrap"><a class="btn sm ghost" href="/exams/{{ e.id }}">Open</a>{% if rx and rx.prescribed_at and can_prescribe %} <a class="btn sm ghost" href="/exams/{{ e.id }}/prescribe">Edit</a>{% endif %} <a class="btn sm ghost" href="/exams/{{ e.id }}/print" target="_blank" rel="noopener">Print</a></td>
+  <td class="nowrap"><a class="btn sm ghost" href="/exams/{{ e.id }}">Open</a>{% if rx and rx.prescribed_at and can_prescribe %} <a class="btn sm ghost" href="/exams/{{ e.id }}/prescribe">Edit</a>{% endif %}</td>
 </tr>
 {% endfor %}
 </tbody></table></div>

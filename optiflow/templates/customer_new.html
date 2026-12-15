@@ -13,8 +13,8 @@
       <div class="field"><label for="cnName">Name *</label><input id="cnName" name="name" required autocapitalize="words"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label for="cnDob">Date of birth *</label><input id="cnDob" name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10"></div>
-      <div class="field x-age"><label for="cnAge">or Age *</label><input id="cnAge" name="age" type="number" min="0" max="130" placeholder="35"></div>
+      <div class="field"><label for="cnDob">Date of birth</label><input id="cnDob" name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10"></div>
+      <div class="field x-age"><label for="cnAge">or Age</label><input id="cnAge" name="age" type="number" min="0" max="130" placeholder="35"></div>
       <div class="field"><label for="cnGen">Gender *</label><select id="cnGen" name="gender" required><option value="">— pick —</option>{% for k, v in genders.items() if k %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
     </div>
     <div class="form-row">
@@ -30,15 +30,11 @@
 <script>
 (function () {
   const $ = id => document.getElementById(id), BASE = window.OF_BASE || '';
-  const dob = $('cnDob'), age = $('cnAge');
-  /* either the date of birth or the age */
-  const sync = () => { dob.required = !age.value; age.required = !dob.value; };
+  const dob = $('cnDob');
   dob.addEventListener('input', () => {
     const d = dob.value.replace(/\D/g, '').slice(0, 8);
     dob.value = d.length > 4 ? d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4) : d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d;
-    sync();
   });
-  age.addEventListener('input', sync); sync();
   /* say straight away when the number is already on file */
   let t;
   $('cnPhone').addEventListener('input', () => {
