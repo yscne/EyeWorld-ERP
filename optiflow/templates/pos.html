@@ -498,12 +498,12 @@ function checkout() {
     discount: disc, redeem_points: redeemPts, shop_id: +shopSel.value
   });
   rememberShop();
-  document.getElementById('checkoutForm').submit();
+  document.getElementById('checkoutForm').requestSubmit();
 }
 function openRx(ix) {
   const r = cart[ix].rx || {eye: 'od', sph: '', cyl: '', axis: '', add: '', dia: '', bc: ''};
   const html = `
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:left">
+    <div class="rx-sheet-grid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:left">
       <label>Eye<br><select id="rxEye">
         <option value="od" ${r.eye=='od'?'selected':''}>Right (OD)</option>
         <option value="os" ${r.eye=='os'?'selected':''}>Left (OS)</option>
@@ -517,7 +517,7 @@ function openRx(ix) {
       <label>BC<br><input id="rxBc" type="number" step="0.1" value="${r.bc}"></label>
     </div>`;
   const wrap = document.createElement('div');
-  wrap.innerHTML = `<div style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:50">
+  wrap.innerHTML = `<div class="rx-sheet" style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:50">
     <div class="card" style="max-width:520px"><h3>Lens Rx for ${cart[ix].name}</h3>${html}
     <div class="actions mt"><button class="btn primary" id="rxSave">Save Rx</button>
     <button class="btn secondary" id="rxClear">Clear</button>

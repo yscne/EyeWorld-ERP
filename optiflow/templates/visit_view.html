@@ -2,8 +2,8 @@
 {% macro power(prefix, get, va=none) %}
 <table class="tbl visit-power"><thead><tr><th></th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th>{% if va %}<th>Vision</th><th>Pressure</th>{% endif %}</tr></thead><tbody>
   {% for eye, name in [('od', 'Right'), ('os', 'Left')] %}<tr><th>{{ name }}</th>
-    {% for f, step, lbl in [('sphere', '0.25', 'SPH'), ('cylinder', '0.25', 'CYL'), ('axis', '1', 'axis'), ('add', '0.25', 'add')] %}<td><input type="number" step="{{ step }}" name="{{ eye }}_{{ f }}" value="{{ get(eye, f) }}" aria-label="{{ name }} eye {{ lbl }}"></td>{% endfor %}
-    {% if va %}<td><input name="{{ eye }}_va" maxlength="20" placeholder="6/6" aria-label="{{ name }} eye vision"></td><td><input type="number" step="0.1" name="{{ eye }}_iop" aria-label="{{ name }} eye pressure"></td>{% endif %}</tr>{% endfor %}
+    {% for f, step, lbl in [('sphere', '0.25', 'SPH'), ('cylinder', '0.25', 'CYL'), ('axis', '1', 'axis'), ('add', '0.25', 'add')] %}<td data-l="{{ {'axis': 'Axis', 'add': 'Add'}.get(lbl, lbl) }}"><input type="number" step="{{ step }}" name="{{ eye }}_{{ f }}" value="{{ get(eye, f) }}" aria-label="{{ name }} eye {{ lbl }}"></td>{% endfor %}
+    {% if va %}<td data-l="Vision"><input name="{{ eye }}_va" maxlength="20" placeholder="6/6" aria-label="{{ name }} eye vision"></td><td data-l="Pressure"><input type="number" step="0.1" name="{{ eye }}_iop" aria-label="{{ name }} eye pressure"></td>{% endif %}</tr>{% endfor %}
 </tbody></table>
 {% endmacro %}
 {% macro shown(v) %}{{ v if v is not none else '—' }}{% endmacro %}
@@ -34,11 +34,11 @@
 
 {% if v.stage == 'test' %}
 {% if can_test %}
-<form method="post" action="/visits/{{ v.id }}/test" class="card" autocomplete="off"><h3>Eye test</h3>
+<form method="post" action="/visits/{{ v.id }}/test" class="card" data-draft="vtest-{{ v.id }}" autocomplete="off"><h3>Eye test</h3>
   {% macro blank(eye, f) %}{% endmacro %}{{ power('t', blank, true) }}
   <div class="form-row mt">
-    <div class="field"><label for="tPd">PD (mm)</label><input id="tPd" type="number" step="0.5" name="pd_distance"></div>
-    <div class="field"><label for="tPdn">Near PD (mm)</label><input id="tPdn" type="number" step="0.5" name="pd_near"></div>
+    <div class="field half"><label for="tPd">PD (mm)</label><input id="tPd" type="number" step="0.5" name="pd_distance"></div>
+    <div class="field half"><label for="tPdn">Near PD (mm)</label><input id="tPdn" type="number" step="0.5" name="pd_near"></div>
     <div class="field"><label for="tOpt">Tested by</label><select id="tOpt" name="optometrist_id"><option value="">—</option>{% for d in optoms %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
   </div>
   <div class="field"><label for="tNote">Notes for the doctor</label><input id="tNote" name="notes" maxlength="300"></div>
@@ -49,7 +49,7 @@
 <div class="actions">{{ to('doctor', 'Skip the test, send to doctor') }} {{ to('shop', 'Straight to the shop') }} {{ to('left', 'Patient left', 'ghost') }}</div>
 {% elif v.stage == 'doctor' %}
 {% if clinical %}
-<form method="post" action="/visits/{{ v.id }}/doctor" class="card" autocomplete="off"><h3>Doctor</h3>
+<form method="post" action="/visits/{{ v.id }}/doctor" class="card" data-draft="vdoc-{{ v.id }}" autocomplete="off"><h3>Doctor</h3>
   <div class="form-row">
     <div class="field"><label for="dDoc">Doctor</label><select id="dDoc" name="doctor_id"><option value="">—</option>{% for d in doctors %}<option value="{{ d.id }}"{% if doctors|length == 1 %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
     <div class="field" style="flex:2"><label for="dDx">Diagnosis</label><input id="dDx" name="diagnosis" maxlength="300" list="dxs"><datalist id="dxs"><option>Myopia (short sight)</option><option>Hypermetropia (long sight)</option><option>Astigmatism</option><option>Presbyopia (reading)</option><option>Dry eyes</option><option>Conjunctivitis</option><option>Early cataract</option><option>Glaucoma suspect</option><option>Normal eyes</option></datalist></div>

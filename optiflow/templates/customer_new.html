@@ -5,7 +5,7 @@
   <p class="muted small">The customer ID is assigned automatically and shown on all their
   transactions (sales, orders, credit notes). Phone number doubles as the unique lookup key
   at the counter.</p>
-  <form method="post" action="/customers/new">
+  <form method="post" action="/customers/new" data-draft="patient">
     <input type="hidden" name="next" value="{{ next_url or '' }}">
     <div class="form-row">
       <div class="field"><label for="cnPhone">Phone *</label><input id="cnPhone" name="phone" inputmode="tel" pattern="[0-9+\- ]{7,18}" required autofocus>
@@ -13,12 +13,12 @@
       <div class="field"><label for="cnName">Name *</label><input id="cnName" name="name" required autocapitalize="words"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label for="cnDob">Date of birth</label><input id="cnDob" name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10"></div>
-      <div class="field x-age"><label for="cnAge">or Age</label><input id="cnAge" name="age" type="number" min="0" max="130" placeholder="35"></div>
-      <div class="field"><label for="cnGen">Gender *</label><select id="cnGen" name="gender" required><option value="">— pick —</option>{% for k, v in genders.items() if k %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="field half"><label for="cnDob">Date of birth</label><input id="cnDob" name="birth_date" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10"></div>
+      <div class="field x-age half"><label for="cnAge">or Age</label><input id="cnAge" name="age" type="number" min="0" max="130" placeholder="35"></div>
+      <div class="field half"><label for="cnGen">Gender *</label><select id="cnGen" name="gender" required><option value="">— pick —</option>{% for k, v in genders.items() if k %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
     </div>
     <div class="form-row">
-      <div class="field"><label for="cnPlace">Place *</label><input id="cnPlace" name="place" maxlength="80" placeholder="town / locality" list="cnPlaces" required autocapitalize="words">
+      <div class="field half"><label for="cnPlace">Place *</label><input id="cnPlace" name="place" maxlength="80" placeholder="town / locality" list="cnPlaces" required autocapitalize="words">
         <datalist id="cnPlaces">{% for p in places %}<option value="{{ p }}">{% endfor %}</datalist></div>
       <div class="field"><label for="cnEmail">Email</label><input id="cnEmail" name="email" type="email"></div>
     </div>

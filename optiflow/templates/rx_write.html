@@ -28,7 +28,7 @@
   {% if exam.notes %}<p class="alert info">Optometrist's note: {{ exam.notes }}</p>{% endif %}
 </div>
 
-<form method="post" action="/exams/{{ exam.id }}/prescribe" class="card" id="rxForm" autocomplete="off">
+<form method="post" action="/exams/{{ exam.id }}/prescribe" class="card" id="rxForm" data-draft="rx-{{ exam.id }}" autocomplete="off">
   <h3><span class="lbl-row"><span>Prescription{% if rx and rx.prescribed_at %} <span class="badge ok">written {{ rx.prescribed_at.strftime('%d/%m/%Y') }}</span>{% endif %}</span>
     <button type="button" class="btn sm ghost" id="rxReset">Use the test result</button></span></h3>
   <div class="form-row">

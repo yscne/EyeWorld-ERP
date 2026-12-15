@@ -1,0 +1,6 @@
+/* Stand-alone print sheets seen on a phone screen. Paper output is not touched. */
+body { padding: 12px !important; -webkit-text-size-adjust: 100%; }
+table { width: 100% !important; max-width: 100%; }
+th, td { padding: 6px 3px !important; font-size: 12.5px !important; overflow-wrap: anywhere; }
+button, .noprint a { min-height: 44px; padding: 0 18px; font-size: 15px; display: inline-flex; align-items: center; }
+img { max-width: 100%; height: auto; }

@@ -61,6 +61,7 @@
       <a role="menuitem" href="/users">User accounts</a>
       <a role="menuitem" href="/selftest" title="Use-case self-test">Self-test</a>
       {% endif %}
+      <a role="menuitem" class="desk-only" href="/phone">Use on a phone</a>
       <a role="menuitem" href="/password">Change password</a>
       <div class="menu-sep" role="separator"></div>
       <form action="/logout" method="post"><button type="submit" role="menuitem">Log out</button></form>
@@ -113,6 +114,20 @@ document.addEventListener('change', function (e) {
     {% block content %}{% endblock %}
   </main>
 </div>
+{% set tabs = phone_tabs(request, user) %}
+{% if tabs %}
+{% set icons = {
+  'home': '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  'visits': '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+  'plus': '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+  'list': '<path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/>',
+  'people': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.200 2.600 3.500 5.500"/>',
+  'till': '<path d="M4 10h16v10H4zM7 10V4h7v6M4 15h16M11 17.500h2"/>'} %}
+<nav class="phone-tabs no-print" aria-label="Main screens">
+  {% for t in tabs %}<a href="{{ t.path }}"{% if t.on %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true">{{ icons[t.icon]|safe }}</svg><span>{{ t.label }}</span></a>{% endfor %}
+</nav>
+<script>document.body.classList.add('has-tabs');</script>
+{% endif %}
 {% if nv.shop %}
 <script>
 (function () {

@@ -151,6 +151,7 @@ def create_app() -> FastAPI:
             return HTMLResponse("<h1>429 Too Many Requests</h1>", status_code=429)
         # ---- access matrix enforcement (page screens, non-admin roles)
         actor_tok = None
+        once = None
         if request.method in ("GET", "POST") and not request.url.path.startswith(
                 ("/static", "/sync", "/api", "/healthz")):
             from .db import get_main_session as _gms
@@ -186,9 +187,23 @@ def create_app() -> FastAPI:
                             "<h1>403 Not permitted</h1><p>Your role does not have "
                             "access to this screen. Ask an administrator to grant it "
                             "under System → Role Access Matrix.</p>", status_code=403)
+                mark = request.query_params.get("_once", "")
+                if request.method == "POST" and 0 < len(mark) <= 120:
+                    from .services.once import saves
+                    once = (_u.id, request.url.path, mark)
+                    went = await saves.claim(once)
+                    if went is not None:  # the same save again: its answer was lost on the way
+                        reset_actor(actor_tok)
+                        return RedirectResponse(went, status_code=303)
+        went = None
         try:
             resp = await call_next(request)
+            if resp.status_code in (302, 303):
+                went = resp.headers.get("location")
         finally:
+            if once is not None:
+                from .services.once import saves
+                saves.finish(once, went)
             if actor_tok is not None:
                 from .services.sync_capture import reset_actor
                 reset_actor(actor_tok)

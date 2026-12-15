@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Medical Prescription — {{ cust.name if cust else '' }}</title>
 <style>
   @page { margin: 18mm; }
@@ -24,6 +25,7 @@
   .ar { direction: rtl; font-size: 12px; color: #475569; margin-top: 4px; }
   @media print { .noprint { display: none; } }
 </style>
+<link rel="stylesheet" href="/static/print_phone.css?v=1" media="screen and (max-width: 760px)">
 </head>
 <body>
 <div class="noprint" style="margin-bottom:14px">

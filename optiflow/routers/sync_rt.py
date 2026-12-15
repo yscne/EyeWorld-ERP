@@ -48,6 +48,17 @@ def _addresses(port: int) -> list[dict]:
     return out
 
 
+@router.get("/phone")
+def phone_connect(request: Request, user=Depends(auth.require_user)):
+    """The address of this computer as a code to scan, for staff who work on a phone."""
+    port = request.url.port or (443 if request.url.scheme == "https" else 80)
+    addresses = [{"url": a["url"], "wifi": "Tailscale" not in a["how"]} for a in _addresses(port)
+                 if "//127." not in a["url"]]
+    addresses.sort(key=lambda a: not a["wifi"])
+    return render(request, "phone_connect.html", {"user": user, "page_title": "Use on a phone",
+                                                  "addresses": addresses})
+
+
 @router.get("/sync")
 def sync_console(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     from datetime import datetime as _dt

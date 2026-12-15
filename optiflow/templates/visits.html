@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }} {% include "_shop_pick.html" %}</h1>
-<form method="post" action="/visits" id="visitForm" class="card" autocomplete="off">
+<button type="button" class="btn primary m-new" id="vNewBtn" aria-expanded="false" aria-controls="visitForm">+ New visit</button>
+<form method="post" action="/visits" id="visitForm" class="card" data-draft="visit" autocomplete="off">
   <h3>New visit</h3>
   <input type="hidden" name="customer_id" id="vCust" value="">
   <div class="visit-find">
@@ -12,15 +13,15 @@
   </div>
   <div class="field" id="vWhoBox" hidden><label for="vWho">Who is the visit for</label><select id="vWho" name="patient_id" disabled></select></div>
   <div class="form-row" id="vNew">
-    <div class="field" id="vPhoneBox"><label for="vPhone">Phone *</label><input id="vPhone" name="phone" type="tel" inputmode="numeric" maxlength="20"></div>
-    <div class="field"><label for="vName">Name *</label><input id="vName" name="name" maxlength="120"></div>
+    <div class="field half" id="vPhoneBox"><label for="vPhone">Phone *</label><input id="vPhone" name="phone" type="tel" inputmode="numeric" maxlength="20"></div>
+    <div class="field half"><label for="vName">Name *</label><input id="vName" name="name" maxlength="120"></div>
     <div class="field" id="vRelBox" hidden><label for="vRel">Relation</label><select id="vRel" name="relation">{% for k, v in relations.items() if k != 'self' %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
   </div>
   <div class="form-row" id="vMore">
-    <div class="field" id="vDobBox"><label for="vDob">Date of birth</label><input id="vDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
-    <div class="field x-age" id="vAgeBox"><label for="vAge">Age</label><input id="vAge" type="number" min="0" max="120" inputmode="numeric" title="Typing the age fills an approximate date of birth"></div>
-    <div class="field" id="vGenBox"><label for="vGen">Gender *</label><select id="vGen" name="gender"><option value="">— pick —</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>
-    <div class="field" id="vPlaceBox"><label for="vPlace">Place *</label><input id="vPlace" name="place" maxlength="80" list="vPlaces">
+    <div class="field half" id="vDobBox"><label for="vDob">Date of birth</label><input id="vDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
+    <div class="field x-age half" id="vAgeBox"><label for="vAge">Age</label><input id="vAge" type="number" min="0" max="120" inputmode="numeric" title="Typing the age fills an approximate date of birth"></div>
+    <div class="field half" id="vGenBox"><label for="vGen">Gender *</label><select id="vGen" name="gender"><option value="">— pick —</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>
+    <div class="field half" id="vPlaceBox"><label for="vPlace">Place *</label><input id="vPlace" name="place" maxlength="80" list="vPlaces">
       <datalist id="vPlaces">{% for p in places %}<option value="{{ p }}">{% endfor %}</datalist></div>
   </div>
   <p class="muted small" id="vGapNote" hidden>Some details are missing for this patient. Fill them in once and they are kept.</p>
@@ -32,7 +33,7 @@
   <button class="btn primary">Register visit</button> <span class="muted small">New patients get their MRD number now.</span>
 </form>
 
-<div class="visit-board">
+<div class="visit-board" id="visitBoard" data-live>
 {% for code, name in stages %}
 <section aria-label="{{ name }}"><h2>{{ name }} <b>{{ by_stage[code]|length }}</b></h2>
   {% for x in by_stage[code] %}
@@ -130,6 +131,12 @@
   function onlyShop() { document.querySelectorAll('[data-shop]').forEach(el => { el.hidden = el.dataset.shop !== shop.value; });
     document.querySelectorAll('.visit-board section').forEach(s => { s.querySelector('h2 b').textContent = s.querySelectorAll('.visit-card:not([hidden])').length; }); }
   shop.addEventListener('change', onlyShop); onlyShop();
+  document.addEventListener('live', onlyShop);
+  /* phone: the waiting list comes first, the form opens when asked for */
+  function openForm(on) { $('visitForm').classList.toggle('open', on); $('vNewBtn').setAttribute('aria-expanded', on); $('vNewBtn').textContent = on ? 'Close' : '+ New visit'; }
+  $('vNewBtn').addEventListener('click', () => { const on = !$('visitForm').classList.contains('open'); openForm(on); if (on) $('vFind').focus(); });
+  if (PRE || {{ 'true' if user.role == 'cashier' and not by_stage.values()|sum(start=[]) else 'false' }}) openForm(true);
+  $('visitForm').addEventListener('draft:back', e => { openForm(true); const id = +(e.detail.customer_id || [0])[0]; if (id) pick({id, name: $('vName').value || 'Patient on file', phone: ''}); showNew(); });
   showNew();
   if (PRE) pick(PRE);
 })();

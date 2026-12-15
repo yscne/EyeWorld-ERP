@@ -21,26 +21,26 @@
         <div class="ss-wrap"><input id="custName" name="customer_name" maxlength="120" placeholder="Name, phone or MRD number" value="{{ cust.name if cust else '' }}"></div></div>
       <div class="field"><label for="patientSel"><span class="lbl-row"><span>Patient <span class="mono muted" id="patientMrd"></span></span><a class="lbl-link" id="addPatient" href="#" hidden>+ Add</a></span></label>
         <select id="patientSel" name="patient_id" data-pick="{{ rx_patient if rx_patient is not none else '' }}"><option value="0">Account holder</option></select></div>
-      <div class="field"><label for="custPlace">Place</label>
+      <div class="field half"><label for="custPlace">Place</label>
         <input id="custPlace" name="customer_place" maxlength="80" placeholder="Town or area" value="{{ cust.place if cust else '' }}"></div>
       <div class="so-newpop" id="newPop" role="status" hidden>
         <span><b>New number.</b> No customer has <span class="mono" id="newPopNo"></span>.</span>
         <span class="so-newpop-btns"><button type="button" class="btn sm primary" id="newPopBtn">+ Add new customer</button>
         <button type="button" class="btn sm secondary" id="newPopX">Not now</button></span>
       </div>
-      <div class="field"><label for="patientAge">Age</label>
+      <div class="field half"><label for="patientAge">Age</label>
         <input id="patientAge" readonly tabindex="-1" placeholder="—"></div>
-      <div class="field"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ ord_date or today }}" max="{{ today }}"></div>
-      <div class="field"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ exp_date if exp_date is defined and exp_date is not none else today }}"></div>
+      <div class="field half"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ ord_date or today }}" max="{{ today }}"></div>
+      <div class="field half"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ exp_date if exp_date is defined and exp_date is not none else today }}"></div>
       <div class="field"><label for="rxSel"><span class="lbl-row"><span>Prescription</span><a class="lbl-link" id="rxNew" href="#" target="_blank" rel="noopener" hidden>+ New ↗</a></span></label>
         <div class="so-rx-pick"><select id="rxSel" name="prescription_id" data-pick="{{ rx_pick or 0 }}"><option value="">None</option></select>
           <button type="button" class="btn sm secondary so-rx-eye" id="rxView" title="See the prescription" aria-label="See the prescription" hidden><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button></div>
         <div class="so-rx-sum muted small" id="rxSum"></div></div>
     </div>
     <div class="so-grid so-team">
-      <div class="field"><label for="sellerSel">Salesman</label>
+      <div class="field half"><label for="sellerSel">Salesman</label>
         <select id="sellerSel" name="seller_id"><option value="">None</option>{% for s in sellers %}<option value="{{ s.id }}"{% if s.id == seller_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="consultSel">Lens consultant</label>
+      <div class="field half"><label for="consultSel">Lens consultant</label>
         <select id="consultSel" name="consultant_id"><option value="">None</option>{% for s in consultants %}<option value="{{ s.id }}"{% if s.id == consultant_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
     </div>
     <div class="so-cof">
@@ -96,22 +96,22 @@
   <tbody class="so-line">
     <tr>
       <td class="c-del"><button type="button" class="btn sm danger so-del" title="Remove line" aria-label="Remove line">&times;</button><button type="button" class="btn sm secondary so-ord" title="Ask head office to order this line" aria-label="Order from head office" aria-pressed="false">⇪</button></td>
-      <td class="c-code"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
-      <td class="c-cat"><select data-f="type" aria-label="Category"><option value="">Choose…</option>{% for t in types %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></td>
+      <td class="c-code" data-l="Barcode"><div class="so-scan"><input data-f="barcode" aria-label="Barcode" maxlength="40" placeholder="Scan"><button type="button" class="btn sm secondary" data-scan title="Scan with the camera" aria-label="Scan with the camera">⌁</button></div></td>
+      <td class="c-cat" data-l="Category"><select data-f="type" aria-label="Category"><option value="">Choose…</option>{% for t in types %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></td>
       <td class="c-brand so-brand"></td>
-      <td class="c-prod"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Name or SKU…"><button type="button" class="so-link so-special">Special order</button></div><span class="so-stock"></span></td>
-      <td class="c-eye"><select data-f="eye" aria-label="Left or right"><option value="">NA</option><option value="od">RIGHT</option><option value="os">LEFT</option><option value="ou">BOTH</option></select></td>
-      <td class="c-rx"><input data-f="sph" aria-label="Sph" type="number" step="0.25"></td>
-      <td class="c-rx"><input data-f="cyl" aria-label="Cyl" type="number" step="0.25"></td>
-      <td class="c-rx"><input data-f="axis" aria-label="Axis" type="number" step="1" min="0" max="180"></td>
-      <td class="c-rx"><input data-f="add" aria-label="Add" type="number" step="0.25"></td>
-      <td class="c-rx"><input data-f="pd" aria-label="PD" maxlength="12"></td>
-      <td class="c-qty"><input data-f="qty" aria-label="Quantity" type="number" min="1" step="1" value="1"></td>
-      <td class="c-money"><input data-f="price" aria-label="Rate" type="number" min="0" step="0.01"><button type="button" class="so-link so-base" hidden>Price + GST</button><small class="so-tax"></small></td>
-      <td class="c-money num mono so-gross"></td>
-      <td class="c-pct"><input data-f="pct" aria-label="Discount percent" type="number" min="0" max="100" step="0.01" value="0"></td>
-      <td class="c-money"><input data-f="disc" aria-label="Discount value" type="number" min="0" step="0.01" value="0"></td>
-      <td class="c-money num mono so-net"></td>
+      <td class="c-prod" data-l="Particulars"><div class="ss-wrap"><input data-f="product" aria-label="Particulars" placeholder="Name or SKU…"><button type="button" class="so-link so-special">Special order</button></div><span class="so-stock"></span></td>
+      <td class="c-eye" data-l="Left/Right"><select data-f="eye" aria-label="Left or right"><option value="">NA</option><option value="od">RIGHT</option><option value="os">LEFT</option><option value="ou">BOTH</option></select></td>
+      <td class="c-rx" data-l="Sph"><input data-f="sph" aria-label="Sph" type="number" step="0.25"></td>
+      <td class="c-rx" data-l="Cyl"><input data-f="cyl" aria-label="Cyl" type="number" step="0.25"></td>
+      <td class="c-rx" data-l="Axis"><input data-f="axis" aria-label="Axis" type="number" step="1" min="0" max="180"></td>
+      <td class="c-rx" data-l="+Add"><input data-f="add" aria-label="Add" type="number" step="0.25"></td>
+      <td class="c-rx" data-l="PD"><input data-f="pd" aria-label="PD" maxlength="12"></td>
+      <td class="c-qty" data-l="Qty"><input data-f="qty" aria-label="Quantity" type="number" min="1" step="1" value="1"></td>
+      <td class="c-money" data-l="Rate (MRP)"><input data-f="price" aria-label="Rate" type="number" min="0" step="0.01"><button type="button" class="so-link so-base" hidden>Price + GST</button><small class="so-tax"></small></td>
+      <td class="c-money num mono so-gross" data-l="Gross"></td>
+      <td class="c-pct" data-l="Disc %"><input data-f="pct" aria-label="Discount percent" type="number" min="0" max="100" step="0.01" value="0"></td>
+      <td class="c-money" data-l="Disc. value"><input data-f="disc" aria-label="Discount value" type="number" min="0" step="0.01" value="0"></td>
+      <td class="c-money num mono so-net" data-l="Net"></td>
     </tr>
     <tr class="so-err-row" hidden><td colspan="17"><div class="so-err" role="alert"></div></td></tr>
   </tbody>

@@ -3,7 +3,7 @@
 <h1 class="page-title">{{ 'Eye Test' if not visit else 'Eye Test for the visit' }}
   {% include "_shop_pick.html" %}
 </h1>
-<form method="post" action="/exams/new" id="examForm" autocomplete="off" novalidate>
+<form method="post" action="/exams/new" id="examForm" data-draft="exam{{ '-' ~ visit.id if visit }}" autocomplete="off" novalidate>
   {% if visit %}<input type="hidden" name="visit_id" value="{{ visit.id }}">
   <div class="alert ok">Test for <b>{{ visit_patient.name }}</b> <span class="mono">{{ visit_patient.mrd_no }}</span>, token {{ visit.token }}. <a href="/visits/{{ visit.id }}">Back to the visit</a></div>
   {% else %}
@@ -25,8 +25,8 @@
       <div class="field"><label for="xRel">Patient is</label>
         <select id="xRel" name="relation">{% for k, v in relations.items() %}<option value="{{ k }}">{{ 'The account holder' if k == 'self' else v }}</option>{% endfor %}</select></div>
       <div class="field"><label for="xPatient">Patient name *</label><input id="xPatient" name="patient_name" maxlength="120" required autocapitalize="words"></div>
-      <div class="field"><label for="xDob">Date of birth</label><input id="xDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
-      <div class="field x-age"><label for="xAge">Age</label><input id="xAge" type="number" min="0" max="120" inputmode="numeric" title="Typing the age fills an approximate date of birth"></div>
+      <div class="field half"><label for="xDob">Date of birth</label><input id="xDob" name="birth_date" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
+      <div class="field x-age half"><label for="xAge">Age</label><input id="xAge" type="number" min="0" max="120" inputmode="numeric" title="Typing the age fills an approximate date of birth"></div>
     </div>
     <div class="form-row">
       <fieldset class="field x-gender"><legend>Gender *</legend>
@@ -56,7 +56,7 @@
           <option value="">— pick —</option>
           {% for d in optoms %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
         </select></div>
-      <div class="field"><label for="xDate">Exam date</label><input id="xDate" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10" name="exam_date" value="{{ today|dmy if today else '' }}"></div>
+      <div class="field half"><label for="xDate">Exam date</label><input id="xDate" type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" inputmode="numeric" maxlength="10" name="exam_date" value="{{ today|dmy if today else '' }}"></div>
     </div>
   </div>
 
@@ -357,6 +357,19 @@
     if ($('xRel').value === 'self' && !(picked && picked.id !== null)) $('xPatient').value = $('xName').value;
     if (!picked) $('xPid').value = $('xRel').value === 'self' ? '0' : 'new';
   };
+  /* a form put back after the page was closed: find the patient again so they are not added twice */
+  form.addEventListener('draft:back', async e => {
+    const was = k => (e.detail[k] || [''])[0], pid = was('patient_id'), cust = +was('customer_id');
+    if (!cust) { $('xPatient').readOnly = $('xRel').value === 'self'; return; }
+    let hits = [];
+    try { hits = await (await fetch(BASE + '/api/patients/search?by=phone&q=' + encodeURIComponent(was('phone')))).json(); } catch (x) { /* shown below */ }
+    const same = hits.find(p => String(p.id) === pid) || (pid === 'new' && hits.find(p => p.customer_id === cust));
+    if (!same) { clear(true); showFound('Pick the patient again. The test readings are back.', false); return; }
+    const typed = ['xRel', 'xPatient', 'xDob', 'xAge', 'xPlace'].map(id => [id, $(id).value]), sex = (form.querySelector('[name=gender]:checked') || {}).value;
+    await pick(same);
+    if (pid === 'new') { someoneElse(); typed.forEach(([id, v]) => { $(id).value = v; }); if (sex) setGender(sex); }
+    else typed.forEach(([id, v]) => { if (!$(id).value) $(id).value = v; });
+  });
   relChanged(false);
   if (PRE) pick(PRE);
 {% endif %}

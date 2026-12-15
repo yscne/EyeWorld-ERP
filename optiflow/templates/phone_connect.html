@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Use on a Phone</h1>
+{% if addresses %}
+<div class="grid cols-2">
+  {% for a in addresses %}
+  <div class="card ph-card">
+    <h3>{{ 'In the shop, on its Wi-Fi' if a.wifi else 'Away from the shop, with Tailscale' }}</h3>
+    <div class="ph-qr" data-url="{{ a.url }}" role="img" aria-label="QR code for {{ a.url }}"></div>
+    <p><b class="mono">{{ a.url }}</b></p>
+    <p class="muted small">{{ 'The phone must be on the same Wi-Fi as this computer. It keeps working when the internet is down.' if a.wifi else 'The phone needs the Tailscale app, signed in to the company account, and an internet connection.' }}</p>
+  </div>
+  {% endfor %}
+</div>
+<div class="card">
+  <h3>On the phone</h3>
+  <ol>
+    <li>Open the camera and point it at the code. Tap the link that appears.</li>
+    <li>Sign in with your own username. You see the screens for your role.</li>
+    <li>Keep it on the home screen. Android: Chrome menu ⋮, then <b>Add to Home screen</b>. iPhone: Share, then <b>Add to Home Screen</b>.</li>
+  </ol>
+  <p class="muted small">This computer has to stay on. If the page does not open on the phone, allow OptiFlow through the Windows firewall on this computer. The Wi-Fi address can change when the router restarts: scan the code again, or ask whoever looks after the router to give this computer a fixed address.</p>
+</div>
+<script src="/static/vendor/zxing.min.js"></script>
+<script>
+document.querySelectorAll('.ph-qr').forEach(function (box) {
+  try {
+    var svg = new ZXing.BrowserQRCodeSvgWriter().write(box.dataset.url, 220, 220);
+    box.appendChild(svg);
+  } catch (e) { box.textContent = 'Type the address below on the phone.'; }
+});
+</script>
+{% else %}
+<div class="card"><p>This computer is not on a network. Connect it to the shop's Wi-Fi or router, then open this page again.</p></div>
+{% endif %}
+{% endblock %}

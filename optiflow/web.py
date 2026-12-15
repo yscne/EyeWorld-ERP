@@ -232,6 +232,37 @@ def can_open(user, path: str) -> bool:
 
 
 templates.env.globals["can_open"] = can_open
+
+# the bottom menu on a phone: the few screens each role lives in. Everything
+# else stays in the side menu. (path, label, icon)
+PHONE_TABS: dict[str, list[tuple[str, str, str]]] = {
+    "optometrist": [("/dashboard", "Home", "home"), ("/visits", "Visits", "visits"), ("/exams/new", "New test", "plus"),
+                    ("/exams", "Tests", "list"), ("/customers", "Patients", "people")],
+    "doctor": [("/exams?status=waiting", "Waiting", "visits"), ("/exams", "All tests", "list"),
+               ("/customers", "Patients", "people")],
+    "cashier": [("/dashboard", "Home", "home"), ("/visits", "Visits", "visits"), ("/pos", "Till", "till"),
+                ("/orders", "Orders", "list"), ("/customers", "Patients", "people")],
+}
+
+
+def phone_tabs(request: Request, user) -> list[dict]:
+    """Bottom menu for this role, with the screen being looked at marked."""
+    from urllib.parse import urlsplit
+    tabs = [{"path": p, "label": label, "icon": icon} for p, label, icon in PHONE_TABS.get(getattr(user, "role", ""), [])
+            if can_open(user, urlsplit(p).path)]
+    here = request.url.path
+    def fits(tab):
+        parts = urlsplit(tab["path"])
+        if parts.query:
+            return here == parts.path and parts.query in request.url.query
+        return here == parts.path or here.startswith(parts.path + "/")
+    on = max((t for t in tabs if fits(t)), key=lambda t: len(t["path"]), default=None)
+    for t in tabs:
+        t["on"] = t is on
+    return tabs
+
+
+templates.env.globals["phone_tabs"] = phone_tabs
 templates.env.globals["home_for"] = lambda user: __import__("optiflow.auth", fromlist=["home_for"]).home_for(user)
 
 
