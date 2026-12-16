@@ -80,6 +80,8 @@ def ensure_balance(session: Session, staff_id: int, year: int, entitlement: floa
         LeaveBalance.staff_id == staff_id, LeaveBalance.year == year)).scalar_one_or_none()
     if not row:
         row = LeaveBalance(staff_id=staff_id, year=year, entitlement=entitlement)
+        if session.info.get("only_shop"):   # a page that only reads (shop_scope): shown, not saved
+            return row
         session.add(row)
         session.flush()
         capture(session, row)

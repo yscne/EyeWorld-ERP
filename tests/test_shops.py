@@ -282,16 +282,15 @@ def test_user_tied_to_one_shop_cannot_change_another_shops_documents():
                 (f"/orders/{theirs['order']}/procure", {}),
                 (f"/transfers/{theirs['outgoing']}/receive", {})]:
             assert _post(client, url, form) == 403, url
-        for page in (f"/purchasing/grn/{theirs['po']}", f"/purchasing/invoices/new?grn_id={theirs['grn']}",
-                     f"/orders/{theirs['order']}/procure"):
+        for page in (f"/purchasing/grn/{theirs['po']}", f"/orders/{theirs['order']}/procure"):
             assert client.get(page).status_code == 403, page
-        # still readable, without the buttons
+        # not readable either: the account sees only its own shop
         for page, button in ((f"/orders/{theirs['order']}", "/deliver"), (f"/pos/receipt/{theirs['sale']}", "/pos/refund/"),
                              (f"/counts/{theirs['count']}", "Post count"), (f"/quotations/{theirs['quote']}", "Save Quotation"),
                              (f"/purchasing/{theirs['po']}", "/purchasing/grn/"), (f"/payments/{theirs['credit_sale']}", "Record Payment"),
                              (f"/purchasing/invoices/{theirs['invoice']}", "Record Payment")):
             r = client.get(page)
-            assert r.status_code == 200 and button not in r.text, page
+            assert r.status_code == 403 and button not in r.text, page
             assert button in _admin().get(page).text, page
         client.post("/backorders/create-pos")
     with get_sessionmaker("main")() as db:

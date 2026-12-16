@@ -12,7 +12,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import (Customer, Patient, Payment, Prescription, Sale, SaleLine,
                       Product, Shop)
-from ..services import customers as cust_svc, india
+from ..services import customers as cust_svc, india, shop_scope
 from ..services.sync_capture import capture, txn
 from ..web import render, redirect, bind, posted_shop_id, shop_context
 
@@ -26,6 +26,7 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
     q = request.query_params.get("q", "").strip()
     stmt = select(Customer).order_by(Customer.name)
     if q:
+        shop_scope.look_up(db, q)
         like = f"%{q}%"
         conds = [Customer.name.ilike(like), Customer.code.ilike(like),
                  # anyone on the account, by name or MRD number

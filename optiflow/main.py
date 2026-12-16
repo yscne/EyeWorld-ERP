@@ -339,6 +339,8 @@ def create_app() -> FastAPI:
     # every save is recorded for the other computers; ids come from this computer's block
     from .services import replicate as _replicate
     _replicate.install()
+    from .services import shop_scope as _shop_scope
+    _shop_scope.install()
     # new shops and products get their barcode numbers (head office numbers the catalog)
     if not config.is_shop():
         from .services import barcodes as _barcodes

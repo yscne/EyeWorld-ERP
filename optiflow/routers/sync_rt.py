@@ -11,7 +11,7 @@ from ..models import (ChangeLog, MergeLog, PriceChange, Product, Shop, SyncState
                       Brand, Category)
 from ..services import numbering, sync_client, tax_categories
 from ..services.sync_capture import get_cursor, register_sync_models
-from ..web import render, redirect, bind
+from ..web import may_use_shop, render, redirect, bind
 
 router = APIRouter()
 
@@ -193,7 +193,7 @@ def shops_page(request: Request, user=Depends(auth.require_user), db: Session = 
     if user.role not in ("admin", "manager"):
         raise HTTPException(403, "Only admin/manager can manage shops")
     from ..models import Staff
-    rows = db.execute(select(Shop).order_by(Shop.code)).scalars().all()
+    rows = [s for s in db.execute(select(Shop).order_by(Shop.code)).scalars() if may_use_shop(user, s.id)]
     staff_rows = db.execute(select(Staff).where(Staff.active == True)).scalars().all()  # noqa: E712
     staff_by_shop: dict[int, list] = {}
     for st in staff_rows:

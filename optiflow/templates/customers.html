@@ -20,7 +20,7 @@
   {% if not is_doctor %}<td><span class="badge {{ 'ok' if c.active else 'muted' }}">{{ 'active' if c.active else 'inactive' }}</span></td>{% endif %}
   <td class="actions nowrap"><a class="btn sm secondary" href="/customers/{{ c.id }}">Open</a>
   {% if not is_doctor %}<a class="btn sm ghost" href="/customers/{{ c.id }}/edit">Edit</a>{% endif %}</td></tr>
-{% else %}<tr><td colspan="7" class="empty">{{ 'Nobody matches “' ~ q ~ '”.' if q else 'No patients yet.' }}</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7" class="empty">{{ 'Nobody matches “' ~ q ~ '”.' if q else 'No patients yet.' }}{% if user.shop_id %} If they go to another of our shops, search their whole phone number.{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 </div>
 {% endblock %}

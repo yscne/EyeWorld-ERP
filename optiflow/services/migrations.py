@@ -42,6 +42,8 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # phase 7 — forced first-login password change
     ("users", "must_change_password", "INTEGER", "0"),
     ("customers", "referred_by", "INTEGER", "NULL"),
+    # the shop a customer was added in (accounts tied to one shop)
+    ("customers", "shop_id", "INTEGER", "NULL"),
     # phase 7 — asset register upgrades
     ("assets", "asset_type_id", "INTEGER", "NULL"),
     ("assets", "assigned_to", "VARCHAR(120)", "''"),

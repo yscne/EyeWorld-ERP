@@ -54,7 +54,7 @@
     <div class="nav-more-menu" role="menu">
       <div class="menu-head">
         <strong>{{ user.full_name or user.username }}</strong>
-        <span class="muted">{{ user.username }} · {{ user.role|role_name }}{{ " · shop-scoped" if user.shop_id else " · all shops" }} · {{ app_mode()|upper }} node</span>
+        <span class="muted">{{ user.username }} · {{ user.role|role_name }}{{ " · this shop only" if user.shop_id else " · all shops" }} · {{ app_mode()|upper }} node</span>
       </div>
       <div class="menu-sep" role="separator"></div>
       {% if user.role == "admin" %}

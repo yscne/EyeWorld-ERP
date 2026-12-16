@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Customer, Patient
+from . import shop_scope
 from .numbering import next_mrd
 from .sync_capture import capture, txn
 
@@ -40,6 +41,7 @@ def search(db: Session, q: str, limit: int = 8) -> list[Customer]:
     q = (q or "").strip()
     if not q:
         return []
+    shop_scope.look_up(db, q)
     conds = [Customer.name.icontains(q, autoescape=True),
              # the MRD number of anyone on the account
              Customer.id.in_(select(Patient.customer_id).where(
@@ -104,6 +106,7 @@ def search_patients(db: Session, q: str, *, by: str = "any", limit: int = 10) ->
     q = (q or "").strip()
     if len(q) < 2:
         return []
+    shop_scope.look_up(db, q)
     digits = digits_of(q)
     conds = []
     if by in ("mrd", "any"):

@@ -213,6 +213,7 @@ class Customer(Base):
     place: Mapped[str] = mapped_column(String(80), default="")   # town / locality shown to staff
     state: Mapped[str] = mapped_column(String(40), default="Kerala")  # GST place of supply (CGST/SGST vs IGST)
     corporate_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # CorporateAccount
+    shop_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # where they were added
     source: Mapped[str] = mapped_column(String(20), default="walk_in")  # walk_in|referral|camp|online
     referred_by: Mapped[int | None] = mapped_column(Integer, nullable=True)  # referrer customer id
     birth_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

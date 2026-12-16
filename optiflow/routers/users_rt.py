@@ -16,6 +16,13 @@ router = APIRouter()
 
 ROLES = list(auth.ROLE_NAMES.items())
 
+# roles that cannot be kept to one shop, and why
+ALL_SHOPS = {
+    "head_office": "The head office works for every shop: leave it on all shops.",
+    "admin": "An administrator runs every shop and sets up the accounts. "
+             "For someone in charge of one shop, use the Branch Manager role.",
+}
+
 
 def _require_admin(user=Depends(auth.require_user)) -> object:
     if user.role != "admin":
@@ -24,9 +31,9 @@ def _require_admin(user=Depends(auth.require_user)) -> object:
 
 
 def _shop_scope(db: Session, raw) -> int | None:
-    """Shop id from a form; blank means all shops."""
+    """Shop id from a form; blank or "all" means all shops."""
     raw = str(raw or "").strip()
-    if not raw:
+    if raw in ("", "all"):
         return None
     shop = db.get(Shop, int(raw)) if raw.isascii() and raw.isdigit() else None
     if not shop or not shop.active:
@@ -95,7 +102,7 @@ def users_page(request: Request, user=Depends(_require_admin),
     shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
     return render(request, "users.html", {
         "user": user, "rows": rows, "shops": shops,
-        "roles": ROLES, "role_names": dict(ROLES), "page_title": "User Accounts", "error": "",
+        "roles": ROLES, "all_shop_roles": list(ALL_SHOPS), "role_names": dict(ROLES), "page_title": "User Accounts", "error": "",
     })
 
 
@@ -116,8 +123,8 @@ async def user_create(request: Request, user=Depends(_require_admin),
         error = "Username already exists"
     elif role not in {r for r, _ in ROLES}:
         error = "Invalid role"
-    elif role == "head_office" and shop_id:
-        error = "The head office works for every shop: leave the shop as all shops"
+    elif role in ALL_SHOPS and shop_id:
+        error = ALL_SHOPS[role]
     else:
         try:
             validate_password(password)
@@ -127,7 +134,7 @@ async def user_create(request: Request, user=Depends(_require_admin),
         rows = db.execute(select(User).order_by(User.username)).scalars().all()
         shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
         return render(request, "users.html", {
-            "user": user, "rows": rows, "shops": shops, "roles": ROLES, "role_names": dict(ROLES),
+            "user": user, "rows": rows, "shops": shops, "roles": ROLES, "all_shop_roles": list(ALL_SHOPS), "role_names": dict(ROLES),
             "page_title": "User Accounts", "error": error})
     u = User(username=username, full_name=full_name, role=role,
              shop_id=shop_id,
@@ -147,8 +154,8 @@ async def user_shop(uid: int, request: Request, user=Depends(_require_admin),
     if not target or not target.active:
         raise HTTPException(404, "user not found")
     shop_id = _shop_scope(db, form.get("shop_id"))
-    if target.role == "head_office" and shop_id:
-        raise HTTPException(409, "The head office works for every shop: leave it on all shops.")
+    if target.role in ALL_SHOPS and shop_id:
+        raise HTTPException(409, ALL_SHOPS[target.role])
     target.shop_id = shop_id
     db.commit()
     return redirect("/users")

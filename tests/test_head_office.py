@@ -349,7 +349,7 @@ def test_branch_managers_ask_and_the_head_office_buys_and_moves():
     admin = _admin()
     r = admin.post("/users", data={"username": "ho2", "full_name": "HO Two", "role": "head_office",
                                    "password": "Strong#Pass2026x", "shop_id": "1"})
-    assert "leave the shop as all shops" in r.text
+    assert "leave it on all shops" in r.text
     assert "Set up head office" not in admin.get("/dashboard").text
 
 

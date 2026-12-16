@@ -120,9 +120,15 @@ def current_user(request: Request, db=Depends(get_main_session)) -> User | None:
     return db.get(User, sess["user_id"])
 
 
-def require_user(user: User | None = Depends(current_user)) -> User:
+def require_user(request: Request, user: User | None = Depends(current_user),
+                 db=Depends(get_main_session)) -> User:
     if not user or not user.active:
         raise HTTPException(status_code=307, headers={"Location": "/login"})
+    # an account tied to one shop sees, opens and changes only that shop's records
+    from .services import shop_scope
+    if not shop_scope.may_open(user, request):
+        raise HTTPException(403, "This belongs to another shop. Your account works in its own shop only.")
+    shop_scope.limit(db, user, request)
     return user
 
 
