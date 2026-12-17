@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ page_title }}</h1>
+<div class="card"><div class="tbl-wrap"><table class="tbl">
+  <thead><tr><th>Shop</th><th>Type</th><th class="num" title="Stock the shop received from head office at its rate, less what was credited">Charged</th><th class="num">Paid</th><th class="num">Owes</th><th></th></tr></thead><tbody>
+  {% for x in rows %}{% set s, b = x.shop, x.b %}
+  <tr><td><a href="/head-office/shop-accounts/{{ s.id }}"><b>{{ s.name }}</b></a> <span class="mono muted small">{{ s.code }}</span></td>
+    <td><span class="badge {{ 'info' if s.is_franchise else 'ok' }}">{{ 'Franchise' if s.is_franchise else 'Branch' }}</span></td>
+    <td class="num">{{ b.charged|inr }}</td><td class="num">{{ b.paid|inr }}</td>
+    <td class="num nowrap">{% if b.owed < 0 %}<span class="ok-txt">{{ (-b.owed)|inr }} paid ahead</span>{% else %}<b class="{{ 'warn-txt' if b.owed > 0 }}">{{ b.owed|inr }}</b>{% endif %}</td>
+    <td><a class="btn sm secondary" href="/head-office/shop-accounts/{{ s.id }}#pay">Record payment</a></td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No shops yet. <a href="/shops">Add one</a>.</td></tr>{% endfor %}
+  </tbody>{% if rows|length > 1 %}<tfoot><tr><td colspan="2"><b>Total</b></td><td class="num"><b>{{ total.charged|inr }}</b></td><td class="num"><b>{{ total.paid|inr }}</b></td><td class="num"><b>{{ total.owed|inr }}</b></td><td></td></tr></tfoot>{% endif %}
+</table></div></div>
+{% endblock %}

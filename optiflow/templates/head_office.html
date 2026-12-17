@@ -29,6 +29,7 @@
   <button type="button" class="ho-tab{{ ' ho-tab-warn' if chase.old }}" data-tab="chase">To chase <b>{{ chase.count }}</b></button>
   {% if cancel_rows %}<button type="button" class="ho-tab" data-tab="cancellations">Cancellations <b>{{ cancel_rows|length }}</b></button>{% endif %}
   <button type="button" class="ho-tab" data-tab="done">Done</button>
+  <a href="/head-office/shop-accounts" class="ho-tab">Shop accounts</a>
   <a href="/returns" class="ho-tab">Returns from shops <b>{{ returns_waiting }}</b></a>
 </nav>
 <section id="requests" class="ho-pane" data-n="{{ open_rows|length }}">

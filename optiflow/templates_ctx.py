@@ -149,6 +149,7 @@ SIDEBAR_SECTIONS = {
             ]},
             {"title": "Network", "items": [
                 {"path": "/shops", "label": "Shops & Branches"},
+                {"path": "/head-office/shop-accounts", "label": "Shop Accounts"},
                 {"path": "/franchise", "label": "Franchise & Royalties"},
                 {"path": "/corporate", "label": "Corporate Accounts"},
             ]},
@@ -284,6 +285,7 @@ SIDEBAR_SECTIONS = {
                 {"path": "/head-office", "label": "Head Office"},
                 {"path": "/head-office/buy", "label": "Buy from a Supplier"},
                 {"path": "/transfers", "label": "Stock Moves"},
+                {"path": "/head-office/shop-accounts", "label": "Shop Accounts"},
                 {"path": "/returns", "label": "Returns from Shops"},
                 {"path": "/track", "label": "Track a Parcel"},
             ]},
@@ -495,7 +497,7 @@ SIDEBAR_LAYOUT: list[dict] = [
     ]},
     {"title": "Catalog & Masters", "items": [
         ("/products", "tag", _P), ("/customers/new", "user-plus", _P),
-        ("/shops", "store", _P),
+        ("/shops", "store", _P), ("/head-office/shop-accounts", "wallet", _P),
     ]},
     {"title": "Accounting", "items": [
         ("/expenses", "wallet", _P), ("/accounting", "book", _P),
@@ -693,6 +695,7 @@ PAGE_HELP: dict[str, str] = {
     "/suppliers": "Supplier master data and balances.",
     "/transfers": "Move stock between shops; receive on the other side.",
     "/head-office": "Buy, check and send stock to the shops and franchises, and follow every parcel.",
+    "/head-office/shop-accounts": "What each shop was charged for stock from head office, what it has paid and what it still owes.",
     "/head-office/buy": "Order from a supplier, for head office stock or for one shop. Everything is checked at head office first.",
     "/track": "Find a parcel by its tracking code.",
     "/stock-requests": "Ask the head office for stock; follow each request until it arrives.",

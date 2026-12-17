@@ -2092,6 +2092,26 @@ class FranchisePayment(Base):
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class ShopPayment(Base):
+    """Money a shop paid head office for the stock it was sold. Never deleted:
+    a wrong one is cancelled, with the reason (services/shop_supply.py)."""
+    __tablename__ = "shop_payments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    number: Mapped[str] = mapped_column(String(30), unique=True)        # SP-000001
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)           # the shop that paid
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    method: Mapped[str] = mapped_column(String(20), default="bank")
+    ref: Mapped[str] = mapped_column(String(80), default="")
+    note: Mapped[str] = mapped_column(String(200), default="")
+    paid_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    status: Mapped[str] = mapped_column(String(12), default="paid")     # paid|cancelled
+    cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    cancelled_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class Shipment(Base):
     """A parcel leaving a shop or head office, with the code the receiver
     follows it by. kind transfer: to one of our shops (ref_id: transfer);

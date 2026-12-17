@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ shop.name }} <span class="sub">account with head office</span></h1>
+<p class="muted small"><a href="/head-office/shop-accounts">← Shop accounts</a> · {{ kind }} · stock sold to it at cost + {{ '%g' % (shop.supply_rate or 0) }} %</p>
+{% set new = pays|selectattr('id', 'equalto', request.query_params.get('paid')|int(0))|first %}
+{% if new and new.status == 'paid' %}<div class="alert ok">Recorded {{ new.number }}: <b>{{ new.amount|inr }}</b> from {{ shop.name }}.</div>{% endif %}
+<div class="card fr-sum">
+  <div><span class="muted small">Charged for stock</span><b>{{ b.charged|inr }}</b></div>
+  <div><span class="muted small">Paid</span><b>{{ b.paid|inr }}</b></div>
+  <div><span class="muted small">{{ 'Paid ahead' if b.owed < 0 else 'Owes' }}</span><b class="{{ 'warn-txt' if b.owed > 0 }}">{{ b.owed|abs|inr }}</b></div>
+</div>
+
+<div class="card" id="pay">
+  <h3>Record a payment</h3>
+  <form method="post" action="/head-office/shop-accounts/{{ shop.id }}/pay" id="payForm" autocomplete="off">
+    <input type="hidden" name="form_id" value="{{ form_id }}">
+    <div class="form-row">
+      <div class="field"><label for="pAmt">Amount *</label><input id="pAmt" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        {% if b.owed > 0 %}<button type="button" class="btn sm ghost mt" id="payAll" data-owed="{{ '%.2f' % b.owed }}">All of it: {{ b.owed|inr }}</button>{% endif %}</div>
+      <div class="field"><label for="pHow">How *</label><select id="pHow" name="method">{% for k, m in methods.items() %}<option value="{{ k }}">{{ m[0] }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="pOn">Paid on *</label><input id="pOn" name="paid_on" type="date" required value="{{ on }}" max="{{ on }}"></div>
+      <div class="field"><label for="pRef">Reference</label><input id="pRef" name="ref" maxlength="80" placeholder="UTR or cheque no."></div>
+      <div class="field"><label for="pNote">Note</label><input id="pNote" name="note" maxlength="200" placeholder="Optional"></div>
+    </div>
+    <p class="muted small" id="cashNote" hidden>If this cash came out of the till, close the shop's shift first. Otherwise the till counts short by this amount.</p>
+    <p class="warn-txt small" id="overNote" role="status" hidden></p>
+    <button class="btn">Record payment</button>
+  </form>
+</div>
+
+<div class="card" id="payments">
+  <h3>Payments</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>No.</th><th>Paid on</th><th class="num">Amount</th><th>How</th><th>Reference</th><th>Recorded by</th><th></th></tr></thead><tbody>
+  {% for p in pays %}<tr{% if p.status == 'cancelled' %} class="muted"{% endif %}><td class="mono nowrap">{{ p.number }}</td><td class="nowrap">{{ p.paid_at.strftime('%d/%m/%Y') }}</td>
+    <td class="num">{% if p.status == 'cancelled' %}<s>{{ p.amount|inr }}</s>{% else %}{{ p.amount|inr }}{% endif %}</td><td>{{ methods[p.method][0] if p.method in methods else p.method }}</td>
+    <td><span class="mono">{{ p.ref or '—' }}</span>{% if p.note %}<div class="small">{{ p.note }}</div>{% endif %}</td><td>{{ by.get(p.created_by, '—') }}</td>
+    <td>{% if p.status == 'cancelled' %}<span class="badge muted">Cancelled</span><div class="small">{{ p.cancel_reason }}</div>
+      {% else %}<details class="inline-details"><summary class="btn sm ghost">Cancel</summary>
+        <form method="post" action="/head-office/shop-accounts/{{ shop.id }}/payments/{{ p.id }}/cancel" class="mt" autocomplete="off" data-confirm="Cancel {{ p.number }}? {{ shop.name }} will owe {{ p.amount|inr }} again.">
+          <input name="why" required maxlength="200" placeholder="Why, e.g. cheque bounced" aria-label="Why it is cancelled"> <button class="btn sm secondary danger-txt">Cancel payment</button></form></details>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No payments yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+<div class="card">
+  <h3>Statement</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>What</th><th class="num">Charged</th><th class="num">Paid or credited</th><th class="num">Balance owed</th></tr></thead><tbody>
+  {% for r in st.rows %}<tr><td class="nowrap">{{ r.at.strftime('%d/%m/%Y') }}</td>
+    <td>{% if r.transfer_id %}<a href="/transfers/{{ r.transfer_id }}">{{ r.memo }}</a>{% else %}{{ r.memo }}{% endif %}</td>
+    <td class="num">{{ r.change|inr if r.change > 0 }}</td><td class="num">{{ (-r.change)|inr if r.change < 0 }}</td><td class="num">{{ r.balance|inr }}</td></tr>
+  {% else %}<tr><td colspan="5" class="empty">Nothing yet. Stock is charged when the shop receives it.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if st.hidden %}<p class="muted small">{{ st.hidden }} older entries are not shown. They are counted in the balance.</p>{% endif %}
+</div>
+<script>
+(function () {
+  const f = document.getElementById('payForm'), amt = document.getElementById('pAmt'), how = document.getElementById('pHow');
+  const owed = {{ b.owed|tojson }}, over = document.getElementById('overNote'), all = document.getElementById('payAll');
+  const rupees = v => '₹' + v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const sync = () => {
+    const extra = Math.round((+amt.value - Math.max(owed, 0)) * 100) / 100;
+    over.hidden = !(+amt.value > 0 && extra > 0);
+    over.textContent = `${rupees(extra)} more than the shop owes. Check the amount; the extra stays as paid ahead.`;
+    document.getElementById('cashNote').hidden = !['cash', 'deposit'].includes(how.value);
+  };
+  amt.addEventListener('input', sync); how.addEventListener('change', sync);
+  if (all) all.addEventListener('click', () => { amt.value = all.dataset.owed; sync(); amt.focus(); });
+  sync();
+})();
+</script>
+{% endblock %}

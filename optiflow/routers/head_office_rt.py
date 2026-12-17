@@ -985,6 +985,91 @@ async def franchise_supply_received(sid: int, request: Request, user=Depends(aut
     return redirect(f"/head-office/franchises/{s.franchise_id}")
 
 
+# ---------------------------------------------------------------- shop accounts
+def _buyer_or_404(db: Session, shop_id: int) -> Shop:
+    shop = db.get(Shop, shop_id)
+    if not shop or shop.is_head_office:
+        raise HTTPException(404, "shop not found")
+    return shop
+
+
+@router.get("/head-office/shop-accounts")
+def shop_accounts(request: Request, user=Depends(auth.require_perm("transfers")),
+                  db: Session = Depends(get_main_session)):
+    """What every shop was charged for its stock, has paid and still owes."""
+    from ..services import shop_supply
+    _ho_or_403(user)
+    bal, none = shop_supply.balances(db), {"charged": 0.0, "paid": 0.0, "owed": 0.0}
+    rows = [{"shop": s, "b": bal.get(s.id, none)} for s in db.execute(
+        select(Shop).where(Shop.is_head_office == False).order_by(Shop.code)).scalars()  # noqa: E712
+        if s.active or s.id in bal]
+    return render(request, "shop_accounts.html", {
+        "user": user, "rows": rows, "total": {k: sum(x["b"][k] for x in rows) for k in none},
+        "page_title": "Shop Accounts"})
+
+
+@router.get("/head-office/shop-accounts/{shop_id}")
+def shop_account(shop_id: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                 db: Session = Depends(get_main_session)):
+    from datetime import datetime as _dt
+    from uuid import uuid4
+    from ..models import ShopPayment
+    from ..services import shop_supply
+    _ho_or_403(user)
+    shop = _buyer_or_404(db, shop_id)
+    return render(request, "shop_account.html", {
+        "user": user, "shop": shop, "kind": shop_supply.KINDS[shop_supply.kind_of(shop)],
+        "b": shop_supply.balances(db).get(shop.id, {"charged": 0.0, "paid": 0.0, "owed": 0.0}),
+        "st": shop_supply.statement(db, shop.id), "methods": shop_supply.PAY_METHODS,
+        "pays": list(db.execute(select(ShopPayment).where(ShopPayment.shop_id == shop.id)
+                                .order_by(ShopPayment.paid_at.desc(), ShopPayment.id.desc())
+                                .limit(shop_supply.SHOWN)).scalars()),
+        "by": {u.id: u.full_name or u.username for u in db.execute(select(User)).scalars()},
+        "form_id": uuid4().hex, "on": _dt.now().strftime("%Y-%m-%d"),
+        "page_title": f"{shop.name}: account with head office"})
+
+
+@router.post("/head-office/shop-accounts/{shop_id}/pay")
+async def shop_account_pay(shop_id: int, request: Request, user=Depends(auth.require_perm("transfers")),
+                           db: Session = Depends(get_main_session)):
+    from ..services import shop_supply
+    _ho_or_403(user)
+    shop = _buyer_or_404(db, shop_id)
+    form = await request.form()
+    try:
+        try:
+            on = parse_date(form.get("paid_on"))
+        except ValueError:
+            raise ValueError("enter the payment date as dd/mm/yyyy")
+        p = shop_supply.pay(db, shop, amount=form.get("amount"), method=str(form.get("method") or ""),
+                            paid_on=on.date() if on else None, ref=form.get("ref", ""), note=form.get("note", ""),
+                            user_id=user.id, form_id=str(form.get("form_id") or ""))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/shop-accounts/{shop.id}?paid={p.id}")
+
+
+@router.post("/head-office/shop-accounts/{shop_id}/payments/{payment_id}/cancel")
+async def shop_payment_cancel(shop_id: int, payment_id: int, request: Request,
+                              user=Depends(auth.require_perm("transfers")), db: Session = Depends(get_main_session)):
+    from ..models import ShopPayment
+    from ..services import shop_supply
+    _ho_or_403(user)
+    p = db.get(ShopPayment, payment_id)
+    if not p or p.shop_id != shop_id:
+        raise HTTPException(404, "payment not found")
+    form = await request.form()
+    try:
+        shop_supply.cancel_payment(db, p, why=form.get("why", ""), user_id=user.id)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    return redirect(f"/head-office/shop-accounts/{shop_id}#payments")
+
+
 # ------------------------------------------------- tracking (no sign-in needed)
 def _public(request: Request, ctx: dict, status: int = 200):
     """The tracking page opens without signing in: no menu, nothing about prices or customers."""

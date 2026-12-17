@@ -14,15 +14,21 @@ at cost plus that shop's rate: goods bought for 1,00,000 reach a shop with a
   the shop owes and the rate it paid.
 - A shop's own goods coming back to it (a frame head office fitted lenses into)
   and goods one shop sends another are not sold.
+- What a shop owes is the balance of DUE_TO_HO in its books. Its payments
+  (ShopPayment) lower it, in the shop's books and head office's alike.
 """
 from __future__ import annotations
+
+import re
+from datetime import date, datetime, time
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import (GRN, CostCenter, MaterialReturn, ParcelProblem, Product, Shop, StockMove, StockRequest,
-                      StockRequestLine, Transfer, TransferLine)
+from ..models import (GRN, Account, CostCenter, JournalEntry, JournalLine, MaterialReturn, ParcelProblem, Product,
+                      Shop, ShopPayment, StockMove, StockRequest, StockRequestLine, Transfer, TransferLine)
 from . import accounting
+from .common import next_number
 
 DUE_FROM_SHOPS = "1240"
 DUE_TO_HO = "2160"
@@ -259,3 +265,116 @@ def by_shop(session: Session, since=None) -> dict[int, dict]:
         stmt = stmt.where(Transfer.received_at >= since)
     return {sid: {"value": round(float(v or 0), 2), "cost": round(float(c or 0), 2),
                   "margin": round(float(v or 0) - float(c or 0), 2)} for sid, v, c in session.execute(stmt).all()}
+
+
+# ----------------------------------------------------------- paying head office
+# how it was paid: (label, the shop pays it out of, head office gets it into)
+PAY_METHODS = {
+    "bank": ("Bank transfer", "1120", "1120"),
+    "upi": ("UPI", "1120", "1120"),
+    "cheque": ("Cheque", "1120", "1120"),
+    "cash": ("Cash handed over", "1100", "1100"),
+    "deposit": ("Cash paid into head office's bank", "1100", "1120"),
+}
+SHOWN = 300        # newest entries on a shop's account page
+
+
+def _text(v, n: int) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+def _book_payment(session: Session, p: ShopPayment, memo: str, user_id: int | None, when: datetime | None,
+                  undo: bool = False) -> None:
+    from .stock_requests import head_office_shop
+    _label, out_of, into = PAY_METHODS[p.method]
+    for shop_id, dr, cr in ((head_office_shop(session).id, into, DUE_FROM_SHOPS), (p.shop_id, DUE_TO_HO, out_of)):
+        if undo:
+            dr, cr = cr, dr
+        accounting.post(session, memo, [(dr, p.amount, 0), (cr, 0, p.amount)], source="shop_payment",
+                        ref_type="shop_payment", ref_id=p.id, ref_uuid=p.uuid, shop_id=shop_id,
+                        user_id=user_id or 0, date=when)
+
+
+def pay(session: Session, shop: Shop | None, *, amount, method: str, paid_on: date | None, ref: str = "",
+        note: str = "", user_id: int | None = None, form_id: str = "") -> ShopPayment:
+    """Record a shop's payment. form_id names the form it was typed in: sent
+    twice (a double press), it is still one payment."""
+    if shop is None or shop.is_head_office:
+        raise ValueError("pick the shop that paid")
+    form_id = form_id if re.fullmatch(r"[0-9a-f]{32}", form_id or "") else ""
+    if form_id:
+        done = session.execute(select(ShopPayment).where(ShopPayment.uuid == form_id)).scalar_one_or_none()
+        if done is not None:
+            return done
+    try:
+        amount = round(float(str(amount or "").replace(",", "")), 2)
+    except ValueError:
+        raise ValueError("enter the amount paid as a number")
+    if not 0 < amount < 1e9:           # also refuses "nan"
+        raise ValueError("enter the amount paid, above 0")
+    if method not in PAY_METHODS:
+        raise ValueError("pick how it was paid")
+    today = datetime.now().date()
+    paid_on = paid_on or today
+    if paid_on > today:
+        raise ValueError("the payment date cannot be in the future")
+    when = datetime.utcnow() if paid_on == today else datetime.combine(paid_on, time(6, 30))   # noon in India
+    p = ShopPayment(number=next_number(session, ShopPayment, "SP"), shop_id=shop.id, amount=amount, method=method,
+                    ref=_text(ref, 80), note=_text(note, 200), paid_at=when, created_by=user_id,
+                    **({"uuid": form_id} if form_id else {}))
+    session.add(p)
+    session.flush()
+    _book_payment(session, p, f"{p.number}: {shop.name} paid head office" + (f" ({p.ref})" if p.ref else ""),
+                  user_id, when)
+    return p
+
+
+def cancel_payment(session: Session, p: ShopPayment, *, why: str, user_id: int | None = None) -> None:
+    """The payment was a mistake or never came: the shop owes it again, from today."""
+    if p.status != "paid":
+        raise ValueError("this payment is already cancelled")
+    why = _text(why, 200)
+    if not why:
+        raise ValueError("say why the payment is cancelled")
+    p.status, p.cancel_reason, p.cancelled_by = "cancelled", why, user_id
+    _book_payment(session, p, f"{p.number} cancelled: {why}"[:200], user_id, None, undo=True)
+
+
+def _owed_lines(*cols):
+    return (select(*cols).select_from(JournalLine)
+            .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+            .join(Account, Account.id == JournalLine.account_id)
+            .where(Account.code == DUE_TO_HO))
+
+
+def balances(session: Session) -> dict[int, dict]:
+    """Per shop: charged (less credits), paid (less cancelled) and still owed."""
+    out: dict[int, dict] = {}
+    for sid, source, v in session.execute(
+            _owed_lines(JournalLine.shop_id, JournalEntry.source, func.sum(JournalLine.credit - JournalLine.debit))
+            .group_by(JournalLine.shop_id, JournalEntry.source)).all():
+        b = out.setdefault(sid, {"charged": 0.0, "paid": 0.0, "owed": 0.0})
+        v = float(v or 0.0)
+        b["owed"] += v
+        if source == "shop_payment":
+            b["paid"] -= v
+        else:                          # sales, credits, and any journal typed by hand
+            b["charged"] += v
+    return {sid: {k: round(v, 2) + 0.0 for k, v in b.items()} for sid, b in out.items()}
+
+
+def statement(session: Session, shop_id: int) -> dict:
+    """Everything that changed what the shop owes, newest first, each with the
+    balance after it."""
+    rows = session.execute(
+        _owed_lines(JournalEntry.date, JournalEntry.memo, JournalEntry.ref_type, JournalEntry.ref_id,
+                    JournalEntry.source, JournalLine.credit - JournalLine.debit)
+        .where(JournalLine.shop_id == shop_id).order_by(JournalEntry.date, JournalEntry.id)).all()
+    balance, out = 0.0, []
+    for when, memo, ref_type, ref_id, source, change in rows:
+        balance = round(balance + float(change or 0.0), 2) + 0.0
+        out.append({"at": when, "memo": memo, "transfer_id": ref_id if ref_type == "transfer" else None,
+                    "payment_id": ref_id if source == "shop_payment" else None,
+                    "change": round(float(change or 0.0), 2), "balance": balance})
+    out.reverse()
+    return {"rows": out[:SHOWN], "hidden": max(len(out) - SHOWN, 0)}

@@ -14,7 +14,7 @@
   <tr><td class="mono">{{ s.code }}</td><td class="mono">{{ s.barcode_no }}</td><td><b>{{ s.name }}</b><div class="muted small">{{ [s.address, s.phone, "GSTIN " ~ s.gstin if s.gstin]|select|join(" · ") }}</div></td>
     <td>{% if s.is_head_office %}<span class="badge muted">Head office</span>{% else %}<span class="badge {{ 'info' if s.is_franchise else 'ok' }}">{{ 'Franchise' if s.is_franchise else 'Branch' }}</span>{% endif %}</td>
     {% if may_manage %}{% if s.is_head_office %}<td class="num">—</td><td class="num">—</td><td class="num">—</td>{% else %}
-    <td class="num nowrap"><b>{{ '%g' % (s.supply_rate or 0) }} %</b></td><td class="num">{{ (sup.value if sup else 0)|inr }}</td><td class="num">{{ (sup.margin if sup else 0)|inr }}</td>{% endif %}{% endif %}
+    <td class="num nowrap"><b>{{ '%g' % (s.supply_rate or 0) }} %</b></td><td class="num">{% if can_open(user, '/head-office/shop-accounts') %}<a href="/head-office/shop-accounts/{{ s.id }}" title="Payments and statement">{{ (sup.value if sup else 0)|inr }}</a>{% else %}{{ (sup.value if sup else 0)|inr }}{% endif %}</td><td class="num">{{ (sup.margin if sup else 0)|inr }}</td>{% endif %}{% endif %}
     <td class="num">{{ stats[0] if stats else 0 }}</td>
     <td class="num">{{ (stats[1] if stats else 0)|money }}</td>
     <td>{{ staff_by_shop.get(s.id, [])|length }}</td>
