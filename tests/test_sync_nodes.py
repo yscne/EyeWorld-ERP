@@ -195,3 +195,56 @@ def test_old_change_log_rows_are_trimmed_once_every_shop_has_them():
         assert db.get(ChangeLog, seq) is None
         db.get(Shop, 2).own_computer = False
         db.commit()
+
+
+def test_only_the_main_computer_makes_new_ledger_accounts():
+    """A shop computer making its own copy would give the account another id, and
+    what it books there would point at nothing on the main computer."""
+    from optiflow.models import Account
+    from optiflow.seed import seed_if_empty
+    TestClient(app)
+
+    def ids():
+        with _db() as db:
+            return db.execute(select(Account.id).where(Account.code == "9500")).scalars().all()
+
+    with _db() as db, replicate.local_upkeep():
+        acc = db.execute(select(Account).where(Account.code == "9500")).scalar_one()
+        kept = {c.name: getattr(acc, c.name) for c in Account.__table__.columns}
+        db.delete(acc)                     # as before an update that brings this account
+        db.commit()
+    try:
+        with shop_computer(), replicate.local_upkeep():
+            seed_if_empty()                # what every start of the app runs
+        assert ids() == []
+        # it comes from the main computer, with the main computer's id
+        change = {"entity": "accounts", "op": "insert", "row_uuid": kept["uuid"], "payload": json.dumps(kept)}
+        with shop_computer(), _db() as db:
+            assert replicate.apply(db, [change], "HQ")["applied"] == 1
+            db.commit()
+        assert ids() == [kept["id"]]
+    finally:
+        with _db() as db, replicate.local_upkeep():
+            if not db.get(Account, kept["id"]):
+                db.execute(Account.__table__.delete().where(Account.code == "9500"))
+                db.add(Account(**kept))
+                db.commit()
+
+
+def test_the_packaged_program_restarts_with_its_own_files(monkeypatch):
+    """After pairing, the new copy must unpack its own files: the old copy
+    deletes the ones it was using as it closes."""
+    import sys
+    import threading
+    from optiflow.routers import setup_rt
+    started, closed = [], threading.Event()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["OptiFlow.exe", "--port", "8001"])
+    monkeypatch.setattr(setup_rt.time, "sleep", lambda s: None)
+    monkeypatch.setattr(setup_rt.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["env"])))
+    monkeypatch.setattr(setup_rt.os, "_exit", lambda code: closed.set())
+    setup_rt._restart_soon()
+    assert closed.wait(5)
+    cmd, env = started[0]
+    assert cmd[:3] == ["OptiFlow.exe", "--port", "8001"]
+    assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1" and env["OPTIFLOW_MODE"] == "shop"

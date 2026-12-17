@@ -140,7 +140,8 @@ def _restart_soon() -> None:
     if "--no-browser" not in argv:
         argv.append("--no-browser")
     cmd = argv if frozen else [sys.executable] + argv
-    env = dict(os.environ, OPTIFLOW_WAIT_PORT="1", OPTIFLOW_MODE="shop")
+    # RESET: unpack afresh; this copy deletes its unpacked files as it closes
+    env = dict(os.environ, OPTIFLOW_WAIT_PORT="1", OPTIFLOW_MODE="shop", PYINSTALLER_RESET_ENVIRONMENT="1")
 
     def go():
         time.sleep(1.5)

@@ -395,7 +395,8 @@ def seed_if_empty() -> None:
     try:
         has_user = db.execute(select(User).limit(1)).scalar_one_or_none()
         if has_user:
-            _top_up_coa(db)
+            if not config.is_shop():       # a shop computer gets new accounts from the main one, same ids
+                _top_up_coa(db)
             _upgrade_old_starter_passwords(db)
             db.commit()
             if config.seed_mode() == "clean" and db.get(SyncState, SAMPLES_REMOVED_KEY) is None:

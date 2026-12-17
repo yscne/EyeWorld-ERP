@@ -52,6 +52,9 @@ jobs:
       - name: Build OptiFlow.exe with PyInstaller
         run: pyinstaller optiflow.spec --clean --noconfirm
 
+      - name: Pair two copies of the built program
+        run: python scripts/check_exe_pairing.py dist/OptiFlow.exe
+
       - name: Package Windows release bundle
         shell: pwsh
         run: |
