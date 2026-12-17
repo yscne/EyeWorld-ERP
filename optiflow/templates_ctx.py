@@ -552,10 +552,12 @@ PINNED_FOR: dict[str, list[tuple[str, str]]] = {
 }
 
 
-def build_flat_sidebar(tree: list, pinned: list[tuple[str, str]] | None = None) -> list:
+def build_flat_sidebar(tree: list, pinned: list[tuple[str, str]] | None = None,
+                       more: dict[str, str] | None = None) -> list:
     """Flat 2-level sidebar for one role, from that role's 3-level tree.
 
-    Keeps exactly the role's paths and labels. Each original group's hub
+    Keeps exactly the role's paths and labels, plus `more` (path -> label):
+    screens the Role Access Matrix switched on for the role. Each original group's hub
     (/hub/<slug>) is attached to the flat section holding most of its screens,
     so every hub page stays one click away.
     """
@@ -563,6 +565,8 @@ def build_flat_sidebar(tree: list, pinned: list[tuple[str, str]] | None = None) 
     for group in tree:
         for it in iter_items(group):
             labels.setdefault(it["path"], it["label"])
+    for path, label in (more or {}).items():
+        labels.setdefault(path, label)
     out: list[dict] = []
     placed: set[str] = set()
     layout = SIDEBAR_LAYOUT
@@ -613,13 +617,40 @@ SIDEBAR: dict[str, list] = {role: build_flat_sidebar(tree, PINNED_FOR.get(role))
                             for role, tree in SIDEBAR_SECTIONS.items()}
 
 
+def screens() -> list[dict]:
+    """Every screen the Role Access Matrix can switch: those of the admin's
+    menu, the ones only another role's menu has, and the top bar."""
+    out: dict[str, dict] = {}
+    for role in ["admin", *(r for r in SIDEBAR_SECTIONS if r != "admin")]:
+        for group in SIDEBAR_SECTIONS[role]:
+            for it in iter_items(group):
+                out.setdefault(it["path"], {"path": it["path"], "label": it["label"], "group": group["title"]})
+    for it in NAV_ITEMS:
+        out.setdefault(it["path"], {"path": it["path"], "label": it["label"], "group": "Top bar"})
+    return sorted(out.values(), key=lambda s: (s["group"], s["path"]))
+
+
+SCREEN_LABELS: dict[str, str] = {s["path"]: s["label"] for s in screens()}
+
+
+def menu(role: str) -> list:
+    """The role's sidebar, with the screens the matrix switched on for it."""
+    from .services import access
+    role = role if role in SIDEBAR else "cashier"
+    own = {it["path"] for g in SIDEBAR[role] for it in g["items"]}
+    more = {p: SCREEN_LABELS[p] for p in access.granted(role) if p in SCREEN_LABELS and p not in own}
+    if not more:
+        return copy.deepcopy(SIDEBAR[role])
+    return build_flat_sidebar(SIDEBAR_SECTIONS[role], PINNED_FOR.get(role), more)
+
+
 def _help_for(path: str) -> str:
     return PAGE_HELP.get(path) or PAGE_HELP.get(
         path.rstrip("/").rsplit("/", 1)[0] + "/…") or ""
 
 
 def nav_context(user) -> dict:
-    tree = copy.deepcopy(SIDEBAR.get(user.role, SIDEBAR["cashier"]))
+    tree = menu(user.role)
     # annotate leaves with hover help (shown as tooltips in the sidebar)
     for group in tree:
         for it in group["items"]:

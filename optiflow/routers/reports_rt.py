@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import auth, config
 from ..db import get_main_session
 from ..models import Brand, Category, Product, Sale, SaleLine, Shop, StockMove, Customer
-from ..services import reports as reports_svc
+from ..services import access, reports as reports_svc
 from ..web import render, redirect, parse_date
 
 router = APIRouter()
@@ -375,8 +375,7 @@ def _adhoc_model(name: str):
 @router.get("/reports/builder")
 def adhoc_builder(request: Request, user=Depends(auth.require_user),
                   db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager", "accountant"):
-        raise HTTPException(403, "Not allowed")
+    access.require(user, "/reports/builder")
     first = next(iter(ADHOC_DATASETS.values()))
     return render(request, "report_builder.html", {
         "user": user,
@@ -393,8 +392,7 @@ async def adhoc_run(request: Request, user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
     """Group-by report builder: pick a dataset, group keys, an aggregation and
     optional date range. Runs a safe grouped query — no free-form SQL."""
-    if user.role not in ("admin", "manager", "accountant"):
-        raise HTTPException(403, "Not allowed")
+    access.require(user, "/reports/builder")
     form = await request.form()
     ds_key = str(form.get("dataset", "sales"))
     if ds_key not in ADHOC_DATASETS:

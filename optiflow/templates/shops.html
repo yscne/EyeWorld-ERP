@@ -7,7 +7,7 @@
 <div class="card">
   <h3>Branches ({{ rows|length }})</h3>
   <table class="tbl"><thead><tr><th>Code</th><th title="Barcodes printed in this shop start with it">Barcode no.</th><th>Name</th><th>Address</th><th>Phone</th>
-    <th>GSTIN</th><th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th><th>Sync token</th><th></th></tr></thead><tbody>
+    <th>GSTIN</th><th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th>{% if user.role == 'admin' %}<th>Sync token</th><th></th>{% endif %}</tr></thead><tbody>
   {% for s in rows %}
   {% set stats = sales_stats.get(s.id) %}
   <tr><td class="mono">{{ s.code }}</td><td class="mono">{{ s.barcode_no }}</td><td>{{ s.name }}</td>
@@ -15,18 +15,18 @@
     <td class="num">{{ stats[0] if stats else 0 }}</td>
     <td class="num">{{ (stats[1] if stats else 0)|money }}</td>
     <td>{{ staff_by_shop.get(s.id, [])|length }}</td>
-    <td class="mono muted">{{ s.token[:12] }}…</td>
-    <td>{% if user.role == 'admin' %}<a class="btn sm secondary" href="/shops/{{ s.id }}/edit">Edit</a>{% endif %}</td></tr>
+    {% if user.role == 'admin' %}<td class="mono muted">{{ s.token[:12] }}…</td>
+    <td><a class="btn sm secondary" href="/shops/{{ s.id }}/edit">Edit</a></td>{% endif %}</tr>
   {% endfor %}
   </tbody></table>
-  <p class="muted mt">Adding a shop automatically provisions: <b>cost center</b> CC‑SHxx (branch P&amp;L and
+  {% if user.role == 'admin' %}<p class="muted mt">Adding a shop automatically provisions: <b>cost center</b> CC‑SHxx (branch P&amp;L and
      expense dimensioning), a unique branch <b>code</b> for document numbering, a <b>sync token</b> for the
      shop node's config, and an optional manager row. To open a branch as a standalone till, copy
      <code>config-shop.yaml</code> to the shop machine, set <code>shop_id</code> to the new shop's ID and
-     paste its sync token.</p>
+     paste its sync token.</p>{% endif %}
 </div>
 
-{% if mode == 'hq' %}
+{% if mode == 'hq' and user.role == 'admin' %}
 <div class="card">
   <h3>Provision a new shop</h3>
   <form method="post" action="/shops" class="form-row">

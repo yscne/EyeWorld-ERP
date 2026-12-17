@@ -346,14 +346,7 @@ def _top_shop_context(request: Request, user) -> dict:
 
 def render(request: Request, template: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
     user = ctx.get("user")
-    base = nav_context(user)
-    # hide sidebar entries the role may not open (access matrix overrides)
-    if user is not None and user.role != "admin":
-        from .services import access as _acc
-        base["sidebar"] = _visible_sidebar(base["sidebar"], user.role, _acc)
-        base["nav_items"] = [n for n in base["nav_items"]
-                             if _acc.visible(user.role, n.get("path"))]
-        base["sidebar_json"] = json.dumps(base["sidebar"])
+    base = open_nav(user)
     if user is not None and "top_shops" not in ctx:
         ctx.update(_top_shop_context(request, user))
     ctx.setdefault("nav_items", base["nav_items"])
@@ -369,6 +362,18 @@ def render(request: Request, template: str, ctx: dict, status_code: int = 200) -
     route_path = request.scope.get("route").path if request.scope.get("route") else ""
     ctx.setdefault("help_tip", PAGE_HELP.get(route_path, ""))
     return templates.TemplateResponse(request, template, ctx, status_code=status_code)
+
+
+def open_nav(user) -> dict:
+    """The menus for this user, without the screens the role may not open."""
+    base = nav_context(user)
+    if user is not None and user.role != "admin":
+        from .services import access as _acc
+        base["sidebar"] = _visible_sidebar(base["sidebar"], user.role, _acc)
+        base["nav_items"] = [n for n in base["nav_items"]
+                             if _acc.visible(user.role, n.get("path"))]
+        base["sidebar_json"] = json.dumps(base["sidebar"])
+    return base
 
 
 def redirect(path: str) -> RedirectResponse:

@@ -7,6 +7,7 @@ cache immediately).
 from __future__ import annotations
 
 import json
+import secrets
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
@@ -14,19 +15,17 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import auth
+from .. import auth, templates_ctx
 from ..db import get_main_session
-from ..models import AccessRule
 from ..services import access as access_svc
 from ..services import company as company_svc
 from ..services import porting
-from ..templates_ctx import NAV_ITEMS, SIDEBAR, SIDEBAR_SECTIONS, iter_items
 from ..web import redirect, render
 
 router = APIRouter()
 
-ROLES = ["head_office", "manager", "accountant", "hr_officer", "optometrist",
-         "technician", "cashier"]
+# every role but the admin, who always has everything
+ROLES = [r for r in auth.ROLE_NAMES if r != "admin"]
 
 COMPANY_FIELDS = [
     ("legal_name", "Legal name (registered)"),
@@ -150,74 +149,54 @@ async def settings_save(request: Request, user=Depends(_require_admin)):
 
 
 # ------------------------------------------------------------------- access
-def _screen_paths() -> list[dict]:
-    """All sidebar leaf paths (grouped for the matrix UI)."""
-    screens: dict[str, dict] = {}
-
-    def walk(group_def):
-        for it in iter_items(group_def):
-            p = (it.get("path") or "").rstrip("/") or "/"
-            screens.setdefault(p, {"path": p, "label": it.get("label", p),
-                                   "group": group_def["title"]})
-
-    # grouped by the original sections so the matrix reads as before; the
-    # flat sidebar carries the same admin screens (union kept as a safety net)
-    for group_def in SIDEBAR_SECTIONS["admin"]:
-        walk(group_def)
-    for group_def in SIDEBAR["admin"]:
-        walk(group_def)
-    for it in NAV_ITEMS:
-        p = (it.get("path") or "").rstrip("/") or "/"
-        screens.setdefault(p, {"path": p, "label": it.get("label", p),
-                               "group": "Top bar"})
+def _matrix_screens(rules) -> list[dict]:
+    """Every screen that can be switched. A rule on a screen that has left the
+    menus still counts, so it is listed too and can be taken away."""
+    screens = {s["path"]: s for s in templates_ctx.screens()}
+    for _role, path in rules:
+        screens.setdefault(path, {"path": path, "label": path, "group": "No longer in a menu"})
     return sorted(screens.values(), key=lambda s: (s["group"], s["path"]))
 
 
 @router.get("/access")
 def access_page(request: Request, user=Depends(_require_admin),
-                db: Session = Depends(get_main_session), saved: int = 0):
-    screens = _screen_paths()
-    rules = {(r.role, r.path): bool(r.allowed)
-             for r in access_svc.all_rules(db)}
-    matrix = []
-    for s in screens:
-        row = {"path": s["path"], "label": s["label"], "group": s["group"],
-               "cells": {}}
-        for role in ROLES:
-            if (role, s["path"]) in rules:
-                eff = rules[(role, s["path"])]
-                row["cells"][role] = "on" if eff else "off"
-            else:
-                row["cells"][role] = "def" if access_svc.default_allowed(
-                    role, s["path"]) else "def-off"
-        matrix.append(row)
-    return render(request, "access.html", {
-        "user": user, "roles": ROLES, "matrix": matrix,
-        "saved": bool(saved),
+                db: Session = Depends(get_main_session), saved: int | None = None):
+    rules = {(r.role, r.path): bool(r.allowed) for r in access_svc.all_rules(db)}
+    matrix = [{**s, "cells": {role: {
+        "state": {True: "on", False: "off", None: ""}[rules.get((role, s["path"]))],
+        "default": access_svc.default_allowed(role, s["path"]),
+        "locked": access_svc.locked(role, s["path"])} for role in ROLES}}
+        for s in _matrix_screens(rules)]
+    resp = render(request, "access.html", {
+        "user": user, "roles": ROLES, "matrix": matrix, "saved": saved,
+        # new each time: the same change made again later is a new save, not a repeat (services/once.py)
+        "shown": secrets.token_hex(8),
         "page_title": "Role Access Matrix",
     })
+    resp.headers["Cache-Control"] = "no-store"   # Back must show the rules as they are now
+    return resp
 
 
 @router.post("/access")
 async def access_save(request: Request, user=Depends(_require_admin),
                       db: Session = Depends(get_main_session)):
-    form = await request.form()
-    # every (role, path) checkbox arrives as access-<role>__<path> = on|off;
-    # unchecked boxes are absent, so iterate the known screen list instead
-    submitted = form.get("submitted_paths", "")
-    paths = [p for p in submitted.split("\n") if p]
-    for path in paths:
-        for role in ROLES:
-            state = form.get(f"access-{role}__{path}")
-            if state == "on":
-                access_svc.set_rule(db, role, path, True, user_id=user.id)
-            elif state == "off":
-                access_svc.set_rule(db, role, path, False, user_id=user.id)
-            else:  # 'default' -> drop the override
-                access_svc.clear_rule(db, role, path)
-    db.commit()
-    access_svc.refresh()
-    return redirect("/access?saved=1")
+    """Each field is one cell, access-<role>__<path> = on | off | blank for the
+    default. The page sends the changed cells only; what is not sent stays."""
+    form = await request.form(max_fields=20_000)   # the whole matrix is near the usual 1000
+    known = {s["path"] for s in _matrix_screens([(r.role, r.path) for r in access_svc.all_rules(db)])}
+    wanted = {}
+    for name, value in form.multi_items():
+        if not name.startswith("access-"):
+            continue
+        role, _, path = name[len("access-"):].partition("__")
+        if role not in ROLES or path not in known or value not in access_svc.STATES:
+            raise HTTPException(400, f"Nothing was saved: “{name}” is not on the matrix. Reload the page and try again.")
+        wanted[(role, path)] = access_svc.STATES[value]
+    try:
+        n = access_svc.save(db, wanted, user_id=user.id)
+    except ValueError as e:
+        raise HTTPException(400, f"Nothing was saved. {e}")
+    return redirect(f"/access?saved={n}")
 
 
 # -------------------------------------------------------------- portability

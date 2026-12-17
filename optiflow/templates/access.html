@@ -1,45 +1,115 @@
 {% extends "base.html" %}
 {% block content %}
+<style>
+  .acc-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .acc-tools input { max-width: 320px; }
+  .acc-sel { width: auto; min-width: 104px; }
+  .acc-sel[data-now="on"] { border-color: #2f7d4f; color: #1f5f3a; font-weight: 600; }
+  .acc-sel[data-now="off"] { border-color: #b3402e; color: #8f2f20; font-weight: 600; }
+  .acc-sel.changed { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .acc-save { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .acc-tbl .grp th { text-align: left; background: var(--brand-soft); }
+  @media (min-width: 761px) {   /* role names and screen names stay in view */
+    .acc-box { overflow: auto; max-height: calc(100vh - 190px); padding: 0; }
+    .acc-tbl thead th { position: sticky; top: 0; z-index: 2; background: #ffffff; white-space: nowrap; }
+    .acc-tbl td:first-child { position: sticky; left: 0; z-index: 1; background: #ffffff; min-width: 210px; }
+    .acc-tbl thead th:first-child { left: 0; z-index: 3; }
+  }
+</style>
 <div class="page-head">
   <h1>{{ page_title }} <span class="tag-chip">admin only</span></h1>
-  <p class="sub">Decide which screens each role can open. <b>On</b> grants a screen the role
-  would not have by default, <b>Off</b> revokes one it would have by default, and
-  <b>Default</b> falls back to the built-in policy. Administrators always have everything.
-  Changes apply immediately — sidebars for affected users update on their next page load.</p>
+  <p class="sub">Decide which screens each role can open. <b>On</b> opens the screen and adds it to the
+  role's menu, <b>Off</b> closes it, and <b>Default</b> follows the built-in rule shown next to it.
+  Administrators always have everything. Changes work from the next page each person opens.
+  Adding or editing shops, making backups and similar set-up stays with administrators.</p>
 </div>
-{% if saved %}<div class="alert ok">Access matrix saved and applied.</div>{% endif %}
-<form method="post" action="/access">
-<input type="hidden" name="submitted_paths" value="{{ matrix|map(attribute='path')|join('\n') }}">
-<div class="card" style="overflow-x:auto">
-<table class="tbl">
+{% if saved is not none %}
+<div class="alert {{ 'ok' if saved else 'info' }}" role="status">
+  {%- if saved %}{{ saved }} change{{ '' if saved == 1 else 's' }} saved and applied.{% else %}Nothing was changed, so nothing was saved.{% endif -%}
+</div>
+{% endif %}
+<form method="post" action="/access" id="accForm" autocomplete="off">
+<input type="hidden" name="shown" value="{{ shown }}">
+<div class="card acc-tools">
+  <input type="search" id="accFind" placeholder="Find a screen" aria-label="Find a screen">
+  <span class="muted" id="accNone" hidden>No screen matches.</span>
+</div>
+<div class="card acc-box">
+<table class="tbl acc-tbl">
   <thead><tr>
-    <th>Screen</th><th>Group</th>
-    {% for role in roles %}<th class="num">{{ role.replace('_', ' ') }}</th>{% endfor %}
+    <th>Screen</th>
+    {% for role in roles %}<th>{{ role|role_name }}</th>{% endfor %}
   </tr></thead>
+  {% for group in matrix|groupby('group') %}
   <tbody>
-  {% set ns = namespace(group='') %}
-  {% for row in matrix %}
-  <tr>
-    <td><a href="{{ row.path }}">{{ row.label }}</a> <span class="mono muted small">{{ row.path }}</span></td>
-    <td>{% if row.group != ns.group %}{% set ns.group = row.group %}{{ row.group }}{% endif %}</td>
+  <tr class="grp"><th colspan="{{ roles|length + 1 }}" scope="rowgroup">{{ group.grouper }}</th></tr>
+  {% for row in group.list %}
+  <tr data-find="{{ (row.label ~ ' ' ~ row.path ~ ' ' ~ row.group)|lower }}">
+    <td><a href="{{ row.path }}">{{ row.label }}</a> <span class="mono muted small">{{ row.path }}</span>
+      {% if row.path.startswith('/head-office') %}<br><span class="muted small">Only for accounts set to all shops</span>{% endif %}</td>
     {% for role in roles %}
     {% set cell = row.cells[role] %}
-    <td class="num">
-      <select name="access-{{ role }}__{{ row.path }}" class="acc-sel" style="width:auto">
-        <option value="" {% if cell.startswith('def') %}selected{% endif %}>default</option>
-        <option value="on" {% if cell == 'on' %}selected{% endif %}>On</option>
-        <option value="off" {% if cell == 'off' %}selected{% endif %}>Off</option>
+    <td>
+      {% if cell.locked %}
+      <span class="muted small">{{ cell.locked }}</span>
+      {% else %}
+      <select name="access-{{ role }}__{{ row.path }}" class="acc-sel" data-was="{{ cell.state }}" data-now="{{ cell.state }}"
+              aria-label="{{ row.label }} for {{ role|role_name }}">
+        <option value="" {% if cell.state == '' %}selected{% endif %}>Default ({{ 'on' if cell.default else 'off' }})</option>
+        <option value="on" {% if cell.state == 'on' %}selected{% endif %}>On</option>
+        <option value="off" {% if cell.state == 'off' %}selected{% endif %}>Off</option>
       </select>
+      {% endif %}
     </td>
     {% endfor %}
   </tr>
   {% endfor %}
   </tbody>
+  {% endfor %}
 </table>
 </div>
-<div class="card">
+<div class="card acc-save">
   <button class="btn primary" type="submit">Save access matrix</button>
-  <a class="btn secondary" href="/access">Discard</a>
+  <a class="btn secondary" href="/access" id="accDiscard">Discard</a>
+  <span class="muted" id="accCount" role="status"></span>
 </div>
 </form>
+<script>
+(function () {
+  var form = document.getElementById('accForm'), cells = Array.from(form.querySelectorAll('.acc-sel'));
+  var count = document.getElementById('accCount'), leaving = false;
+  function changed() { return cells.filter(function (s) { return s.value !== s.dataset.was; }); }
+  function show() {
+    cells.forEach(function (s) { s.dataset.now = s.value; s.classList.toggle('changed', s.value !== s.dataset.was); });
+    var n = changed().length;
+    count.textContent = n ? n + (n === 1 ? ' change' : ' changes') + ' not saved yet' : '';
+  }
+  form.addEventListener('change', show);
+  // send the changed cells only, so two admins working at once do not undo each other
+  form.addEventListener('formdata', function (e) {
+    cells.forEach(function (s) { if (s.value === s.dataset.was) e.formData.delete(s.name); });
+  });
+  window.addEventListener('submit', function (e) { if (e.target === form) leaving = !e.defaultPrevented; });
+  document.getElementById('accDiscard').addEventListener('click', function () { leaving = true; });
+  window.addEventListener('beforeunload', function (e) { if (!leaving && changed().length) e.preventDefault(); });
+  // a page brought back with the Back button shows old rules: read them again
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { leaving = true; location.reload(); } });
+
+  var find = document.getElementById('accFind');
+  find.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+  find.addEventListener('input', function () {
+    var q = find.value.trim().toLowerCase(), any = false;
+    form.querySelectorAll('.acc-tbl tbody').forEach(function (body) {
+      var here = false;
+      body.querySelectorAll('tr[data-find]').forEach(function (tr) {
+        var hit = tr.dataset.find.indexOf(q) >= 0;
+        tr.hidden = !hit; here = here || hit;
+      });
+      body.hidden = !here; any = any || here;
+    });
+    document.getElementById('accNone').hidden = any;
+  });
+  show();
+})();
+</script>
 {% endblock %}

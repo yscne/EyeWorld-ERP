@@ -9,16 +9,15 @@ from .. import auth, config
 from ..db import get_main_session, session_scope
 from ..models import (ChangeLog, MergeLog, PriceChange, Product, Shop, SyncState,
                       Brand, Category)
-from ..services import numbering, sync_client, tax_categories
+from ..services import access, numbering, sync_client, tax_categories
 from ..services.sync_capture import get_cursor, register_sync_models
 from ..web import may_use_shop, render, redirect, bind
 
 router = APIRouter()
 
 
-def _admin_or_manager(user) -> None:
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only an admin or manager can open the Sync page")
+def _sync_open(user) -> None:
+    access.require(user, "/sync")
 
 
 def _addresses(port: int) -> list[dict]:
@@ -64,7 +63,7 @@ def sync_console(request: Request, user=Depends(auth.require_user), db: Session 
     from datetime import datetime as _dt
     from ..services import backups, node
     from ..services.sync_client import waiting
-    _admin_or_manager(user)
+    _sync_open(user)
     problems = db.execute(select(MergeLog).where(MergeLog.status == "rejected")
                           .order_by(MergeLog.id.desc()).limit(30)).scalars().all()
     ctx = {"user": user, "page_title": "Sync", "node": node.status(), "problems": problems,
@@ -98,7 +97,7 @@ def sync_status(user=Depends(auth.require_user), db: Session = Depends(get_main_
 
 @router.post("/sync/run")
 def sync_run(user=Depends(auth.require_user)):
-    _admin_or_manager(user)
+    _sync_open(user)
     sync_client.sync_now()
     return redirect("/sync")
 
@@ -140,8 +139,7 @@ async def simulate_fanout(request: Request, user=Depends(auth.require_user),
     Read-only — mirrors the /sync/pull filter (HQ_OWNED + assets + staff)
     without writing anything.
     """
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can run the simulator")
+    _sync_open(user)
     body = await _json_body_local(request)
     since_default = int(body.get("since", 0) or 0)
     from ..models import ChangeLog as CL
@@ -190,8 +188,7 @@ def shops_list(db: Session):
 # ---------------------------------------------------------------- shops admin
 @router.get("/shops")
 def shops_page(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager"):
-        raise HTTPException(403, "Only admin/manager can manage shops")
+    access.require(user, "/shops")
     from ..models import Staff
     rows = [s for s in db.execute(select(Shop).order_by(Shop.code)).scalars() if may_use_shop(user, s.id)]
     staff_rows = db.execute(select(Staff).where(Staff.active == True)).scalars().all()  # noqa: E712

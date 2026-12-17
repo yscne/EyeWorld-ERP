@@ -31,19 +31,9 @@ _KNOWN_SCREENS: set[str] = set()
 
 
 def _load_known_screens() -> None:
-    from .templates_ctx import NAV_ITEMS, SIDEBAR, SIDEBAR_SECTIONS, iter_items
-    paths: set[str] = set()
-
-    for trees in (SIDEBAR, SIDEBAR_SECTIONS):
-        for tree in trees.values():
-            for g in tree:
-                for it in iter_items(g):
-                    paths.add((it.get("path") or "").rstrip("/") or "/")
-    for it in NAV_ITEMS:
-        paths.add((it.get("path") or "").rstrip("/") or "/")
-    globals()["_KNOWN_SCREENS"]  # keep linters calm
+    from .templates_ctx import SCREEN_LABELS
     _KNOWN_SCREENS.clear()
-    _KNOWN_SCREENS.update(paths)
+    _KNOWN_SCREENS.update(SCREEN_LABELS)
 
 
 def create_app() -> FastAPI:
@@ -153,7 +143,8 @@ def create_app() -> FastAPI:
         actor_tok = None
         once = None
         if request.method in ("GET", "POST") and not request.url.path.startswith(
-                ("/static", "/sync", "/api", "/healthz")):
+                # /sync/... is what the shop computers and the status bar call; the Sync page itself is checked
+                ("/static", "/sync/", "/api", "/healthz")):
             from .db import get_main_session as _gms
             from . import auth as _auth
             from .services import access as _acc
@@ -183,10 +174,10 @@ def create_app() -> FastAPI:
                         return RedirectResponse(auth.home_for(_u), status_code=303)
                     if target_path and not _acc.allowed(_u.role, target_path):
                         reset_actor(actor_tok)
-                        return HTMLResponse(
-                            "<h1>403 Not permitted</h1><p>Your role does not have "
-                            "access to this screen. Ask an administrator to grant it "
-                            "under System → Role Access Matrix.</p>", status_code=403)
+                        return _error_page(request, 403,
+                                           "Your role does not have access to this screen. Ask an administrator "
+                                           "to turn it on under Role Access Matrix.")
+                    _acc.enter(_u.role, target_path)
                 mark = request.query_params.get("_once", "")
                 if request.method == "POST" and 0 < len(mark) <= 120:
                     from .services.once import saves
@@ -252,7 +243,7 @@ def create_app() -> FastAPI:
                 f"<p>{m_esc}</p><p><a href='/login'>Return to login</a></p></body></html>",
                 status_code=status_code,
             )
-        from .web import nav_context
+        from .web import open_nav
         ctx = {"status_code": status_code,
                "title": titles.get(status_code, "Something went wrong"),
                "message": message, "user": user,
@@ -260,7 +251,7 @@ def create_app() -> FastAPI:
                "printed_at": "", "printed_by": "",
                "nav_items": [], "sidebar": [], "sidebar_json": "[]"}
         try:
-            base = nav_context(user)
+            base = open_nav(user)
             ctx.update(nav_items=base["nav_items"], sidebar=base["sidebar"],
                        sidebar_json=base["sidebar_json"])
         except Exception:

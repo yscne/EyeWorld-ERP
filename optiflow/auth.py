@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -41,7 +42,15 @@ HOME: dict[str, str] = {"doctor": "/exams", "head_office": "/head-office"}
 
 
 def home_for(user) -> str:
-    return HOME.get(getattr(user, "role", ""), "/dashboard")
+    """First screen after signing in: the role's usual one, or the first in its
+    menu that it may open when the Role Access Matrix closed that one."""
+    role = getattr(user, "role", "")
+    home = HOME.get(role, "/dashboard")
+    from .services import access
+    if access.allowed(role, home):
+        return home
+    from .templates_ctx import menu
+    return next((it["path"] for g in menu(role) for it in g["items"] if access.allowed(role, it["path"])), "/help")
 
 
 def hash_password(password: str) -> str:
@@ -143,6 +152,7 @@ def has_perm(user: User, perm: str) -> bool:
         from .services.access import perm_allowed
         return perm_allowed(user.role, perm)
     except Exception:
+        logging.getLogger("optiflow").exception("could not check the access of role %s", user.role)
         return False
 
 

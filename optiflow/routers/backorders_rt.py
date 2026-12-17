@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import Backorder, Customer, Product, Shop
-from ..services import backorders as bo_svc
+from ..services import access, backorders as bo_svc
 from ..web import redirect, render, require_shop
 
 router = APIRouter()
@@ -17,8 +17,7 @@ router = APIRouter()
 @router.get("/backorders")
 def backorders_page(request: Request, user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager", "head_office"):
-        raise HTTPException(403, "Only an admin, the head office or a manager can view backorders")
+    access.require(user, "/backorders")
     rows = bo_svc.open_rows(db)
     products = {p.id: p for p in db.execute(select(Product)).scalars()}
     customers = {c.id: c for c in db.execute(select(Customer)).scalars()}
@@ -32,8 +31,7 @@ def backorders_page(request: Request, user=Depends(auth.require_user),
 @router.post("/backorders/create-pos")
 async def create_pos(request: Request, user=Depends(auth.require_user),
                      db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager", "head_office"):
-        raise HTTPException(403, "Only an admin, the head office or a manager can create POs")
+    access.require(user, "/backorders")
     # goods must arrive where they were sold, so every shop gets its own POs
     created = []
     for shop_id in sorted({b.shop_id for b in bo_svc.open_rows(db, user.shop_id) if b.status == "open"}):
@@ -50,8 +48,7 @@ async def create_pos(request: Request, user=Depends(auth.require_user),
 @router.post("/backorders/{bo_id}/cancel")
 def cancel(bo_id: int, user=Depends(auth.require_user),
            db: Session = Depends(get_main_session)):
-    if user.role not in ("admin", "manager", "head_office"):
-        raise HTTPException(403, "Only an admin, the head office or a manager can cancel backorders")
+    access.require(user, "/backorders")
     bo = db.get(Backorder, bo_id)
     if not bo or bo.status in ("received", "cancelled"):
         raise HTTPException(404, "backorder not open")
