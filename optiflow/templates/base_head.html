@@ -7,14 +7,16 @@
 <meta name="theme-color" content="#0F2D4A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/static/manifest.json">
-<link rel="stylesheet" href="/static/style.css?v=of63">
-<link rel="stylesheet" href="/static/mobile.css?v=1" media="screen and (max-width: 760px)">
+<link rel="stylesheet" href="/static/style.css?v=of64">
+<link rel="stylesheet" href="/static/mobile.css?v=2" media="screen and (max-width: 760px)">
 <link rel="icon" type="image/svg+xml" href="{{ identity.logo }}">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/silvan-icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/static/silvan-icon-512.png">
 <link rel="apple-touch-icon" sizes="192x192" href="/static/silvan-icon-192.png">
 <link rel="shortcut icon" href="/static/silvan-logo.ico">
 <script src="/static/js/of_tree.js?v=of18"></script>
+<script src="/static/js/cust-find.js?v=1"></script>
+<script src="/static/js/searchable-select.js?v=of18" defer></script>
 <script src="/static/js/of_ui.js?v=of18" defer></script>
 <script src="/static/js/of_mobile.js?v=1" defer></script>
 <script>window.OF_BASE = {{ request.scope.get('of_base', '') | tojson }}; window.OF_HELP = {{ (help_tip or '') | tojson }};</script>

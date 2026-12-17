@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">Contact Lens Subscriptions
   {% include "_shop_pick.html" %}
@@ -20,7 +21,7 @@
 <div class="card form">
   <h3>New subscription</h3>
   <form method="post" action="/subscriptions" class="grid2" id="subForm">
-    <label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/subscriptions">+ New customer</a></span><select name="customer_id">{% for cid, c in customers.items() %}<option value="{{ cid }}" {{ 'selected' if f_customer == cid }}>{{ c.name }}</option>{% endfor %}</select></label>
+    <label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/subscriptions">+ New customer</a></span>{{ customer_select('customer_id', customers.values(), f_customer) }}</label>
     <label><span class="lbl-row"><span>Product</span><a class="lbl-link" href="/products" target="_blank" rel="noopener">+ New product ↗</a></span><select name="product_id">{% for pid, p in prods.items() %}<option value="{{ pid }}">{{ p.name }}</option>{% endfor %}</select></label>
     <label>Cycle (months) <select name="cycle_months"><option>1</option><option>2</option><option>3</option><option>6</option><option>12</option></select></label>
     <label>Qty per cycle <input type="number" step="0.01" name="qty_per_cycle" value="1"></label>

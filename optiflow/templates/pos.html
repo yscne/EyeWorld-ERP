@@ -65,7 +65,6 @@
             <input id="custQ" placeholder="Walk-in — type a name or phone to find a customer" autocomplete="off">
             <div class="cust-chosen" id="custChosen" hidden><span id="custLabel"></span>
               <button type="button" class="btn sm secondary" onclick="setCust(null)" title="Back to walk-in">Change</button></div>
-            <div class="ss-list" id="custList" role="listbox"></div>
           </div>
         </div>
         <div id="walkinBox" class="field">
@@ -318,7 +317,6 @@ function setCust(c) {
   document.getElementById('custChosen').hidden = !customer;
   const q = document.getElementById('custQ');
   q.hidden = !!customer; q.value = '';
-  custList.style.display = 'none';
   if (!customer) document.getElementById('redeemPts').value = 0;
   onCust();
 }
@@ -330,41 +328,10 @@ function onCust() {
   document.getElementById('walkinBox').style.display = customer ? 'none' : 'block';
   renderCart();
 }
-const custQ = document.getElementById('custQ'), custList = document.getElementById('custList');
-let custSeq = 0, custTimer = null, custHits = [], custActive = -1;
-function drawCustHits() {
-  custList.innerHTML = custHits.length
-    ? custHits.map((c, ix) => `<div class="ss-item${ix === custActive ? ' active' : ''}" role="option" data-ix="${ix}">#${c.id} · ${esc(c.name)}${c.phone ? ' <span class="muted">(' + esc(c.phone) + ')</span>' : ''}</div>`).join('')
-    : '<div class="ss-none">No customer found — use the walk-in name and phone below, or + New customer.</div>';
-  custList.style.display = 'block';
-}
-custQ.addEventListener('input', () => {
-  clearTimeout(custTimer);
-  const q = custQ.value.trim();
-  if (q.length < 2) { custSeq++; custList.style.display = 'none'; return; }
-  custTimer = setTimeout(async () => {
-    const seq = ++custSeq;
-    const res = await fetch((window.OF_BASE || '') + '/api/customers/search?q=' + encodeURIComponent(q));
-    if (seq !== custSeq || !res.ok) return;
-    custHits = await res.json(); custActive = custHits.length ? 0 : -1;
-    drawCustHits();
-  }, 250);
-});
-custQ.addEventListener('keydown', e => {
-  if (custList.style.display !== 'block') return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault();
-    if (custHits.length) { custActive = (custActive + (e.key === 'ArrowDown' ? 1 : -1) + custHits.length) % custHits.length; drawCustHits(); }
-  } else if (e.key === 'Enter') {
-    e.preventDefault(); e.stopPropagation();
-    if (custHits[custActive]) setCust(custHits[custActive]);
-  } else if (e.key === 'Escape') { custList.style.display = 'none'; }
-});
-custList.addEventListener('mousedown', e => {
-  const it = e.target.closest('[data-ix]');
-  if (it) { e.preventDefault(); setCust(custHits[+it.dataset.ix]); }
-});
-custQ.addEventListener('blur', () => setTimeout(() => { custList.style.display = 'none'; }, 150));
+const custQ = document.getElementById('custQ');
+CustFind.attach(custQ, {pick: setCust,
+  row: c => [`#${c.id} · ${c.name}`, CustFind.detail(c)],
+  none: () => 'No customer found — use the walk-in name and phone below, or + New customer.'});
 function shortPill(i) {   // line asks for more than the chosen shop holds
   const have = stockOf(i.id);
   if (have === null || i.qty <= have) return '';

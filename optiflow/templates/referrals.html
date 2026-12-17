@@ -1,19 +1,14 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">Customer Referrals</h1>
 <div class="card">
 <details><summary class="muted">+ Record referral</summary>
   <form method="post" action="/referrals" class="form-row mt">
     <div class="field"><label>Referrer (existing customer)</label>
-      <select name="referrer_id" required>
-        <option value="">&mdash; choose &mdash;</option>
-        {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
-      </select></div>
+      {{ customer_select('referrer_id', customers) }}</div>
     <div class="field"><label>Referred (new customer)</label>
-      <select name="referred_id" required>
-        <option value="">&mdash; choose &mdash;</option>
-        {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
-      </select></div>
+      {{ customer_select('referred_id', customers) }}</div>
     <div class="field"><label>Reward points</label><input name="reward_points" type="number" value="100"></div>
     <div class="field"><label>Note</label><input name="note" placeholder="campaign / context"></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Save</button></div>

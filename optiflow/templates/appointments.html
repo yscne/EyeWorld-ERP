@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">Appointments <span class="sub">next 7 days</span>
   {% include "_shop_pick.html" %}
@@ -12,7 +13,7 @@
   <details{% if f_customer %} open{% endif %}><summary class="muted">+ Book appointment</summary>
     <form method="post" action="/appointments" class="form-row mt" id="apptForm">
       <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/appointments">+ New customer</a></span></label>
-        <select name="customer_id" required>{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
+        {{ customer_select('customer_id', customers, f_customer) }}</div>
       <div class="field"><label><span class="lbl-row"><span>Doctor</span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
         <select name="doctor_id"><option value="">—</option>{% for d in doctors_list %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
       <div class="field"><label>Slot *</label><input type="datetime-local" name="slot" required></div>

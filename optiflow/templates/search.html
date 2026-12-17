@@ -4,7 +4,7 @@
 <div class="card">
   <form method="get" action="/search" class="form-row">
     <div class="field grow"><label>Look for</label>
-      <input type="search" name="q" value="{{ q }}" placeholder="customer, product, barcode, invoice #, sales order #, supplier…" autofocus></div>
+      <input type="search" name="q" value="{{ q }}" placeholder="customer, product, barcode, invoice #, sales order #, supplier…" autofocus{% if can_open(user, '/customers') %} data-cust-find="open"{% endif %}></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Search</button></div>
   </form>
 </div>

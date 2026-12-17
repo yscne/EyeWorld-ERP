@@ -1,14 +1,12 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">Photo Try-On & Measurement
   <span class="sub">· <a href="/try3d">◈ 3D Glasses Studio</a></span></h1>
 <div class="card form">
   <form method="get" action="/tryon" class="grid2">
     <label>Customer
-      <select name="customer">
-        <option value="0">—</option>
-        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if cust and c.id == cust.id }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
-      </select></label>
+      {{ customer_select('customer', customers, cust.id if cust else 0, required=False, blank='—') }}</label>
     <label>&nbsp;<button class="btn primary">Load</button></label>
   </form>
 </div>

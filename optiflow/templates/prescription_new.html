@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
   {% include "_shop_pick.html" %}
@@ -8,10 +9,7 @@
   <h3>Patient &amp; doctor</h3>
   <div class="form-row">
     <div class="field grow"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next=/prescriptions/new">+ New customer</a></span></label>
-      <select name="customer_id" required>
-        <option value="">— select —</option>
-        {% for c in custs %}<option value="{{ c.id }}" {{ 'selected' if pre_customer == c.id }}>{{ c.name }}{% if c.birth_date %} · {{ c.birth_date|age }}{% endif %}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}
-      </select></div>
+      {{ customer_select('customer_id', custs, pre_customer) }}</div>
     <div class="field grow"><label><span class="lbl-row"><span>Doctor</span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
       <select name="doctor_id">
         <option value="">—</option>

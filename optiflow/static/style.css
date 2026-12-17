@@ -1152,12 +1152,22 @@ tr.dg-lunch .dg-cell.dg-free { background: repeating-linear-gradient(45deg, #f6f
 .ss-item.selected { font-weight: 600; color: var(--ink); }
 .ss-none { padding: 8px 10px; color: var(--muted); font-size: 12.5px; font-style: italic; }
 .tbl .ss-wrap { min-width: 200px; }
+/* customer matches under any search box (static/js/cust-find.js) */
+.cf-host { position: relative; }
+.cf-inline { display: inline-block; width: auto; flex: 0 1 260px; }
+.cf-inline input { width: 100%; box-sizing: border-box; }
+.cf-list { right: auto; width: max-content; min-width: 100%; max-width: min(440px, 92vw); max-height: 340px; box-sizing: border-box; text-align: left; }
+.cf-more { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; color: var(--muted); }
+.topbar .cf-list { left: auto; right: 0; min-width: 300px; }
 
 /* ---------------- new sales order ---------------- */
 .so-title { margin-bottom: 12px; }
 .so-title h3 { margin: 0; }
 .so-head, .so-line { overflow: visible; }
 .so-head .ss-wrap, .so-line .ss-wrap { min-width: 0; }
+.form-row .ss-wrap, .field > .ss-wrap { min-width: 0; }
+.field > .ss-wrap .ss-box { width: 100%; box-sizing: border-box; }
+.field > .ss-wrap .ss-list { right: auto; width: max-content; min-width: 100%; max-width: min(360px, 92vw); }
 .so-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; align-items: start; }
 .so-grid .field { margin: 0; }
 .so-head input, .so-head select { height: 40px; box-sizing: border-box; }
@@ -1673,11 +1683,7 @@ table.t-format tfoot th { border-top: 2px double var(--ink); font-size: 14px; }
 
 /* patient visits */
 .visit-find .field { max-width: 460px; position: relative; }
-.visit-hits { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 28px rgba(40, 30, 10, .14); overflow: hidden; }
-.visit-hits button { display: block; width: 100%; padding: 10px 12px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; cursor: pointer; }
-.visit-hits button:hover, .visit-hits button:focus-visible { background: var(--brand-soft); }
-.visit-hits p { margin: 0; padding: 10px 12px; color: var(--muted); }
-.visit-hits[hidden], .visit-picked[hidden], #visitForm [hidden] { display: none; }
+.visit-picked[hidden], #visitForm [hidden] { display: none; }
 .visit-picked { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
 .visit-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0; align-items: start; }
 .visit-board section { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 120px; }
@@ -1740,9 +1746,6 @@ button.btn[aria-label="Remove line"]:not(.so-del) { min-height: 38px; }
 
 /* Eye test form: patient lookup sits right under the box being typed in */
 #examForm [hidden] { display: none !important; }
-.has-hits { position: relative; }
-.has-hits .visit-hits { max-height: 340px; overflow-y: auto; right: auto; min-width: 100%; width: max-content; max-width: min(460px, 92vw); }
-.x-hit-sub { display: block; margin-top: 2px; color: var(--muted); }
 .x-gender { border: 0; padding: 0; margin: 0; min-width: 0; }
 .x-gender legend { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; padding: 0; }
 .x-gender .chk { display: inline-flex; align-items: center; gap: 6px; margin: 8px 14px 0 0; font-size: 14px; color: inherit; font-weight: 500; }

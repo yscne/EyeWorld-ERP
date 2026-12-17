@@ -452,11 +452,15 @@
     wrap.querySelector('.of-modal').addEventListener('mousedown', e => { if (e.target === e.currentTarget) close(); });
     wrap.querySelector('[data-x]').focus();
   });
-  const custRow = c => [c.name, [c.phone, c.place].filter(Boolean).join(' · ')];
+  /* a whole new phone number means a new customer is being typed in: then a name that happens to
+     match someone is only offered, and Enter carries on */
+  let phonePicked = !!CUST;   // the number came with a picked customer, nobody typed it
+  phone.addEventListener('input', () => { phonePicked = false; });
+  const adding = () => !+custId.value && !phonePicked && digits(phone.value).length >= 7;
   [phone, cname].forEach(box => {
     // any edit detaches the picked customer; a known phone re-attaches below
     box.addEventListener('input', () => { custId.value = 0; custState(); });
-    typeahead(box, findCustomers, custRow, pickCustomer, false);
+    CustFind.attach(box, {pick: c => { phonePicked = true; pickCustomer(c); }, enter: () => box === phone || !adding()});
   });
   phone.addEventListener('change', async () => {
     const want = digits(phone.value);

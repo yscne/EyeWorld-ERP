@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">{{ 'Edit Quotation ' + q.number if q else 'New Quotation' }}
   {% if not q %}{% include "_shop_pick.html" %}{% elif shop %}<span class="shop-pick">{{ shop.name }}</span>{% endif %}
@@ -9,10 +10,7 @@
   <input type="hidden" name="id" value="{{ q.id if q else 0 }}">
   <div class="grid2">
     <label><span class="lbl-row"><span>Customer</span>{% if not q %}<a class="lbl-link" href="/customers/new?next=/quotations/new">+ New customer</a>{% endif %}</span>
-      <select name="customer_id">
-        <option value="0">— walk-in —</option>
-        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if (q and q.customer_id == c.id) or (not q and f_customer == c.id) }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}
-      </select></label>
+      {{ customer_select('customer_id', customers, q.customer_id if q else f_customer, required=False, blank='— walk-in —') }}</label>
     <label>Valid until <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="valid_until" value="{{ q.valid_until.strftime('%d/%m/%Y') if q and q.valid_until else '' }}"></label>
   </div>
   <label>Note <input name="note" value="{{ q.note if q else '' }}"></label>

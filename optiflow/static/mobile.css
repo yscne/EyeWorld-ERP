@@ -124,8 +124,8 @@ table.m-cards td.m-act select { width: auto; flex: 1 1 120px; }
 .visit-power input { width: 100% !important; min-width: 0 !important; max-width: none !important; }
 
 /* ---- lists under search boxes ---- */
-.ss-item, .visit-hits button { min-height: 48px; padding: 10px 12px; font-size: 15px; }
-.ss-list, .visit-hits { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.ss-item { min-height: 48px; padding: 10px 12px; font-size: 15px; }
+.ss-list { max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 
 /* ---- pop-ups rise from the bottom ---- */
 .of-modal { align-items: flex-end !important; padding: 0 !important; }

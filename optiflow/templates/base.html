@@ -19,7 +19,7 @@
   {% endif %}
   <form class="topsearch" action="/search" method="get" role="search">
     <svg class="tb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-    <input type="search" name="q" placeholder="Search…" aria-label="Global search">
+    <input type="search" name="q" placeholder="Search…" aria-label="Global search"{% if can_open(user, '/customers') %} data-cust-find="open"{% endif %}>
   </form>
   {% if top_shops %}
   <label class="tb-shop" title="Shop this computer works in">

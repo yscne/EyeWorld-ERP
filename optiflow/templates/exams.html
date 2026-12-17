@@ -16,7 +16,7 @@
 <form method="get" class="card tr-filter m-filter" role="search">
   <input type="hidden" name="status" value="{{ f.status }}">
   <div class="form-row">
-    <div class="field grow"><label for="trQ">Search</label><input id="trQ" type="search" name="q" value="{{ f.q }}" placeholder="Name, phone, MRD-…, PRX-…" autofocus></div>
+    <div class="field grow"><label for="trQ">Search</label><input id="trQ" type="search" name="q" value="{{ f.q }}" placeholder="Name, phone, MRD-…, PRX-…" autofocus data-cust-find="filter"></div>
     <div class="field half m-more"><label for="trFrom">From</label><input id="trFrom" name="date_from" value="{{ f.date_from }}" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
     <div class="field half m-more"><label for="trTo">To</label><input id="trTo" name="date_to" value="{{ f.date_to }}" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10"></div>
     <div class="field half m-more"><label for="trOpt">Optometrist</label><select id="trOpt" name="optometrist_id"><option value="">Everyone</option>

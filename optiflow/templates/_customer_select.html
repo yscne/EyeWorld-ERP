@@ -1,0 +1,8 @@
+{# A customer, picked by typing a name or phone (static/js/searchable-select.js).
+   Nobody is picked to begin with: a first customer filled in by itself is easily saved by mistake. #}
+{% macro customer_select(name, customers, selected=0, required=True, blank='— choose —', id='') %}
+<select name="{{ name }}"{% if id %} id="{{ id }}"{% endif %} class="ss" data-placeholder="Type a name or phone" aria-label="Customer"{% if required %} required{% endif %}>
+  <option value="{{ '' if required else 0 }}">{{ blank }}</option>
+  {% for c in customers|sort(attribute='name') %}<option value="{{ c.id }}"{% if selected and c.id == selected|int %} selected{% endif %}>{{ c.name }}{% if c.phone %} · {{ c.phone }}{% endif %}</option>
+  {% endfor %}</select>
+{% endmacro %}

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Customer, Patient
@@ -37,21 +37,59 @@ def _phone_match(digits: str):
     return _phone_digits() == digits
 
 
-def search(db: Session, q: str, limit: int = 8) -> list[Customer]:
+SEARCH_MOST = 100   # rows a search list shows; static/js/cust-find.js says so when it is reached
+
+
+def _has_words(col, q: str):
+    """Every typed word is somewhere in the name, in any order."""
+    return and_(*(col.icontains(w, autoescape=True) for w in q.split()))
+
+
+def _best_first(col, q: str):
+    """Names starting with what was typed, then a later name starting with it, then the rest."""
+    q = " ".join(q.split())
+    return case((col.istartswith(q, autoescape=True), 0), (col.icontains(" " + q, autoescape=True), 1),
+                (_has_words(col, q), 2), else_=3)
+
+
+def matches(q: str):
+    """Condition on Customer: the account's name or phone, or the name or MRD
+    number of anyone on it."""
+    q = (q or "").strip()
+    conds = [_has_words(Customer.name, q),
+             Customer.id.in_(select(Patient.customer_id).where(or_(
+                 and_(Patient.mrd_no != "", Patient.mrd_no.icontains(q, autoescape=True)),
+                 and_(Patient.active == True, _has_words(Patient.name, q)))))]  # noqa: E712
+    digits = digits_of(q)
+    if len(digits) >= 3:
+        conds.append(_phone_digits().contains(digits[-10:]))
+    return or_(*conds)
+
+
+def search(db: Session, q: str, limit: int = SEARCH_MOST) -> list[Customer]:
     q = (q or "").strip()
     if not q:
         return []
     shop_scope.look_up(db, q)
-    conds = [Customer.name.icontains(q, autoescape=True),
-             # the MRD number of anyone on the account
-             Customer.id.in_(select(Patient.customer_id).where(
-                 Patient.mrd_no != "", Patient.mrd_no.icontains(q, autoescape=True)))]
-    digits = digits_of(q)
-    if len(digits) >= 3:
-        conds.append(_phone_digits().contains(digits[-10:]))
     return list(db.execute(
-        select(Customer).where(Customer.active == True, or_(*conds))  # noqa: E712
-        .order_by(Customer.name).limit(limit)).scalars())
+        select(Customer).where(Customer.active == True, matches(q))  # noqa: E712
+        .order_by(_best_first(Customer.name, q), func.lower(Customer.name), Customer.id).limit(limit)).scalars())
+
+
+def found_people(db: Session, rows: list[Customer], q: str) -> dict[int, list[str]]:
+    """For accounts found by someone else on them: who that is (customer id -> names)."""
+    q = (q or "").strip()
+    names = {c.id: (c.name or "").lower() for c in rows}
+    out: dict[int, list[str]] = {}
+    if q and names:
+        for cid, name in db.execute(
+                select(Patient.customer_id, Patient.name)
+                .where(Patient.customer_id.in_(names), Patient.active == True, Patient.relation != "self",  # noqa: E712
+                       or_(_has_words(Patient.name, q), and_(Patient.mrd_no != "", Patient.mrd_no.icontains(q, autoescape=True))))
+                .order_by(Patient.id)):
+            if name.lower() != names[cid]:
+                out.setdefault(cid, []).append(name)
+    return out
 
 
 def find_or_create(db: Session, *, name: str, phone: str, place: str = "",
@@ -100,9 +138,9 @@ def find_by_phone(db: Session, phone: str) -> Customer | None:
                       .order_by(Customer.active.desc(), Customer.id)).scalars().first()
 
 
-def search_patients(db: Session, q: str, *, by: str = "any", limit: int = 10) -> list[dict]:
+def search_patients(db: Session, q: str, *, by: str = "any", limit: int = SEARCH_MOST) -> list[dict]:
     """People (not accounts) for a phone number, name or MRD number, each with
-    the account they are on. by is "phone", "mrd" or "any"."""
+    the account they are on. by is "phone", "mrd", "name" or "any"."""
     q = (q or "").strip()
     if len(q) < 2:
         return []
@@ -115,13 +153,14 @@ def search_patients(db: Session, q: str, *, by: str = "any", limit: int = 10) ->
             conds.append(Patient.mrd_no.endswith(digits.zfill(6)[-6:]))
     if by in ("phone", "any") and len(digits) >= 3:
         conds.append(_phone_digits().contains(digits[-10:]))
-    if by == "any":
-        conds += [Patient.name.icontains(q, autoescape=True), Customer.name.icontains(q, autoescape=True)]
+    if by in ("name", "any"):
+        conds += [_has_words(Patient.name, q), _has_words(Customer.name, q)]
     if not conds:
         return []
     rows = db.execute(select(Patient, Customer).join(Customer, Customer.id == Patient.customer_id)
                       .where(Patient.active == True, Customer.active == True, or_(*conds))  # noqa: E712
-                      .order_by(Customer.id, Patient.relation != "self", Patient.id).limit(limit)).all()
+                      .order_by(*([_best_first(Patient.name, q), func.lower(Patient.name)] if by == "name" else []),
+                                Customer.id, Patient.relation != "self", Patient.id).limit(limit)).all()
     return [{**patient_dict(p), "customer_id": c.id, "holder": c.name, "phone": c.phone,
              "place": c.place} for p, c in rows]
 

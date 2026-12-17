@@ -1,13 +1,11 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">AI Sales Recommendations</h1>
 <div class="card form">
   <form method="get" action="/recommendations" class="grid2">
     <label>Customer
-      <select name="customer">
-        <option value="0">—</option>
-        {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == customer }}>{{ c.name }}{% if c.loyalty_tier %} · {{ c.loyalty_tier }}{% endif %}</option>{% endfor %}
-      </select></label>
+      {{ customer_select('customer', customers, customer, required=False, blank='—') }}</label>
     <label>Budget ₹ <input type="number" step="100" name="budget" value="{{ budget or '' }}"></label>
     <label>&nbsp;<button class="btn primary">Suggest</button></label>
   </form>

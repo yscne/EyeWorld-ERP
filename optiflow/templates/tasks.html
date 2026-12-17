@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">Tasks & Follow-ups</h1>
 <div class="card">
@@ -26,7 +27,7 @@
   <form method="post" action="/tasks" class="grid2">
     <label>Title <input name="title" required></label>
     <label>Kind <select name="kind"><option value="call">Call customer</option><option value="dues">Collect dues</option><option value="order_delay">Order delay</option><option value="warranty">Warranty follow-up</option><option value="appointment">Appointment</option><option value="other">Other</option></select></label>
-    <label>Customer <select name="customer_id"><option value="0">—</option>{% for cid, c in customers.items() %}<option value="{{ cid }}">{{ c.name }}</option>{% endfor %}</select></label>
+    <label>Customer {{ customer_select('customer_id', customers.values(), required=False, blank='—') }}</label>
     <label>Priority <select name="priority"><option>low</option><option selected>normal</option><option>high</option></select></label>
     <label>Due date <input type="text" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}" name="due_date"></label>
     <label>Note <input name="note"></label>

@@ -5,7 +5,7 @@
 </h1>
 <div class="card">
   <form method="get" action="/customers" class="pos-search" role="search">
-    <input name="q" value="{{ q }}" placeholder="Name, phone, MRD number or code — anyone on the account" autofocus aria-label="Search patients">
+    <input name="q" value="{{ q }}" placeholder="Name, phone, MRD number or code — anyone on the account" autofocus aria-label="Search patients" data-cust-find="open">
     <button class="btn">Search</button>{% if q %} <a class="btn ghost" href="/customers">Clear</a>{% endif %}
   </form>
   <p class="muted small">{{ total }} account{{ '' if total == 1 else 's' }}{% if total > rows|length %}, showing {{ rows|length }}. Search to find the rest{% endif %}.</p>

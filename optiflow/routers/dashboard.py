@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth
 from ..db import get_main_session
-from ..services import pricing
+from ..services import customers as cust_svc, pricing
 from ..models import (Sale, SaleLine, Product, Category, Payable, Receivable,
                       Shop, ChangeLog, Customer, Supplier, SalesOrder,
                       SalesOrderLine, PurchaseOrder, JournalEntry,
@@ -218,10 +218,8 @@ def search(request: Request, user=Depends(auth.require_user),
             return redirect(f"/orders/{hit.lens.order_id}#lens-{hit.lens.code}")
         like = f"%{q}%"
         results["customers"] = db.execute(
-            select(Customer).where(Customer.name.like(like) |
-                                   Customer.phone.like(like) |
-                                   Customer.email.like(like))
-            .limit(8)).scalars().all()
+            select(Customer).where(cust_svc.matches(q) | Customer.phone.like(like) | Customer.email.like(like))
+            .order_by(func.lower(Customer.name), Customer.id).limit(cust_svc.SEARCH_MOST)).scalars().all()
         results["products"] = db.execute(
             select(Product).where(Product.name.like(like) |
                                   Product.sku.like(like) |

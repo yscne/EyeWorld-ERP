@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <div class="diag-head">
   <div>
@@ -102,7 +103,7 @@
   <form method="post" action="/appointments" class="form-row" id="quickBook">
     <input type="hidden" name="back" value="/appointments/day?date={{ day_iso }}">
     <div class="field"><label><span class="lbl-row"><span>Customer *</span><a class="lbl-link" href="/customers/new?next={{ ('/appointments/day?date=' ~ day_iso)|urlencode }}">+ New customer</a></span></label>
-      <select name="customer_id" required>{% for c in custs.values() %}<option value="{{ c.id }}" {{ 'selected' if f_customer == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
+      {{ customer_select('customer_id', custs.values(), f_customer) }}</div>
     <div class="field"><label><span class="lbl-row"><span>Doctor</span><a class="lbl-link" href="/doctors" target="_blank" rel="noopener">+ Doctors ↗</a></span></label>
       <select name="doctor_id" id="qbDoctor"><option value="">—</option>
         {% for d in doctors %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>

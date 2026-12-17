@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">New Voucher
   {% include "_shop_pick.html" %}
@@ -38,9 +39,7 @@
           <option value="other">Other</option>
         </select></div>
       <div class="field" id="custWrap" style="display:none"><label>Customer</label>
-        <select name="party_customer" id="party_customer">
-          {% for c in customers %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
-        </select></div>
+        {{ customer_select('party_customer', customers, required=False, id='party_customer') }}</div>
       <div class="field" id="suppWrap" style="display:none"><label>Supplier</label>
         <select name="party_supplier" id="party_supplier">
           {% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
@@ -81,7 +80,10 @@ function partyChanged() {
   document.getElementById('suppWrap').style.display = t === 'supplier' ? '' : 'none';
   const sel = t === 'customer' ? document.getElementById('party_customer')
             : t === 'supplier' ? document.getElementById('party_supplier') : null;
-  document.getElementById('party_id').value = sel && sel.value ? sel.value : '';
+  document.getElementById('party_id').value = sel && +sel.value ? sel.value : '';
+  const cust = document.getElementById('party_customer');
+  cust.dataset.need = t === 'customer' ? '1' : '';   /* a customer voucher names its customer */
+  if (cust.__ss) cust.__ss.refresh();
 }
 document.getElementById('party_type').addEventListener('change', partyChanged);
 document.getElementById('party_customer').addEventListener('change', () => {

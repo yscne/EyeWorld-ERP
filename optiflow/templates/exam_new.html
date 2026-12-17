@@ -12,14 +12,12 @@
     <input type="hidden" name="customer_id" id="xCust" value="">
     <input type="hidden" name="patient_id" id="xPid" value="0">
     <div class="form-row">
-      <div class="field has-hits"><label for="xPhone">Phone number *</label>
+      <div class="field"><label for="xPhone">Phone number *</label>
         <input id="xPhone" name="phone" type="tel" inputmode="numeric" maxlength="20" required autofocus
-               placeholder="Type to search" aria-controls="xPhoneHits" aria-describedby="xFound">
-        <div id="xPhoneHits" class="visit-hits" role="listbox" hidden></div></div>
-      <div class="field has-hits"><label for="xMrd">MRD number</label>
-        <input id="xMrd" inputmode="numeric" maxlength="20" placeholder="Search, or given on saving" aria-controls="xMrdHits">
-        <div id="xMrdHits" class="visit-hits" role="listbox" hidden></div></div>
-      <div class="field"><label for="xName">Account holder *</label><input id="xName" name="name" maxlength="120" required autocapitalize="words"></div>
+               placeholder="Type to search" aria-describedby="xFound"></div>
+      <div class="field"><label for="xMrd">MRD number</label>
+        <input id="xMrd" inputmode="numeric" maxlength="20" placeholder="Search, or given on saving"></div>
+      <div class="field"><label for="xName">Account holder *</label><input id="xName" name="name" maxlength="120" required autocapitalize="words" placeholder="Type to search, or a new name"></div>
     </div>
     <div class="form-row">
       <div class="field"><label for="xRel">Patient is</label>
@@ -192,7 +190,7 @@
   /* ---------- patient part ---------- */
   const PRE = {{ pre | tojson }};
   const found = $('xFoundText'), HINT = found.textContent;
-  let picked = null, timer, seq = 0;
+  let picked = null;
 
   function age(dob) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dob); if (!m) return '';
@@ -230,7 +228,6 @@
   }
   async function pick(p) {
     picked = p;
-    [$('xPhoneHits'), $('xMrdHits')].forEach(b => { b.hidden = true; });
     $('xCust').value = p.customer_id; $('xPid').value = p.id;
     $('xPhone').value = p.phone || ''; $('xName').value = p.holder; $('xMrd').value = p.mrd || '';
     $('xRel').value = p.relation; $('xRel').disabled = true;
@@ -288,69 +285,40 @@
   $('xOther').addEventListener('click', someoneElse);
   $('xClear').addEventListener('click', () => { clear(false); $('xPhone').focus(); });
 
-  function hitButton(p) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.setAttribute('role', 'option');
-    const top = document.createElement('b'); top.textContent = p.name;
-    const rel = document.createElement('span'); rel.className = 'muted small';
-    rel.textContent = ` · ${p.relation === 'self' ? 'account holder' : p.relation_label + ' of ' + p.holder}${p.age != null ? ' · ' + p.age + ' yrs' : ''}`;
-    const sub = document.createElement('span'); sub.className = 'x-hit-sub mono small';
-    sub.textContent = [p.phone, p.mrd || 'no MRD yet', p.place].filter(Boolean).join(' · ');
-    b.append(top, rel, sub);
-    b.addEventListener('click', () => pick(p));
-    return b;
-  }
-  function search(input, box, by) {
+  const number = s => (s || '').replace(/\D/g, '');
+  const person = p => [p.name, [p.relation === 'self' ? 'Account holder' : p.relation_label + ' of ' + p.holder,
+    p.age != null ? p.age + ' yrs' : '', p.phone, p.mrd || 'no MRD yet', p.place].filter(Boolean).join(' · ')];
+  function search(input, by) {
     input.addEventListener('input', () => {
       if (input.readOnly) return;
       if (picked) clear(by === 'phone');
-      clearTimeout(timer);
-      const q = input.value.trim(), mine = ++seq;
-      const other = by === 'phone' ? $('xMrdHits') : $('xPhoneHits'); other.hidden = true;
-      if (q.replace(/\W/g, '').length < 2) { box.hidden = true; showFound(HINT, false); return; }
-      timer = setTimeout(async () => {
-        let hits = [];
-        try { hits = await (await fetch(BASE + '/api/patients/search?by=' + by + '&q=' + encodeURIComponent(q))).json(); } catch (e) { return; }
-        if (mine !== seq) return;
-        const digits = q.replace(/\D/g, '');
-        /* a full number or MRD number with one person on it picks them */
-        const exact = hits.filter(p => by === 'phone' ? digits.length >= 10 && (p.phone || '').replace(/\D/g, '').slice(-10) === digits.slice(-10)
-                                                      : (p.mrd || '').toUpperCase() === q.toUpperCase());
-        if (exact.length === 1) { pick(exact[0]); return; }
-        box.replaceChildren(...hits.map(hitButton));
-        if (exact.length > 1) {   /* a family on one number: pick who, or add someone */
-          const add = document.createElement('button'); add.type = 'button';
-          add.textContent = '+ Someone else on this number';
-          add.addEventListener('click', () => { pick(exact[0]); someoneElse(); });
-          box.append(add);
-        }
-        if (!hits.length) {
-          box.replaceChildren(Object.assign(document.createElement('p'), {
-            textContent: by === 'phone' ? 'Not on file: fill in the details below for a new patient.' : 'No patient with that MRD number.'}));
-        }
-        box.hidden = false;
-        showFound(hits.length ? 'Pick the patient from the list, or carry on for a new one.' : HINT, false);
-      }, 180);
+      showFound(HINT, false);
     });
-    input.addEventListener('keydown', e => {
-      if (box.hidden) return;
-      const items = [...box.querySelectorAll('button')], at = items.indexOf(document.activeElement);
-      if (e.key === 'ArrowDown') { e.preventDefault(); (items[at + 1] || items[0])?.focus(); }
-      if (e.key === 'Enter' && items.length) { e.preventDefault(); items[0].click(); }
-      if (e.key === 'Escape') box.hidden = true;
-    });
-    box.addEventListener('keydown', e => {
-      const items = [...box.querySelectorAll('button')], at = items.indexOf(document.activeElement);
-      if (e.key === 'ArrowDown') { e.preventDefault(); items[at + 1]?.focus(); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); (items[at - 1] || input).focus(); }
-      if (e.key === 'Escape') { box.hidden = true; input.focus(); }
+    const onNumber = (q, hits) => hits.filter(p => by === 'phone'
+      ? number(q).length >= 10 && number(p.phone).slice(-10) === number(q).slice(-10)
+      : by === 'mrd' && (p.mrd || '').toUpperCase() === q.toUpperCase());
+    CustFind.attach(input, {
+      url: q => '/api/patients/search?by=' + by + '&q=' + encodeURIComponent(q),
+      row: person, pick,
+      ready: q => q.replace(/[\s+().-]/g, '').length >= 2,
+      /* a whole new phone number means a new patient is being typed in: a name that happens to
+         match someone is only offered, and Enter carries on */
+      enter: () => by !== 'name' || number($('xPhone').value).length < 7,
+      found: (q, hits) => {   /* a full phone or MRD number with one person on it picks them */
+        const exact = onNumber(q, hits);
+        if (exact.length === 1) { pick(exact[0]); return true; }
+        if (hits.length) showFound('Pick the patient from the list, or carry on for a new one.', false);
+      },
+      more: (q, hits) => {    /* a family on one number: pick who, or add someone */
+        const exact = onNumber(q, hits);
+        return exact.length > 1 ? [{title: '+ Someone else on this number', run: () => { pick(exact[0]); someoneElse(); }}] : [];
+      },
+      none: () => ({phone: 'Not on file: fill in the details below for a new patient.', mrd: 'No patient with that MRD number.'})[by] || ''
     });
   }
-  search($('xPhone'), $('xPhoneHits'), 'phone');
-  search($('xMrd'), $('xMrdHits'), 'mrd');
-  document.addEventListener('click', e => {
-    if (!e.target.closest('.has-hits')) { $('xPhoneHits').hidden = $('xMrdHits').hidden = true; }
-  });
+  search($('xPhone'), 'phone');
+  search($('xMrd'), 'mrd');
+  search($('xName'), 'name');
   /* before sending: what the server needs to know about who this is */
   window.beforeSave = function () {
     $('xRel').disabled = false;

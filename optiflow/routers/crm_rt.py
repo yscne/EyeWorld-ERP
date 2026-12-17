@@ -28,14 +28,7 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
     if q:
         shop_scope.look_up(db, q)
         like = f"%{q}%"
-        conds = [Customer.name.ilike(like), Customer.code.ilike(like),
-                 # anyone on the account, by name or MRD number
-                 Customer.id.in_(select(Patient.customer_id).where(
-                     or_(Patient.mrd_no.ilike(like), Patient.name.ilike(like))))]
-        digits = cust_svc.digits_of(q)
-        if len(digits) >= 3:
-            conds.append(cust_svc._phone_digits().contains(digits[-10:]))
-        stmt = stmt.where(or_(*conds))
+        stmt = stmt.where(or_(Customer.code.ilike(like), cust_svc.matches(q)))
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0
     rows = db.execute(stmt.limit(200)).scalars().all()
     ids = [c.id for c in rows]
@@ -53,17 +46,19 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
 @router.get("/api/customers/search")
 def customer_search(q: str = "", user=Depends(auth.require_user),
                     db: Session = Depends(get_main_session)):
-    """Typeahead by name or phone (phone matches whatever the punctuation)."""
+    """Typeahead by name, phone (whatever the punctuation) or MRD number of
+    anyone on the account. who: the family members that matched."""
+    rows = cust_svc.search(db, q)
+    who = cust_svc.found_people(db, rows, q)
     return [{"id": c.id, "name": c.name, "phone": c.phone, "place": c.place,
-             "pts": int(c.loyalty_points or 0)}
-            for c in cust_svc.search(db, q)]
+             "pts": int(c.loyalty_points or 0), "who": who.get(c.id, [])} for c in rows]
 
 
 @router.get("/api/patients/search")
 def patient_search(q: str = "", by: str = "any", user=Depends(auth.require_user),
                    db: Session = Depends(get_main_session)):
     """Typeahead for one person: by phone number, MRD number, or anything."""
-    return cust_svc.search_patients(db, q, by=by if by in ("phone", "mrd", "any") else "any")
+    return cust_svc.search_patients(db, q, by=by if by in ("phone", "mrd", "name", "any") else "any")
 
 
 @router.get("/api/patients/{pid}/last-test")

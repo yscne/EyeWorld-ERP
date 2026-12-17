@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_customer_select.html" import customer_select %}
 {% block content %}
 <h1 class="page-title">Customer Advances
   {% include "_shop_pick.html" %}
@@ -12,7 +13,7 @@ it is never counted as income.</p>
 <div class="card form">
   <h3>Receive advance</h3>
   <form method="post" action="/advances" class="grid2" id="advForm">
-    <label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/advances">+ New customer</a></span><select name="customer_id">{% for cid, c in customers.items() %}<option value="{{ cid }}" {{ 'selected' if f_customer == cid }}>{{ c.name }} ({{ c.phone }})</option>{% endfor %}</select></label>
+    <label><span class="lbl-row"><span>Customer</span><a class="lbl-link" href="/customers/new?next=/advances">+ New customer</a></span>{{ customer_select('customer_id', customers.values(), f_customer) }}</label>
     <label>Amount <input type="number" step="0.01" name="amount" required></label>
     <label>Note <input name="note"></label>
     <label>&nbsp;<button class="btn primary">Record</button></label>

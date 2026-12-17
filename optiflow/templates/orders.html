@@ -20,7 +20,7 @@
 </div>
 
 <form class="filter-bar" method="get">
-  <input name="q" value="{{ f_q }}" placeholder="Search order no / customer / phone" style="min-width:230px">
+  <span class="cf-inline"><input name="q" value="{{ f_q }}" placeholder="Search order no / customer / phone" aria-label="Search orders" style="min-width:230px" data-cust-find="filter"></span>
   <select name="status">
     <option value="">All statuses</option>
     {% for st in ['open','partial','completed','cancelled'] %}

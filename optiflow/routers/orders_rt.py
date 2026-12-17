@@ -127,9 +127,7 @@ def orders_list(request: Request, user=Depends(auth.require_user),
     rows = db.execute(stmt).scalars().all()
     if q:
         needle = q.strip().lower()
-        cust_ids = {c.id for c in db.execute(select(Customer)).scalars()
-                    if needle in (c.name or "").lower()
-                    or needle in (c.phone or "").lower()}
+        cust_ids = set(db.execute(select(Customer.id).where(cust_svc.matches(q))).scalars()) if needle else set()
         rows = [o for o in rows
                 if needle in (o.number or "").lower()
                 or o.customer_id in cust_ids]
