@@ -1,0 +1,23 @@
+{# Branch or franchise, and the rate head office adds to the cost of stock it sells the shop. #}
+{% macro shop_terms(kind='', rate=none) %}
+<div class="field"><label for="sKind">Type *</label>
+  <select id="sKind" name="kind" required>
+    {% if not kind %}<option value="">Choose</option>{% endif %}
+    <option value="branch"{% if kind == 'branch' %} selected{% endif %}>Branch</option>
+    <option value="franchise"{% if kind == 'franchise' %} selected{% endif %}>Franchise</option>
+  </select></div>
+<div class="field"><label for="sRate">Rate % *</label>
+  <input id="sRate" name="supply_rate" type="number" min="0" max="500" step="0.01" required inputmode="decimal"
+         value="{{ '%g' % rate if rate is not none else '' }}" placeholder="e.g. 10" aria-describedby="sRateNote">
+  <div class="muted small" id="sRateNote">Added to the cost of stock head office sells this shop. <span id="sRateEx"></span></div></div>
+<script>
+(function () {
+  const box = document.getElementById('sRate'), ex = document.getElementById('sRateEx');
+  const show = () => {
+    const r = parseFloat(box.value);
+    ex.textContent = r >= 0 ? 'Stock bought for ₹1,00,000 is sold to it for ₹' + (Math.round(1e7 * (1 + r / 100)) / 100).toLocaleString('en-IN') + '.' : '';
+  };
+  box.addEventListener('input', show); show();
+})();
+</script>
+{% endmacro %}

@@ -17,6 +17,14 @@ from ..models import CostCenter, Shop, Staff, User
 from .sync_capture import capture, txn
 
 
+def may_manage(user) -> bool:
+    """Adds shops and changes their details: the administrator and head office.
+    Sync tokens, which connect a shop's own computer, stay with the administrator."""
+    from . import access
+    return user.role == "admin" or (user.role == "head_office" and not user.shop_id
+                                    and access.allowed(user.role, "/shops"))
+
+
 def next_shop_code(session: Session) -> str:
     n = (session.execute(select(func.count(Shop.id)).where(Shop.code.like("SH%"))).scalar() or 0) + 1
     while True:
@@ -27,7 +35,8 @@ def next_shop_code(session: Session) -> str:
 
 
 def ensure_shop(session: Session, *, name: str, code: str = "", address: str = "",
-                phone: str = "", manager_name: str = "") -> Shop:
+                phone: str = "", manager_name: str = "", is_franchise: bool = False,
+                supply_rate: float = 0.0) -> Shop:
     """Create a shop + its cost center (+ optional manager staff row).
     Idempotent on code."""
     if code:
@@ -35,7 +44,8 @@ def ensure_shop(session: Session, *, name: str, code: str = "", address: str = "
         if existing:
             return existing
     shop = Shop(code=code or next_shop_code(session), name=name,
-                address=address or "", phone=phone or "")
+                address=address or "", phone=phone or "",
+                is_franchise=is_franchise, supply_rate=supply_rate)
     with txn() as t:
         session.add(shop)
         session.flush()

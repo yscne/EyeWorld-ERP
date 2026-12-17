@@ -175,6 +175,12 @@ def trial_balance(session: Session, shop_id: int | None = None,
 def pnl(session: Session, shop_id: int | None = None,
         since: datetime | None = None, until: datetime | None = None) -> dict:
     tb = trial_balance(session, shop_id, since=since, until=until)
+    if shop_id is None:
+        # head office selling to its own shops: its margin and what they paid cancel out
+        from .shop_supply import INTERNAL
+        own = [r for r in tb if r["code"] in INTERNAL]
+        if abs(sum(r["debit"] - r["credit"] for r in own)) < 0.005:
+            tb = [r for r in tb if r not in own]
     goods = sum(r["balance"] for r in tb if r["type"] == "income" and r["code"].startswith("40"))
     services = sum(r["balance"] for r in tb if r["type"] == "income" and r["code"].startswith("41"))
     other = sum(r["balance"] for r in tb if r["type"] == "income"

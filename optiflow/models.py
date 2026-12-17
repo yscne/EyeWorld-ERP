@@ -58,7 +58,9 @@ class Shop(Base):
     token: Mapped[str] = mapped_column(String(80), default=uid)  # sync credential
     state: Mapped[str] = mapped_column(String(40), default="Kerala")   # GST place of supply
     gstin: Mapped[str] = mapped_column(String(20), default="")
-    is_franchise: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_franchise: Mapped[bool] = mapped_column(Boolean, default=False)    # else a branch
+    # head office sells the shop its stock at cost + this % (services/shop_supply.py)
+    supply_rate: Mapped[float] = mapped_column(Float, default=0.0)
     is_head_office: Mapped[bool] = mapped_column(Boolean, default=False)  # supplies the shops
     order_prefix: Mapped[str] = mapped_column(String(6), default="")  # sales orders: MAL-00001; from the name
     own_computer: Mapped[bool] = mapped_column(Boolean, default=False)  # works on its own shop computer
@@ -1261,6 +1263,7 @@ class Transfer(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[int] = mapped_column(Integer, default=0)
     order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # goods of one sales order
+    rate_pct: Mapped[float | None] = mapped_column(Float, nullable=True)  # the shop's rate when head office sent it
 
 
 class TransferLine(Base):
@@ -1271,6 +1274,8 @@ class TransferLine(Base):
     product_id: Mapped[int] = mapped_column(Integer)
     qty: Mapped[float] = mapped_column(Float, default=0.0)
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    unit_price: Mapped[float | None] = mapped_column(Float, nullable=True)  # sold to the shop at; None: not a sale
+    credited_qty: Mapped[float] = mapped_column(Float, default=0.0)         # of it given back or never arrived
 
 
 class StockRequest(Base):

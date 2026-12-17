@@ -49,25 +49,37 @@ def _save(client, cells: dict[str, str]):
                        follow_redirects=False)
 
 
-def test_shops_switched_on_for_head_office_is_saved_and_opens():
+def test_a_screen_switched_on_for_head_office_is_saved_and_opens():
     admin, ho = _admin(), _user("head_office")
-    assert ho.get("/shops").status_code == 403
+    assert ho.get("/sync").status_code == 403
     cells = _cells(admin.get("/access").text)
-    assert cells["access-head_office__/shops"] == ""
-    r = _save(admin, {**cells, "access-head_office__/shops": "on"})   # the whole page, as without scripts
+    assert cells["access-head_office__/sync"] == ""
+    r = _save(admin, {**cells, "access-head_office__/sync": "on"})   # the whole page, as without scripts
     assert r.headers["location"] == "/access?saved=1"
-    assert _rules() == {("head_office", "/shops"): True}
+    assert _rules() == {("head_office", "/sync"): True}
     page = admin.get("/access?saved=1").text
-    assert "1 change saved" in page and _cells(page)["access-head_office__/shops"] == "on"
-    shops = ho.get("/shops")
-    assert shops.status_code == 200 and '"path": "/shops"' in shops.text
-    # looking only: adding and changing shops, and their sync tokens, stay with the admin
-    assert 'action="/shops"' not in shops.text and "Sync token" not in shops.text
-    assert ho.post("/shops", data={"name": "Sneaky"}).status_code == 403
-    assert ho.get("/shops/1/edit").status_code == 403
+    assert "1 change saved" in page and _cells(page)["access-head_office__/sync"] == "on"
+    sync = ho.get("/sync")
+    assert sync.status_code == 200 and '"path": "/sync"' in sync.text
     # and back to the default
-    _save(admin, {"access-head_office__/shops": ""})
-    assert _rules() == {} and ho.get("/shops").status_code == 403
+    _save(admin, {"access-head_office__/sync": ""})
+    assert _rules() == {} and ho.get("/sync").status_code == 403
+
+
+def test_head_office_manages_the_shops_unless_it_is_switched_off():
+    admin, ho, manager = _admin(), _user("head_office"), _user("manager")
+    page = ho.get("/shops").text
+    assert 'action="/shops"' in page and "/shops/1/edit" in page and '"path": "/shops"' in page
+    assert "Sync token" not in page                       # connects a shop computer: the administrator's
+    assert ho.get("/shops/1/edit").status_code == 200
+    # a branch manager looks only
+    page = manager.get("/shops").text
+    assert 'action="/shops"' not in page and "/shops/1/edit" not in page and "Stock bought" not in page
+    assert manager.post("/shops", data={"name": "Sneaky", "kind": "branch", "supply_rate": "0"}).status_code == 403
+    assert manager.get("/shops/1/edit").status_code == 403
+    _save(admin, {"access-head_office__/shops": "off"})
+    assert ho.get("/shops").status_code == 403
+    assert ho.post("/shops", data={"name": "Sneaky", "kind": "branch", "supply_rate": "0"}).status_code == 403
 
 
 def test_only_the_cells_sent_are_changed():

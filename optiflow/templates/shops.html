@@ -1,24 +1,27 @@
 {% extends "base.html" %}
+{% from "_shop_terms.html" import shop_terms %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}
-  <span class="badge {{ 'info' if mode == 'hq' else 'muted' }}">{{ mode }}</span>
-  <span class="sub">provision new branches, view health & sync tokens</span></h1>
+  <span class="badge {{ 'info' if mode == 'hq' else 'muted' }}">{{ mode }}</span></h1>
 
 <div class="card">
-  <h3>Branches ({{ rows|length }})</h3>
-  <table class="tbl"><thead><tr><th>Code</th><th title="Barcodes printed in this shop start with it">Barcode no.</th><th>Name</th><th>Address</th><th>Phone</th>
-    <th>GSTIN</th><th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th>{% if user.role == 'admin' %}<th>Sync token</th><th></th>{% endif %}</tr></thead><tbody>
+  <h3>Shops ({{ rows|length }})</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Code</th><th title="Barcodes printed in this shop start with it">Barcode</th><th>Shop</th><th>Type</th>
+    {% if may_manage %}<th class="num" title="Added to the cost of stock head office sells the shop">Rate</th><th class="num" title="Stock from head office that reached the shop, at its rate, less what was credited">Stock bought</th><th class="num" title="Of that, what was added to the cost">Margin</th>{% endif %}
+    <th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th>{% if user.role == 'admin' %}<th>Sync token</th>{% endif %}{% if may_manage %}<th></th>{% endif %}</tr></thead><tbody>
   {% for s in rows %}
-  {% set stats = sales_stats.get(s.id) %}
-  <tr><td class="mono">{{ s.code }}</td><td class="mono">{{ s.barcode_no }}</td><td>{{ s.name }}</td>
-    <td class="muted">{{ s.address or '—' }}</td><td>{{ s.phone or '—' }}</td><td class="mono small">{{ s.gstin or '—' }}</td>
+  {% set stats = sales_stats.get(s.id) %}{% set sup = supplied.get(s.id) %}
+  <tr><td class="mono">{{ s.code }}</td><td class="mono">{{ s.barcode_no }}</td><td><b>{{ s.name }}</b><div class="muted small">{{ [s.address, s.phone, "GSTIN " ~ s.gstin if s.gstin]|select|join(" · ") }}</div></td>
+    <td>{% if s.is_head_office %}<span class="badge muted">Head office</span>{% else %}<span class="badge {{ 'info' if s.is_franchise else 'ok' }}">{{ 'Franchise' if s.is_franchise else 'Branch' }}</span>{% endif %}</td>
+    {% if may_manage %}{% if s.is_head_office %}<td class="num">—</td><td class="num">—</td><td class="num">—</td>{% else %}
+    <td class="num nowrap"><b>{{ '%g' % (s.supply_rate or 0) }} %</b></td><td class="num">{{ (sup.value if sup else 0)|inr }}</td><td class="num">{{ (sup.margin if sup else 0)|inr }}</td>{% endif %}{% endif %}
     <td class="num">{{ stats[0] if stats else 0 }}</td>
     <td class="num">{{ (stats[1] if stats else 0)|money }}</td>
     <td>{{ staff_by_shop.get(s.id, [])|length }}</td>
-    {% if user.role == 'admin' %}<td class="mono muted">{{ s.token[:12] }}…</td>
-    <td><a class="btn sm secondary" href="/shops/{{ s.id }}/edit">Edit</a></td>{% endif %}</tr>
+    {% if user.role == 'admin' %}<td class="mono muted">{{ s.token[:12] }}…</td>{% endif %}
+    {% if may_manage %}<td><a class="btn sm secondary" href="/shops/{{ s.id }}/edit">Edit</a></td>{% endif %}</tr>
   {% endfor %}
-  </tbody></table>
+  </tbody></table></div>
   {% if user.role == 'admin' %}<p class="muted mt">Adding a shop automatically provisions: <b>cost center</b> CC‑SHxx (branch P&amp;L and
      expense dimensioning), a unique branch <b>code</b> for document numbering, a <b>sync token</b> for the
      shop node's config, and an optional manager row. To open a branch as a standalone till, copy
@@ -26,14 +29,15 @@
      paste its sync token.</p>{% endif %}
 </div>
 
-{% if mode == 'hq' and user.role == 'admin' %}
+{% if mode == 'hq' and may_manage %}
 <div class="card">
   <h3>Provision a new shop</h3>
-  <form method="post" action="/shops" class="form-row">
-    <div class="field"><label>Shop name</label><input name="name" required placeholder="OptiFlow …"></div>
-    <div class="field"><label>Code (optional — auto SHxx)</label><input name="code" placeholder="SH07"></div>
-    <div class="field"><label>Address</label><input name="address"></div>
-    <div class="field"><label>Phone</label><input name="phone"></div>
+  <form method="post" action="/shops" class="form-row" autocomplete="off">
+    <div class="field"><label>Shop name *</label><input name="name" required maxlength="120" placeholder="e.g. Perinthalmanna"></div>
+    {{ shop_terms() }}
+    <div class="field"><label>Code (optional — auto SHxx)</label><input name="code" maxlength="20" placeholder="SH07"></div>
+    <div class="field"><label>Address</label><input name="address" maxlength="200"></div>
+    <div class="field"><label>Phone</label><input name="phone" maxlength="40"></div>
     <div class="field"><label>Manager name (optional)</label><input name="manager_name" placeholder="adds them as staff"></div>
     <div class="field"><label>&nbsp;</label><button class="btn">Provision shop</button></div>
   </form>

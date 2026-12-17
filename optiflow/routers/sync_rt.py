@@ -9,7 +9,8 @@ from .. import auth, config
 from ..db import get_main_session, session_scope
 from ..models import (ChangeLog, MergeLog, PriceChange, Product, Shop, SyncState,
                       Brand, Category)
-from ..services import access, numbering, sync_client, tax_categories
+from ..services import access, numbering, shop_supply, sync_client, tax_categories
+from ..services.shops import may_manage
 from ..services.sync_capture import get_cursor, register_sync_models
 from ..web import may_use_shop, render, redirect, bind
 
@@ -181,6 +182,11 @@ def _fanout_counts(rows, since: int) -> dict:
     return out
 
 
+def _may_manage_or_403(user) -> None:
+    if not may_manage(user):
+        raise HTTPException(403, "Only an administrator or head office can add shops or change their details")
+
+
 def shops_list(db: Session):
     return db.execute(select(Shop).order_by(Shop.code)).scalars().all()
 
@@ -205,22 +211,29 @@ def shops_page(request: Request, user=Depends(auth.require_user), db: Session = 
             .group_by(Sale.shop_id)).all()
     }
     return render(request, "shops.html", {
-        "user": user, "rows": rows, "staff_by_shop": staff_by_shop,
+        "user": user, "rows": rows, "staff_by_shop": staff_by_shop, "may_manage": may_manage(user),
+        "supplied": shop_supply.by_shop(db) if may_manage(user) else {}, "shop_kinds": shop_supply.KINDS,
         "sales_stats": sales_stats, "mode": config.mode(),
         "page_title": "Shops & Branches"})
 
 
 @router.post("/shops")
 async def shop_create(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    if user.role != "admin":
-        raise HTTPException(403, "Only admin can add shops")
     from ..services.shops import ensure_shop
+    _may_manage_or_403(user)
     form = await request.form()
     name = (form.get("name") or "").strip()
     if not name:
         raise HTTPException(400, "shop name required")
-    shop = ensure_shop(
-        db, name=name, code=(form.get("code") or "").strip(),
+    code = (form.get("code") or "").strip().upper()
+    if code and db.execute(select(Shop.id).where(func.upper(Shop.code) == code)).first():
+        raise HTTPException(409, f"The code {code} already belongs to another shop. Leave it blank to get the next one.")
+    try:
+        is_franchise, rate = shop_supply.read_terms(form)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    ensure_shop(
+        db, name=name, code=code, is_franchise=is_franchise, supply_rate=rate,
         address=form.get("address", ""), phone=form.get("phone", ""),
         manager_name=(form.get("manager_name") or "").strip(),
     )
@@ -230,12 +243,11 @@ async def shop_create(request: Request, user=Depends(auth.require_user), db: Ses
 @router.get("/shops/{shop_id}/edit")
 def shop_edit(shop_id: int, request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session)):
-    if user.role != "admin":
-        raise HTTPException(403, "Only admin can change a shop's details")
+    _may_manage_or_403(user)
     shop = db.get(Shop, shop_id)
     if not shop:
         raise HTTPException(404)
-    return render(request, "shop_edit.html", {"user": user, "shop": shop,
+    return render(request, "shop_edit.html", {"user": user, "shop": shop, "kind": shop_supply.kind_of(shop),
                                               "prefix": numbering.shop_prefix(db, shop.id),
                                               "page_title": f"Edit {shop.name}"})
 
@@ -245,8 +257,7 @@ async def shop_update(shop_id: int, request: Request, user=Depends(auth.require_
                       db: Session = Depends(get_main_session)):
     """Name, address, phone, GSTIN and state of a branch: printed on its
     receipts and invoices."""
-    if user.role != "admin":
-        raise HTTPException(403, "Only admin can change a shop's details")
+    _may_manage_or_403(user)
     from ..services.sync_capture import capture, txn
     shop = db.get(Shop, shop_id)
     if not shop:
@@ -268,7 +279,14 @@ async def shop_update(shop_id: int, request: Request, user=Depends(auth.require_
         prefix = prefix if prefix == was else numbering.check_prefix(db, prefix, shop.id)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    try:            # the warehouse itself buys from nobody: it has no rate
+        asked = not shop.is_head_office and ("kind" in form or "supply_rate" in form)
+        terms = shop_supply.read_terms(form) if asked else None
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     with txn() as t:
+        if terms:
+            shop.is_franchise, shop.supply_rate = terms
         shop.order_prefix = prefix
         shop.name = name[:120]
         shop.address = str(form.get("address") or "").strip()[:200]

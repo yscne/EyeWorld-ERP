@@ -9,7 +9,7 @@
     <div class="field"><label>Who it is for *</label>
       <select name="for_shop" id="forShop">
         <option value="">Head office stock — keep it, give it out later</option>
-        {% for s in shops %}<option value="{{ s.id }}">{{ s.name }} — send it on when checked</option>{% endfor %}
+        {% for s in shops %}<option value="{{ s.id }}" data-rate="{{ s.supply_rate or 0 }}" data-name="{{ s.name }}">{{ s.name }} — send it on when checked</option>{% endfor %}
       </select></div>
     <div class="field"><label>Expected on</label><input type="date" name="expected"></div>
     <div class="field"><label>Supplier's tracking no.</label><input name="tracking" maxlength="80" placeholder="If they gave one"></div>
@@ -17,6 +17,7 @@
   <p class="muted small" id="forNote">Everything comes to head office first and is checked there.</p>
   <div class="tbl-wrap"><table class="tbl" id="buyLines"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Cost each</th><th class="num">Amount</th><th></th></tr></thead><tbody></tbody>
     <tfoot><tr><td colspan="3"><button type="button" class="btn secondary sm" id="addLine">+ Add product</button></td><td class="num"><b id="buyTotal">₹0.00</b></td><td></td></tr></tfoot></table></div>
+  <p id="soldNote" class="small" role="status" hidden></p>
   <input type="hidden" name="lines" id="linesField">
   <div class="field mt"><label>Note</label><input name="note" maxlength="200" placeholder="Optional"></div>
   <div class="actions mt"><button class="btn"{% if not suppliers %} disabled{% endif %}>Place the order</button> <a class="btn ghost" href="/head-office#incoming">Back</a></div>
@@ -27,7 +28,7 @@
 const PRODS = {{ prods|tojson }};
 const byLabel = new Map(PRODS.map(p => [`${p.sku} — ${p.name}`, p]));
 const body = document.querySelector('#buyLines tbody');
-const money = v => '₹' + (Math.round(v * 100) / 100).toFixed(2);
+const money = v => '₹' + v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 function total() {
   let t = 0;
   body.querySelectorAll('tr').forEach(tr => {
@@ -35,6 +36,9 @@ function total() {
     tr.querySelector('.amt').textContent = money(q * c); t += q * c;
   });
   document.getElementById('buyTotal').textContent = money(t);
+  const shop = document.getElementById('forShop').selectedOptions[0], sold = document.getElementById('soldNote');
+  sold.hidden = !shop.value;                    // what the shop will pay for it
+  if (shop.value) sold.textContent = `Sold to ${shop.dataset.name} at cost + ${+shop.dataset.rate} %: ${money(t * (1 + shop.dataset.rate / 100))}`;
 }
 function addLine() {
   const tr = document.createElement('tr');
@@ -57,8 +61,9 @@ function addLine() {
 document.getElementById('addLine').addEventListener('click', addLine);
 document.getElementById('forShop').addEventListener('change', e => {
   document.getElementById('forNote').textContent = e.target.value
-    ? 'It comes to head office, is checked, and is then sent to ' + e.target.selectedOptions[0].text.split(' — ')[0] + '. The shop can follow it on its Stock Requests page.'
+    ? 'It comes to head office, is checked, and is then sent to ' + e.target.selectedOptions[0].dataset.name + '. The shop can follow it on its Stock Requests page.'
     : 'Everything comes to head office first and is checked there.';
+  total();
 });
 document.getElementById('buyForm').addEventListener('submit', e => {
   const out = [];

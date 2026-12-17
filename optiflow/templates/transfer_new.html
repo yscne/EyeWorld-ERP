@@ -11,9 +11,10 @@
       <div class="field"><label>Courier</label><input name="courier" maxlength="60" list="couriers" placeholder="If handed over now"></div>
       <div class="field"><label>Courier's tracking no.</label><input name="courier_ref" maxlength="80"></div>
     </div>
-    <p class="muted small">Only stock free to send is offered: not what is on its way out, held for an order, or still waiting for its check. It leaves the sending shop when the receiving one checks and takes it in. To a franchise? <a href="/head-office/franchise-supply/new">Send to a franchise</a> instead: it is billed.</p>
-    <div class="tbl-wrap"><table class="tbl" id="trLines"><thead><tr><th>Product</th><th class="num">Free here</th><th class="num">Qty</th><th></th></tr></thead><tbody></tbody>
-      <tfoot><tr><td colspan="4"><button type="button" class="btn secondary sm" id="addLine">+ Add product</button></td></tr></tfoot></table></div>
+    <p class="muted small">Only stock free to send is offered: not what is on its way out, held for an order, or still waiting for its check. It leaves the sending shop when the receiving one checks and takes it in. To an outside franchise that does not use this app? <a href="/head-office/franchise-supply/new">Send to a franchise</a> instead.</p>
+    <div class="tbl-wrap"><table class="tbl" id="trLines"><thead><tr><th>Product</th><th class="num">Free here</th><th class="num">Qty</th><th class="num sold-price" hidden>Price to the shop</th><th></th></tr></thead><tbody></tbody>
+      <tfoot><tr><td colspan="5"><button type="button" class="btn secondary sm" id="addLine">+ Add product</button></td></tr></tfoot></table></div>
+    <p id="soldNote" class="small" role="status" hidden></p>
     <input type="hidden" name="lines" id="linesField">
     <div class="field mt"><label>Note</label><input name="note" maxlength="200" placeholder="Optional"></div>
     <div class="actions mt"><button class="btn" data-needs-main="Sending stock to another shop">Send</button></div>
@@ -24,6 +25,8 @@
 <script>
 const PRODS = {{ prods|tojson }};
 const FREE = {{ free|tojson }};               // shop id -> product id -> free qty
+const HO = {{ ho_id }}, RATES = {{ rates|tojson }};   // head office sells to every shop at its own rate
+const rupees = v => '₹' + v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const fromShop = document.getElementById('fromShop'), toShop = document.getElementById('toShop');
 const body = document.querySelector('#trLines tbody'), list = document.getElementById('prodList');
 const label = p => `${p.sku} — ${p.name}`;
@@ -38,23 +41,37 @@ function check(tr) {
   const q = tr.querySelector('.q'), f = freeOf(tr.dataset.id);
   q.setCustomValidity(tr.dataset.id && +q.value > f ? `Only ${f} free here` : '');
 }
+function prices() {                           // cost + the shop's rate, as it will be charged
+  const sold = HO && +fromShop.value === HO && toShop.value in RATES, rate = sold ? RATES[toShop.value] : 0;
+  let total = 0;
+  document.querySelectorAll('#trLines .sold-price').forEach(c => { c.hidden = !sold; });
+  body.querySelectorAll('tr').forEach(tr => {
+    const p = PRODS.find(x => x.id === +tr.dataset.id), v = sold && p ? p.cost * (1 + rate / 100) * (+tr.querySelector('.q').value || 0) : 0;
+    tr.querySelector('.sold-price').textContent = p ? rupees(v) : '—'; total += v;
+  });
+  const note = document.getElementById('soldNote');
+  note.hidden = !sold;
+  if (sold) note.textContent = `Sold to ${toShop.selectedOptions[0].text} at cost + ${rate} %: ${rupees(total)}`;
+}
 function addLine() {
   const tr = document.createElement('tr');
   tr.innerHTML = `<td><input class="p" list="prodList" placeholder="Type a name or code" style="min-width:260px" aria-label="Product"></td>
-    <td class="num free muted">—</td><td class="num"><input class="q" type="number" min="1" step="1" value="1" style="width:80px" aria-label="Quantity"></td>
+    <td class="num free muted">—</td><td class="num"><input class="q" type="number" min="1" step="1" value="1" style="width:80px" aria-label="Quantity"></td><td class="num sold-price" hidden>—</td>
     <td><button type="button" class="btn sm ghost" aria-label="Remove line">×</button></td>`;
   const p = tr.querySelector('.p');
   p.addEventListener('change', () => {
     const hit = PRODS.find(x => label(x) === p.value);
     p.setCustomValidity(hit || !p.value ? '' : 'Pick a product from the list');
     if (hit) { tr.dataset.id = hit.id; tr.querySelector('.free').textContent = freeOf(hit.id); tr.querySelector('.q').focus(); tr.querySelector('.q').select(); check(tr); }
+    prices();
   });
-  tr.querySelector('.q').addEventListener('input', () => check(tr));
+  tr.querySelector('.q').addEventListener('input', () => { check(tr); prices(); });
   tr.querySelector('.q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addLine(); } });
-  tr.querySelector('button').addEventListener('click', () => tr.remove());
-  body.appendChild(tr); p.focus();
+  tr.querySelector('button').addEventListener('click', () => { tr.remove(); prices(); });
+  body.appendChild(tr); prices(); p.focus();
 }
-fromShop.addEventListener('change', fillList);
+fromShop.addEventListener('change', () => { fillList(); prices(); });
+toShop.addEventListener('change', prices);
 document.getElementById('addLine').addEventListener('click', addLine);
 document.getElementById('transferForm').addEventListener('submit', e => {
   const out = [];

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from ..models import (POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                       StockMove, StockRequest, StockRequestLine, Supplier, Transfer,
                       TransferLine)
+from . import shop_supply
 from .common import next_number, stock_map
 from .numbering import next_reference
 from .sync_capture import capture, txn
@@ -362,10 +363,7 @@ def send(session: Session, req: StockRequest, *, from_shop: int, user_id: int | 
     with txn() as t:
         session.add(tr)
         session.flush()
-        for ln in lines:
-            p = session.get(Product, ln.product_id)
-            session.add(TransferLine(transfer_id=tr.id, product_id=ln.product_id,
-                                     qty=ln.qty, unit_cost=p.cost if p else 0.0))
+        shop_supply.add_lines(session, tr, [(ln.product_id, ln.qty) for ln in lines])
         capture(session, tr, "insert", t)
         _drop_draft(session, req, t)
         _no_lenses_bought(session, req, t)
@@ -590,7 +588,7 @@ def cancel(session: Session, req: StockRequest, *, user_id: int | None) -> None:
 
 
 # ------------------------------------------------------------------ arrival
-def receive_transfer(session: Session, tr: Transfer, by: str = "") -> None:
+def receive_transfer(session: Session, tr: Transfer, by: str = "", user_id: int | None = None) -> None:
     """The goods of a transfer arrived: they leave the sending shop and enter
     the receiving one. Raises ValueError when the sender no longer has them."""
     if tr.status != "in_transit":
@@ -618,6 +616,7 @@ def receive_transfer(session: Session, tr: Transfer, by: str = "") -> None:
         from .supply import received, shipment_of
         dst = session.get(Shop, tr.to_shop)
         received(session, shipment_of(session, "transfer", tr.id), by=by or (dst.name if dst else ""), t=t)
+        shop_supply.on_received(session, tr, user_id)      # from head office: the shop has bought it
         transfer_received(session, tr, t)
 
 
@@ -653,7 +652,7 @@ def receive(session: Session, req: StockRequest, user_id: int | None = None) -> 
             from .quality import receive_parcel
             receive_parcel(session, order, intact=True, user_id=user_id)
             return
-        receive_transfer(session, tr)
+        receive_transfer(session, tr, user_id=user_id)
     elif req.status == "ordered" and req.po_id:
         po = session.get(PurchaseOrder, req.po_id)
         if not po:
@@ -802,9 +801,8 @@ def _ship(session: Session, ho: Shop, to_shop: int, reqs: list[StockRequest], us
     with txn() as t:
         session.add(tr)
         session.flush()
+        shop_supply.add_lines(session, tr, goods, for_order(session, order_id) if order_id else reqs)
         for pid, q in goods:
-            p = session.get(Product, pid)
-            session.add(TransferLine(transfer_id=tr.id, product_id=pid, qty=q, unit_cost=p.cost if p else 0.0))
             if order_id:
                 move(session, order_id, pid, ho.id, to_shop, q, t)
         capture(session, tr, "insert", t)

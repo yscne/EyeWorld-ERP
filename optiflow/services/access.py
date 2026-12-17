@@ -78,7 +78,7 @@ ROLE_DENIED: dict[str, tuple[str, ...]] = {
 
 # screens whose baseline is a list of roles rather than a permission group
 _ROLES_FOR: dict[str, tuple[str, ...]] = {
-    "/shops": ("manager",),
+    "/shops": ("manager", "head_office"),
     "/sync": ("manager",),
     "/reports/builder": ("manager", "accountant"),
     "/backorders": ("manager", "head_office"),

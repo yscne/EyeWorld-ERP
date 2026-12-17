@@ -406,7 +406,7 @@ def receive_parcel(session: Session, order: SalesOrder, *, intact: bool, reason:
     job = order_lab_job(session, order.id)
     if intact:
         for tr in trs:
-            receive_transfer(session, tr)
+            receive_transfer(session, tr, user_id=user_id)
         with txn() as t:
             qc = _save(session, QualityCheck(stage="branch_transit", order_id=order.id, passed=True,
                                              transfer_id=trs[-1].id, lab_job_id=job.id if job else None,

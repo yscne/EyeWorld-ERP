@@ -298,6 +298,9 @@ SIDEBAR_SECTIONS = {
                 {"path": "/inventory/movements", "label": "Stock Movements"},
                 {"path": "/products", "label": "Products & Prices"},
             ]},
+            {"title": "Network", "items": [
+                {"path": "/shops", "label": "Shops & Branches"},
+            ]},
         ]},
     ],
     "accountant": [
@@ -737,7 +740,7 @@ PAGE_HELP: dict[str, str] = {
     "/staff": "Staff, commission plans and purchaser attribution.",
     "/freelancers": "External promoters and their commission payouts.",
     "/payroll": "Monthly payroll runs and payslips.",
-    "/shops": "Branch network with per-shop performance.",
+    "/shops": "Branches and franchises, the rate each buys stock at, and how it performs.",
     "/settings": "One screen for the company profile, app identity and the print layout each report audience sees. Writes config.yaml — the same file you can edit by hand. No restart needed.",
     "/access": "Grant or revoke screens per role. On/Off override the built-in policy; Default falls back to it. Applies immediately.",
     "/portability": "Export the whole database as a version-safe JSON port file, or import one — restore (snapshot) or merge (upsert by uuid).",

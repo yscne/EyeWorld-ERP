@@ -33,6 +33,7 @@ COA = [
     ("1215", "Allowance for Doubtful Accounts (contra)", "asset"),
     ("1220", "Employee Receivables", "asset"),
     ("1230", "Receivable — Franchises", "asset"),
+    ("1240", "Due from Shops — Stock Supplied", "asset"),
     ("1250", "Staff Advances", "asset"),
     ("1255", "Advances to Suppliers", "asset"),
     # --- Current assets: inventory
@@ -79,6 +80,7 @@ COA = [
     ("2140", "Customer Deposits & Advances", "liability"),
     ("2145", "Gift Card Liability", "liability"),
     ("2150", "Warranty Provision", "liability"),
+    ("2160", "Due to Head Office — Stock Received", "liability"),
     ("2200", "VAT Payable", "liability"),
     ("2210", "VAT — Output on Services", "liability"),
     ("2250", "GOSI Payable", "liability"),
@@ -120,6 +122,7 @@ COA = [
     ("4205", "Franchise & Royalty Income", "income"),
     ("4210", "Scrap / Carton Sale", "income"),
     ("4215", "FX & Round-off Gain", "income"),
+    ("4290", "Head Office Margin on Stock Sold to Shops", "income"),
     # ================================================== COST OF SALES (5xxx)
     ("5000", "Cost of Goods Sold", "expense"),
     ("5010", "COGS — Frames", "expense"),
@@ -129,6 +132,7 @@ COA = [
     ("5045", "COGS — Solutions & Care Products", "expense"),
     ("5047", "COGS — Accessories", "expense"),
     ("5050", "COGS — CL Subscriptions", "expense"),
+    ("5060", "Head Office Rate on Stock Bought", "expense"),
     ("5100", "Lab & Surfacing Fees", "expense"),
     ("5105", "Outside Lab Work", "expense"),
     ("5110", "CL Fitting / Spoilage Allowance", "expense"),

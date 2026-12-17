@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..models import (GRN, GRNLine, MaterialReturn, Payable, POLine, Product, PurchaseOrder, SalesOrder,
                       SalesOrderLine,
                       Shop, StockMove, StockRequest, StockRequestLine, Supplier, TransferLine)
-from . import accounting, notices
+from . import accounting, notices, shop_supply
 from .common import next_number, stock_on_hand
 from .sync_capture import capture, txn
 
@@ -176,9 +176,11 @@ def _answer(session: Session, ret: MaterialReturn, status: str, reply: str, user
     ret.handled_by, ret.handled_at = user_id, datetime.utcnow()
 
 
-def _to_supplier(session: Session, ret: MaterialReturn, product: Product, user_id: int | None, t) -> None:
+def _to_supplier(session: Session, ret: MaterialReturn, product: Product, user_id: int | None, t,
+                 books_of: int) -> None:
     """Goods go back to the supplier: stock and what is owed for them go down,
-    with the GST that was claimed on them."""
+    with the GST that was claimed on them. books_of: whose stock it was, head
+    office's once it has credited the shop."""
     src = _source_grn(session, ret)
     if not src:
         raise ValueError("no supplier delivery is on record for this item — choose another way")
@@ -211,7 +213,7 @@ def _to_supplier(session: Session, ret: MaterialReturn, product: Product, user_i
     if vat > 0:
         lines.append(("1450", 0, vat))
     accounting.post(session, f"Return {ret.number} to supplier", lines, source="material_return",
-                    ref_type="material_return", ref_id=ret.id, ref_uuid=ret.uuid, shop_id=ret.shop_id,
+                    ref_type="material_return", ref_id=ret.id, ref_uuid=ret.uuid, shop_id=books_of,
                     user_id=user_id or 0)
 
 
@@ -226,8 +228,10 @@ def accept(session: Session, ret: MaterialReturn, *, outcome: str, replace: bool
     if ret.qty > stock_on_hand(session, product.id, ret.shop_id) + 1e-6:
         raise ValueError(f"the shop no longer has {ret.qty:g} of {product.name}")
     with txn() as t:
+        # sold to the shop by head office: the shop gets its money back
+        seller = shop_supply.credit_return(session, ret, gone=outcome == "scrap", user_id=user_id)
         if outcome == "supplier":
-            _to_supplier(session, ret, product, user_id, t)
+            _to_supplier(session, ret, product, user_id, t, seller or ret.shop_id)
         elif outcome == "shop":
             from ..models import Transfer
             tr = session.get(Transfer, ret.transfer_id)

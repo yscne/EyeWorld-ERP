@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from ..models import (GRN, Account, Franchise, FranchisePayment, FranchiseSupply, FranchiseSupplyLine, ParcelProblem,
                       Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shipment, ShipmentEvent, Shop, StockCheck,
                       StockMove, StockRequest, Transfer, TransferLine)
-from . import accounting
+from . import accounting, shop_supply
 from .common import next_number
 from .sync_capture import capture, txn
 
@@ -333,10 +333,7 @@ def make_transfer(session: Session, *, from_shop: int, to_shop: int, lines: list
     with txn() as t:
         session.add(tr)
         session.flush()
-        for pid, q in clean.items():
-            p = session.get(Product, pid)
-            tl = TransferLine(transfer_id=tr.id, product_id=pid, qty=q, unit_cost=float(p.cost or 0.0))
-            session.add(tl)
+        shop_supply.add_lines(session, tr, list(clean.items()))
         session.flush()
         capture(session, tr, "insert", t)
     ship_transfer(session, tr, courier, courier_ref)
@@ -379,13 +376,16 @@ def receive_checked(session: Session, tr: Transfer, ok: dict[int, float], *, not
         with txn() as t:
             sh.problem = problem_text[:300]
             capture(session, sh, "update", t)
-    receive_transfer(session, tr, by=by)
+    receive_transfer(session, tr, by=by, user_id=user_id)
     missing = what == "missing"
     for pid, q in bad.items():
         # missing: lost on the way (the sender should look for it); damaged: written off here
         dmg = damages.record(session, product_id=pid, qty=q, reason="lost" if missing else "damaged",
                              shop_id=tr.to_shop, user_id=user_id,
                              note=f"{'Missing from' if missing else 'Arrived damaged on'} {tr.number}: {note}"[:200])
+        # the shop pays only for what arrived in good condition
+        shop_supply.credit(session, tr.id, pid, q, gone=True, user_id=user_id,
+                           why="missing on arrival" if missing else "arrived damaged")
         # head office chases it: found, claimed from the courier, or written off
         add_problem(session, kind="missing" if missing else "damaged", shop_id=tr.to_shop, from_shop=tr.from_shop,
                     shipment=sh, transfer_id=tr.id, product_id=pid, qty=q,
@@ -686,7 +686,7 @@ def claim_paid(session: Session, pp: ParcelProblem, *, amount, method: str, user
         accounting.post(session, f"Courier claim {pp.claim_ref or ''} for parcel problem {pp.id}".replace("  ", " "),
                         [("1100" if method == "cash" else "1120", amount, 0), (damages.SHRINKAGE_ACC, 0, amount)],
                         source="courier_claim", ref_type="parcel_problem", ref_id=pp.id, ref_uuid=pp.uuid,
-                        shop_id=pp.shop_id, user_id=user_id or 0)
+                        shop_id=shop_supply.loss_is_at(session, pp), user_id=user_id or 0)
         _close(session, pp, "recovered", f"Courier paid {amount:.2f} by {method}", user_id, t)
     if pp.damage_id:
         damages.write_off(session, pp.damage_id, user_id)

@@ -28,8 +28,8 @@
   <form method="post" action="/transfers/{{ tr.id }}/receive" autocomplete="off" id="rcvForm">
     <p class="muted small">Count everything and look it over. Change the number if some arrived damaged or are missing.</p>
     <table class="tbl"><thead><tr><th>Product</th><th class="num">Sent</th><th class="num">Arrived fine</th></tr></thead><tbody>
-    {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.l.qty }}</td>
-      <td class="num"><input type="number" name="ok_{{ x.l.product_id }}" min="0" max="{{ '%g' % x.l.qty }}" step="1" value="{{ '%g' % x.l.qty }}" data-sent="{{ '%g' % x.l.qty }}" style="width:80px" aria-label="How many of {{ x.p.name if x.p }} arrived fine"></td></tr>{% endfor %}
+    {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.qty }}</td>
+      <td class="num"><input type="number" name="ok_{{ x.pid }}" min="0" max="{{ '%g' % x.qty }}" step="1" value="{{ '%g' % x.qty }}" data-sent="{{ '%g' % x.qty }}" style="width:80px" aria-label="How many of {{ x.p.name if x.p }} arrived fine"></td></tr>{% endfor %}
     </tbody></table>
     <div class="mt" id="rcvWhy" hidden>
       {% if not order_parcel %}<div class="seg-choice small"><label class="check"><input type="radio" name="what" value="damaged" checked> Damaged</label>
@@ -41,13 +41,29 @@
   </form>
   {% else %}
   <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th></tr></thead><tbody>
-  {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.l.qty }}</td></tr>{% endfor %}
+  {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span></td><td class="num">{{ '%g' % x.qty }}</td></tr>{% endfor %}
   </tbody></table>
   {% if tr.status == 'in_transit' %}<p class="muted small mt">{{ shops[tr.to_shop].name if tr.to_shop in shops }} receives and checks it when it arrives.</p>{% endif %}
   {% if tr.status == 'received' and may_use_shop(user, tr.to_shop) %}<a class="btn mt secondary" href="/inventory/labels?shop={{ tr.to_shop }}&source=transfer&transfer={{ tr.id }}">🏷 Print labels with {{ shops[tr.to_shop].name if tr.to_shop in shops else 'this shop' }}'s barcodes</a>{% endif %}
   {% endif %}
 </div>
 </div>
+{% if bill %}
+<div class="card" id="price">
+  <h3>Price to {{ shops[tr.to_shop].name if tr.to_shop in shops else 'the shop' }}
+    {% if sees_cost %}<span class="badge info">cost + {{ '%g' % (tr.rate_pct or 0) }} %</span>{% endif %}</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th>{% if sees_cost %}<th class="num">Cost each</th>{% endif %}<th class="num">Price each</th><th class="num">Amount</th></tr></thead><tbody>
+  {% for x in lines %}<tr><td>{{ x.p.name if x.p }} <span class="muted small mono">{{ x.p.sku if x.p }}</span>
+      {% if x.price is none %}<div class="muted small">The shop's own, coming back: not charged</div>
+      {% elif x.qty - x.sold > 0.001 %}<div class="muted small">{{ '%g' % (x.qty - x.sold) }} of them the shop's own: not charged</div>{% endif %}
+      {% if x.credited %}<div class="warn-txt small">{{ '%g' % x.credited }} credited</div>{% endif %}</td>
+    <td class="num">{{ '%g' % (x.sold - x.credited if x.price is not none else x.qty) }}</td>
+    {% if sees_cost %}<td class="num">{{ x.cost|inr if x.price is not none else '—' }}</td>{% endif %}
+    <td class="num">{{ x.price|inr if x.price is not none else '—' }}</td><td class="num">{{ x.value|inr if x.price is not none else '—' }}</td></tr>{% endfor %}
+  </tbody><tfoot><tr><td colspan="{{ 4 if sees_cost else 3 }}"><b>Total</b>{% if bill.credited %} <span class="muted small">after {{ bill.credited|inr }} credited</span>{% endif %}</td><td class="num"><b>{{ bill.value|inr }}</b></td></tr></tfoot></table></div>
+  <p class="muted small">{% if tr.status == 'received' %}Charged to the shop when it received the parcel.{% elif tr.status == 'cancelled' %}Cancelled: nothing is charged.{% else %}Charged when the shop receives the parcel, for what arrives in good condition.{% endif %}{% if sees_cost %} Cost {{ bill.cost|inr }}, margin <b>{{ bill.margin|inr }}</b>.{% endif %}</p>
+</div>
+{% endif %}
 <script>
 (function () {
   const f = document.getElementById('rcvForm');

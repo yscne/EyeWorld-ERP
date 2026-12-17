@@ -157,7 +157,8 @@
     {% if not x.why_not %}<form method="post" action="/head-office/requests/{{ r.id }}/dispatch" class="inline-form ho-send" autocomplete="off">
       <input name="courier" maxlength="60" placeholder="Courier (optional)" aria-label="Courier" list="couriers">
       <input name="courier_ref" maxlength="80" placeholder="Courier's tracking no." aria-label="Courier's tracking number">
-      <button class="btn primary sm">Send to {{ all_shops[r.shop_id].name if r.shop_id in all_shops else 'the shop' }}</button></form>
+      <button class="btn primary sm">Send to {{ all_shops[r.shop_id].name if r.shop_id in all_shops else 'the shop' }}</button>
+      <span class="muted small">sold at cost + {{ '%g' % (all_shops[r.shop_id].supply_rate or 0) if r.shop_id in all_shops }} %</span></form>
     {% else %}<span class="muted small">{{ x.why_not[:1]|upper }}{{ x.why_not[1:] }}.</span>{% endif %}</div></div>
   {% else %}
   <form method="post" action="/head-office/requests/{{ r.id }}/check" class="req-do qc-form" autocomplete="off">
@@ -214,7 +215,7 @@
 
 
 <section id="outgoing" class="ho-pane" data-n="0">
-<p class="muted small ho-lead">Every parcel on its way, to the shops and to franchises. Each has a tracking code; send its link to the shop or franchise so they can see where it is. Shops receive and check parcels themselves; a franchise confirms on its link.</p>
+<p class="muted small ho-lead">Every parcel on its way, to the shops and to outside franchises. Each has a tracking code; send its link to the shop or franchise so they can see where it is. Shops receive and check parcels themselves; a franchise confirms on its link.</p>
 {% for x in outgoing %}{% set sh = x.sh %}
 <article class="card ho-parcel">
   <header class="lbl-row"><span><b class="mono">{{ sh.code }}</b> · {{ sh.from_name }} → <b>{{ sh.to_name }}</b>
@@ -251,7 +252,7 @@
 </section>
 
 <section id="franchises" class="ho-pane" data-n="0">
-<p class="muted small ho-lead">Franchises buy their stock from head office. Each parcel is billed at the price you set, with GST; record their payments to keep what they owe up to date.</p>
+<p class="muted small ho-lead">Outside stores that do not use this app and buy their stock from head office. A franchise that works in this app is set up under <a href="/shops">Shops &amp; Branches</a> instead. Each parcel is billed at the price you set, with GST; record their payments to keep what they owe up to date.</p>
 <div class="card"><div class="tbl-wrap"><table class="tbl">
   <thead><tr><th>Franchise</th><th>Place</th><th>Phone</th><th class="num">Markup</th><th class="num">Owes</th><th></th></tr></thead><tbody>
   {% for f in franchises %}{% set b = balances.get(f.id, {}) %}

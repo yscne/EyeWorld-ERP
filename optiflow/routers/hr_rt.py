@@ -108,6 +108,10 @@ def staff_pay(sid: int, user=Depends(auth.require_user), db: Session = Depends(g
 
 
 # ---------------------------------------------------------------- transfers
+# who sees what head office charges a shop for a parcel
+SEES_PRICE = ("admin", "head_office", "manager", "accountant")
+
+
 def _may_receive(db: Session, user, tr: Transfer) -> bool:
     """The shop the parcel goes to counts and checks it itself. Head office
     receives what comes to its warehouse; the administrator may stand in."""
@@ -143,8 +147,14 @@ def transfer_new(request: Request, user=Depends(auth.require_perm("transfers")),
     if is_head_office_user(user):      # head office mostly sends from its own warehouse
         ctx["shop_id"] = head_office_shop(db).id
     free = {s.id: {pid: round(q, 3) for pid, q in available_map(db, s.id).items() if q > 1e-9} for s in ctx["shops"]}
+    # head office sells what it sends: the price to the shop shows as the parcel is made up
+    ho = is_head_office_user(user)
     return render(request, "transfer_new.html", {"user": user, **ctx, "free": free,
-                                                 "prods": [{"id": p.id, "name": p.name, "sku": p.sku} for p in products],
+                                                 "ho_id": head_office_shop(db).id if ho else 0,
+                                                 "rates": {s.id: s.supply_rate or 0 for s in db.execute(select(Shop).where(
+                                                     Shop.is_head_office == False)).scalars()} if ho else {},  # noqa: E712
+                                                 "prods": [{"id": p.id, "name": p.name, "sku": p.sku,
+                                                            **({"cost": float(p.cost or 0)} if ho else {})} for p in products],
                                                  "page_title": "Move stock"})
 
 
@@ -175,21 +185,34 @@ def req_svc_is_ho(db: Session, shop_id: int | None) -> bool:
 
 @router.get("/transfers/{tid}")
 def transfer_view(tid: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    from ..services import supply
+    from ..services import shop_supply, supply
+    from ..services.stock_requests import is_head_office_user
     tr = db.get(Transfer, tid)
     if not tr:
         raise HTTPException(404)
     shops = {s.id: s for s in db.execute(select(Shop)).scalars()}
     sh = supply.shipment_of(db, "transfer", tr.id)
-    lines = [{"l": l, "p": db.get(Product, l.product_id)} for l in db.execute(
-        select(TransferLine).where(TransferLine.transfer_id == tr.id).order_by(TransferLine.id)).scalars()]
+    lines: dict[int, dict] = {}        # one row a product, though part of it may be the shop's own
+    for l in db.execute(select(TransferLine).where(TransferLine.transfer_id == tr.id)
+                        .order_by(TransferLine.id)).scalars():
+        x = lines.setdefault(l.product_id, {"p": db.get(Product, l.product_id), "pid": l.product_id, "qty": 0.0,
+                                            "sold": 0.0, "credited": 0.0, "cost": 0.0, "price": None, "value": 0.0})
+        x["qty"] += l.qty
+        if l.unit_price is not None:
+            net = l.qty - float(l.credited_qty or 0.0)
+            x["price"], x["cost"] = l.unit_price, l.unit_cost
+            x["sold"] += l.qty
+            x["credited"] += float(l.credited_qty or 0.0)
+            x["value"] += net * l.unit_price
     base = str(request.base_url).rstrip("/")
     from .. import config
     base = str((config.load_config().get("tracking") or {}).get("public_url") or "").strip().rstrip("/") or base
     to = shops.get(tr.to_shop)
     link = f"{base}/track/{sh.code}" if sh else ""
     return render(request, "transfer_view.html", {
-        "user": user, "tr": tr, "shops": shops, "sh": sh, "lines": lines, "link": link,
+        "user": user, "tr": tr, "shops": shops, "sh": sh, "lines": list(lines.values()), "link": link,
+        "bill": shop_supply.totals_of(db, tr.id) if user.role in SEES_PRICE else None,
+        "sees_cost": is_head_office_user(user),
         "steps": supply.timeline(db, sh) if sh else [],
         "wa": supply.whatsapp(to.phone, supply.share_text(sh, link)) if sh and to and to.phone else "",
         "can_receive": _may_receive(db, user, tr),
@@ -218,7 +241,8 @@ async def transfer_receive(tid: int, request: Request, user=Depends(auth.require
         if order is not None and order.shop_id == tr.to_shop and is_ho_shop(db, tr.from_shop):
             # an order's parcel from head office: a damaged one goes back to be made again
             from ..services.quality import receive_parcel
-            sent = {l.product_id: l.qty for l in db.execute(select(TransferLine).where(TransferLine.transfer_id == tr.id)).scalars()}
+            sent = dict(db.execute(select(TransferLine.product_id, func.sum(TransferLine.qty))
+                                   .where(TransferLine.transfer_id == tr.id).group_by(TransferLine.product_id)).all())
             bad = any(float(ok.get(pid, q) or 0) < q - 1e-9 for pid, q in sent.items())
             receive_parcel(db, order, intact=not bad, reason=form.get("note", ""), user_id=user.id)
         else:

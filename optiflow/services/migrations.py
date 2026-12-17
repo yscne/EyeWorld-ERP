@@ -182,6 +182,11 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # shop-numbered barcodes
     ("shops", "barcode_no", "VARCHAR(2)", "''"),
     ("products", "item_no", "VARCHAR(6)", "''"),
+    # stock head office sells to the shops, at each shop's rate
+    ("shops", "supply_rate", "FLOAT", "0"),
+    ("transfers", "rate_pct", "FLOAT", "NULL"),
+    ("transfer_lines", "unit_price", "FLOAT", "NULL"),
+    ("transfer_lines", "credited_qty", "FLOAT", "0"),
 ]
 
 # one number, one patient: the database itself refuses a second one

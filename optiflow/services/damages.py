@@ -137,6 +137,8 @@ def recover(db: Session, damage_id: int, user_id: int | None = None) -> Damage:
                 source="damage", ref_type="damage", ref_id=dmg.id,
                 ref_uuid=dmg.uuid, shop_id=dmg.shop_id, user_id=user_id or 0,
             )
+        from .shop_supply import charge_again
+        charge_again(db, dmg.id, user_id)      # credited to the shop when it did not arrive
         dmg.status = "recovered"
         dmg.closed_by = user_id
         dmg.closed_at = datetime.utcnow()
