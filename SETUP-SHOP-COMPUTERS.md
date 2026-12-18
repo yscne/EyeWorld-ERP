@@ -33,7 +33,8 @@ Every computer runs the same program (`OptiFlow.exe`). Which kind it is gets cho
 6. **Passwords:** under Admin → User Accounts, set new passwords for every account you keep. The
    starting passwords are in the program's code, so anyone who has seen the code knows them.
 7. **Start with Windows:** right-click `register-startup.bat` and choose **Run as administrator**.
-   The program then starts by itself whenever the computer is switched on.
+   The program then starts by itself whenever the computer is switched on, and keeps running
+   (also on a UPS's battery). Keep `register-startup.ps1` next to it: the `.bat` uses it.
 8. **Stay on:** in Windows Settings → Power, set **Sleep: Never**, so the shops can always reach it.
 9. **Address:** open **Sync** (in the menu under Others). Under "This computer's address", note the
    address that says **Over Tailscale**, for example `http://100.92.147.89:8001`. The shops need it.
@@ -118,11 +119,16 @@ Loyalty points earned at different shops are added up.
 Update **every computer on the same day, the main computer first**:
 
 1. Stop the program.
-2. Replace `OptiFlow.exe` with the new one.
+2. Replace `OptiFlow.exe` with the new one, and `register-startup.bat` and `register-startup.ps1`
+   with the ones from the new zip.
 3. Start it again.
 
 Nothing in `data` is touched. A shop computer that is still on the old version keeps working, but
 update it the same day.
+
+Computers set up with v2.21.0 or earlier: right-click the new `register-startup.bat` once and choose
+**Run as administrator**. The old start-up task stopped the program after 3 days, and when the
+computer ran on battery.
 
 ## If something goes wrong
 
