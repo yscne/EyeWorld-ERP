@@ -55,6 +55,10 @@ jobs:
       - name: Pair two copies of the built program
         run: python scripts/check_exe_pairing.py dist/OptiFlow.exe
 
+      - name: Check the start-with-Windows task
+        shell: powershell
+        run: .\windows\check-startup-task.ps1 -Exe dist\OptiFlow.exe
+
       - name: Package Windows release bundle
         shell: pwsh
         run: |
@@ -69,7 +73,7 @@ jobs:
           # one way to start, on every computer: whether it is the main computer or a shop
           # computer is chosen on the first-start screen and kept in config.yaml
           Set-Content "$bundle\start.bat" "@echo off`r`ntitle Silvan Eye World`r`ncd /d `"%~dp0`"`r`nOptiFlow.exe --port 8001`r`n"
-          Set-Content "$bundle\register-startup.bat" "@echo off`r`nschtasks /create /tn `"SilvanEyeWorld`" /tr `"`"%~dp0OptiFlow.exe`" --port 8001 --no-browser`" /sc onstart /ru SYSTEM /rl HIGHEST /f`r`necho Silvan Eye World now starts by itself when Windows starts.`r`npause`r`n"
+          Copy-Item "windows\register-startup.bat", "windows\register-startup.ps1" $bundle
           $zipName = "OptiFlow-Windows-$label.zip"
           Compress-Archive -Path "$bundle\*" -DestinationPath $zipName -Force
           "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append
