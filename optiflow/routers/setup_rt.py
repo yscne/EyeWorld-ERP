@@ -128,6 +128,13 @@ def _runtime_env_to_shop() -> None:
 
 def _restart_soon() -> None:
     """Start again as a shop computer (only when started by the app's own launcher)."""
+    if os.environ.get("OPTIFLOW_SUPERVISED"):
+        # run_optiflow.supervise() starts this again at once; config.yaml now says "shop"
+        def ask():
+            time.sleep(1.5)
+            os._exit(75)
+        threading.Thread(target=ask, daemon=True).start()
+        return
     argv = list(sys.argv)
     frozen = getattr(sys, "frozen", False)
     if not frozen and not (argv and argv[0].endswith("run_optiflow.py")):

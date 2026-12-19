@@ -1,0 +1,186 @@
+"""The app window, used the way a person does: tabs, right-click, new window.
+
+    python windows/checks/check_app.py <setup.exe>
+
+Mouse and keyboard are real; what the pages show is read over the browser engine's
+debugging port, which only this check turns on.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import websocket
+from PIL import ImageGrab
+from pywinauto import Desktop, keyboard, mouse
+
+from common import ADMIN, APP, OUT, URL, check, health, main, ok, ps, setup, until, visible_windows
+
+SETUP = Path(sys.argv[1]).resolve()
+DEBUG = 9222
+_shots = 0
+
+
+def shot(name: str) -> None:
+    global _shots
+    _shots += 1
+    ImageGrab.grab().save(OUT / f"{_shots:02d}-{name}.png")
+
+
+def pages() -> list[dict]:
+    return [t for t in httpx.get(f"http://127.0.0.1:{DEBUG}/json/list", timeout=5).json() if t["type"] == "page"]
+
+
+def page(path: str) -> dict | None:
+    return next((t for t in pages() if t["url"].startswith(URL + path)), None)
+
+
+def count(path: str) -> int:
+    return sum(t["url"].startswith(URL + path) for t in pages())
+
+
+def js(target: dict, code: str):
+    ws = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=20, suppress_origin=True)
+    try:
+        ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                            "params": {"expression": code, "returnByValue": True, "userGesture": True, "awaitPromise": True}}))
+        while (answer := json.loads(ws.recv())).get("id") != 1:
+            pass
+        if "exceptionDetails" in answer.get("result", {}):
+            raise RuntimeError(answer["result"]["exceptionDetails"])
+        return answer["result"]["result"].get("value")
+    finally:
+        ws.close()
+
+
+def sign_in(target: dict) -> None:
+    js(target, f"""(() => {{ const f = document.querySelector('form input[name=password]').form;
+        f.querySelector('[name=username]').value = {json.dumps(ADMIN['username'])};
+        f.querySelector('[name=password]').value = {json.dumps(ADMIN['password'])};
+        f.requestSubmit(); return true; }})()""")
+
+
+def windows() -> list:
+    return [w for w in Desktop(backend="uia").windows() if w.window_text().find("Silvan Eye World") >= 0]
+
+
+def window(second: bool = False):
+    return next(w for w in windows() if ("(window 2)" in w.window_text()) == second)
+
+
+def tabs(w) -> list[str]:
+    return [i.window_text() for i in w.descendants(control_type="ListItem") if i.parent().window_text() == "Tabs"]
+
+
+def press(w, name: str) -> None:
+    next(b for b in w.descendants(control_type="Button") if b.window_text() == name).click_input()
+
+
+def right_click(w, target: dict, selector: str) -> None:
+    """With the real mouse, in the middle of an element on the page."""
+    spot = js(target, f"""(() => {{ const e = document.querySelector({json.dumps(selector)}); e.scrollIntoView({{block: 'center'}});
+        const r = e.getBoundingClientRect(), d = devicePixelRatio;
+        return [(r.left + r.width / 2) * d, (r.top + r.height / 2) * d]; }})()""")
+    view = max((c for c in w.descendants() if c.class_name() == "Chrome_WidgetWin_1" or c.element_info.control_type == "Document"),
+               key=lambda c: c.rectangle().width() * c.rectangle().height()).rectangle()
+    mouse.right_click(coords=(int(view.left + spot[0]), int(view.top + spot[1])))
+    time.sleep(1.5)
+
+
+def first_item() -> None:
+    keyboard.send_keys("{DOWN}{ENTER}")
+
+
+def body() -> None:
+    setup(SETUP)
+    until("server answers", health)
+    httpx.post(URL + "/setup/main", timeout=60)
+
+    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={DEBUG}")
+    exe = str(APP / "SilvanEyeWorld.exe")
+    subprocess.Popen([exe], env=env)
+    login = until("the app opens at the sign-in page", lambda: page("/login"))
+    until("in a window of its own", lambda: len(windows()) == 1)
+    shot("sign-in")
+    sign_in(login)
+    home = until("signing in opens the dashboard", lambda: page("/dashboard"))
+    time.sleep(2)
+    shot("dashboard")
+
+    right_click(window(), home, "#nav-tree a[href$='/customers']")
+    shot("right-click-link")
+    first_item()
+    customers = until("right-click, Open in new tab opens the link in a tab", lambda: page("/customers"))
+    check(page("/dashboard"), "and the first tab stays where it was", [t["url"] for t in pages()])
+    until("the window shows two tabs", lambda: len(tabs(window())) == 2, 20)
+    names = until("each tab is named after its page", lambda: (n := tabs(window())) and len(set(n)) == 2 and n, 20)
+    ok(f"tabs: {names}")
+    shot("two-tabs")
+
+    right_click(window(), customers, "form.pos-search button")
+    shot("right-click-search")
+    first_item()
+    until("right-click on a search button opens its result in a tab", lambda: page("/customers?q="))
+
+    asks = """(() => { const b = document.createElement('button'), f = document.createElement('form');
+        f.method = 'post'; f.action = '/customers/new'; f.append(b); document.body.append(f);
+        b.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true})); const to = window.__silvanButtonAddress(); f.remove(); return to; })()"""
+    check(js(customers, asks) is None, "a button that saves something is not offered in a tab")
+
+    before = len(pages())
+    js(page("/dashboard"), "(() => { const a = document.createElement('a'); a.href = '/help'; a.target = '_blank'; "
+                           "document.body.append(a); a.click(); a.remove(); })()")
+    until("links made for a new page open a tab, not a window", lambda: page("/help") and len(pages()) == before + 1)
+    check(len(windows()) == 1, "still one window")
+
+    window().set_focus()
+    keyboard.send_keys("^t")
+    until("Ctrl+T opens a tab", lambda: len(tabs(window())) == 5, 30)
+    time.sleep(2)
+    keyboard.send_keys("^w")
+    until("Ctrl+W closes it", lambda: len(tabs(window())) == 4, 30)
+
+    press(window(), "New window")
+    other = until("New window starts at the sign-in page", lambda: page("/login"))
+    until("as a second window", lambda: len(windows()) == 2)
+    shot("new-window")
+    check(js(page("/dashboard"), "fetch('/dashboard').then(r => new URL(r.url).pathname)") == "/dashboard",
+          "the first window is still signed in")
+    sign_in(other)
+    until("signing in works there too", lambda: count("/dashboard") == 2)
+    window(second=True).close()
+    until("it closes", lambda: len(windows()) == 1)
+    press(window(), "New window")
+    until("and the next new window is signed out again", lambda: page("/login"))
+    window(second=True).close()
+    until("it closes again", lambda: len(windows()) == 1)
+
+    subprocess.run([exe], env=env, timeout=60)
+    time.sleep(2)
+    check(len(windows()) == 1, "opening the app again brings the same window forward")
+    check(visible_windows("OptiFlow.exe") == [], "no terminal window", visible_windows("OptiFlow.exe"))
+
+    ps("Stop-ScheduledTask -TaskName SilvanEyeWorld")
+    until("server stopped", lambda: not ps("(Get-Process OptiFlow -ErrorAction SilentlyContinue).Id", expect=None))
+    press(window(), "Reload")
+    until("the window says it is starting", lambda: any("Starting Silvan" in t.window_text()
+                                                         for t in window().descendants(control_type="Text")), 60)
+    shot("waiting")
+    ps("Start-ScheduledTask -TaskName SilvanEyeWorld")
+    until("and carries on by itself when the server is back", lambda: health() and not any(
+        "Starting Silvan" in t.window_text() for t in window().descendants(control_type="Text")))
+    time.sleep(3)
+    shot("back")
+
+    window().close()
+    until("closing the window closes the app", lambda: not ps("(Get-Process SilvanEyeWorld -ErrorAction SilentlyContinue).Id", expect=None))
+    check(health()["ok"], "while the server keeps running for the shops")
+
+
+try:
+    main(body)
+finally:
+    shot("end")

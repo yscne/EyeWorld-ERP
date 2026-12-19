@@ -1,2 +1,2 @@
-windows/*.bat text eol=crlf
 windows/*.ps1 text eol=crlf
+windows/*.iss text eol=crlf

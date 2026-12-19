@@ -35,3 +35,7 @@ stop-optiflow.bat
 *.log
 .pytest_cache/
 *.pdf
+
+# The Windows app
+windows/app/bin/
+windows/app/obj/

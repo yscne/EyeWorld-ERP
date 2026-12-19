@@ -459,8 +459,13 @@ def create_app() -> FastAPI:
         return resp
 
     @app.get("/healthz")
-    def healthz():
-        return {"ok": True, "mode": config.mode(), "app": config.app_identity()}
+    def healthz(request: Request):
+        out = {"ok": True, "mode": config.mode(), "app": config.app_identity()}
+        # the Windows app on this computer opens links to the main computer as tabs of its own
+        if config.is_shop() and request.client and request.client.host in ("127.0.0.1", "::1"):
+            from .services import node
+            out["main_url"] = node.main_url()
+        return out
 
     @app.get("/favicon.ico")
     def favicon():

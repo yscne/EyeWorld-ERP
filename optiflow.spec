@@ -94,13 +94,14 @@ else:
     exe = EXE(
         pyz,
         a.scripts,
-        a.binaries,
-        a.datas,
         [],
+        exclude_binaries=True,
         name="OptiFlow",
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
         upx=False,
-        console=True,
+        console=False,          # runs in the background; people use SilvanEyeWorld.exe (windows/app)
+        icon="optiflow/static/silvan-logo.ico",
     )
+    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="OptiFlow")

@@ -1,38 +1,26 @@
-name: Build Windows EXE & Release
+name: Build Windows Setup & Release
 
+# A v* tag builds, checks and publishes the setup file. A push to a windows/** branch,
+# or a run by hand, does the same without publishing.
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
+    branches: ["windows/**"]
   workflow_dispatch:
-    inputs:
-      version_label:
-        description: "Release label (e.g. v2.16.0)"
-        required: false
-        default: "manual"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-windows-exe:
+  selftest:
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Install dependencies + PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-
-      - name: Run quick pre-build self-test
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: "pip" }
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest
+      - name: Self-test on Windows
         shell: pwsh
         run: |
           $env:OPTIFLOW_DATA_DIR = "$env:TEMP\optiflow_ci_win"
@@ -48,45 +36,106 @@ jobs:
           '@
           $script | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Starting, carrying data over and pairing
+        run: python windows/checks/step.py python -m pytest -q tests/test_run_optiflow.py tests/test_carry_over.py tests/test_sync_nodes.py
 
-      - name: Build OptiFlow.exe with PyInstaller
-        run: pyinstaller optiflow.spec --clean --noconfirm
-
-      - name: Pair two copies of the built program
-        run: python scripts/check_exe_pairing.py dist/OptiFlow.exe
-
-      - name: Check the start-with-Windows task
-        shell: powershell
-        run: .\windows\check-startup-task.ps1 -Exe dist\OptiFlow.exe
-
-      - name: Package Windows release bundle
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: "pip" }
+      - name: Install dependencies + PyInstaller
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build the server
+        run: python windows/checks/step.py pyinstaller optiflow.spec --clean --noconfirm
+      - name: Build the app window
+        run: python windows/checks/step.py dotnet build windows/app -c Release
+      - name: Get Microsoft's WebView2 installer
         shell: pwsh
         run: |
-          $label = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.version_label }}" }
-          if (-not $label) { $label = "build" }
-          $bundle = "release_bundle"
-          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
-          Copy-Item "dist\OptiFlow.exe" "$bundle\OptiFlow.exe"
-          Copy-Item "config.yaml" "$bundle\config.yaml"
-          if (Test-Path "RUN-WINDOWS-EXE.txt") { Copy-Item "RUN-WINDOWS-EXE.txt" "$bundle\RUN-WINDOWS-EXE.txt" }
-          if (Test-Path "SETUP-SHOP-COMPUTERS.md") { Copy-Item "SETUP-SHOP-COMPUTERS.md" "$bundle\SETUP-SHOP-COMPUTERS.md" }
-          # one way to start, on every computer: whether it is the main computer or a shop
-          # computer is chosen on the first-start screen and kept in config.yaml
-          Set-Content "$bundle\start.bat" "@echo off`r`ntitle Silvan Eye World`r`ncd /d `"%~dp0`"`r`nOptiFlow.exe --port 8001`r`n"
-          Copy-Item "windows\register-startup.bat", "windows\register-startup.ps1" $bundle
-          $zipName = "OptiFlow-Windows-$label.zip"
-          Compress-Archive -Path "$bundle\*" -DestinationPath $zipName -Force
-          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $file = "build\MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $file
+          $signed = Get-AuthenticodeSignature $file
+          if ($signed.Status -ne "Valid" -or $signed.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            throw "The WebView2 installer is not signed by Microsoft: $($signed.Status)"
+          }
+      - name: Build the setup file
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.${{ github.run_number }}" }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          python windows/checks/step.py $iscc "/DAppVersion=$version" windows\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with: { name: setup, path: release/*.exe, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: server, path: dist/OptiFlow, include-hidden-files: true, retention-days: 1 }
 
-      - name: Upload Windows EXE bundle artifact
+  check-pairing:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install httpx==0.28.1
+      - uses: actions/download-artifact@v4
+        with: { name: server, path: server }
+      - name: Pair two copies of the built program
+        run: python windows/checks/step.py python scripts/check_exe_pairing.py server/OptiFlow.exe
+
+  check-setup:
+    needs: build
+    runs-on: windows-latest
+    env: { CHECK_OUT: check-output }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install httpx==0.28.1
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: setup }
+      - uses: actions/download-artifact@v4
+        with: { name: server, path: server }
+      - name: Get the last version that came as a zip
+        run: curl.exe -fsSL -o earlier.zip https://github.com/${{ github.repository }}/releases/download/v2.23.0/OptiFlow-Windows-v2.23.0.zip
+      - name: Install, bring data along, update, remove, pair
+        shell: pwsh
+        run: python windows/checks/check_setup.py (Get-Item setup\*.exe).FullName earlier.zip server\OptiFlow.exe
+      - if: always()
         uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ZIP_NAME }}
-          path: ${{ env.ZIP_NAME }}
+        with: { name: check-setup-output, path: check-output }
 
-      - name: Publish GitHub Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  check-app:
+    needs: build
+    runs-on: windows-latest
+    env: { CHECK_OUT: check-output }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install httpx==0.28.1 pywinauto pillow websocket-client
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: setup }
+      - name: Use the app window
+        shell: pwsh
+        run: python windows/checks/check_app.py (Get-Item setup\*.exe).FullName
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: check-app-output, path: check-output }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [selftest, build, check-pairing, check-setup, check-app]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: setup, path: setup }
+      - uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.ZIP_NAME }}
+          files: setup/*.exe
           generate_release_notes: true

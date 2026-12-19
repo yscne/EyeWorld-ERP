@@ -2,13 +2,16 @@
 computer, pair a second as a shop computer, and make sure the shop copy comes
 back by itself and syncs. Used before a release is published.
 
-    python scripts/check_exe_pairing.py dist/OptiFlow.exe
+    python scripts/check_exe_pairing.py dist/OptiFlow/OptiFlow.exe
+
+It also runs against the source, on any computer:
+
+    python scripts/check_exe_pairing.py run_optiflow.py
 """
 from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,18 +22,22 @@ import httpx
 
 MAIN, SHOP = 8066, 8067
 ADMIN = {"username": "admin", "password": "OptiFlow#Admin1"}     # a new install's starting password
+_started: list[subprocess.Popen] = []
 
 
 def url(port: int) -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def start(exe: Path, folder: Path, port: int) -> subprocess.Popen:
+def start(exe: Path, folder: Path, port: int) -> None:
+    """One computer: the program run the way the Windows setup runs it, with a folder of its own."""
     folder.mkdir()
-    program = shutil.copy2(exe, folder / exe.name)
+    program = [sys.executable, str(exe)] if exe.suffix == ".py" else [str(exe)]
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPTIFLOW")}
-    return subprocess.Popen([str(program), "--host", "127.0.0.1", "--port", str(port), "--no-browser"], cwd=folder, env=env,
-                            stdin=subprocess.DEVNULL, stdout=open(folder / "log.txt", "w"), stderr=subprocess.STDOUT)
+    p = subprocess.Popen([*program, "--supervise", "--home", str(folder), "--host", "127.0.0.1", "--port", str(port),
+                          "--no-browser"], cwd=folder, env=env,
+                         stdin=subprocess.DEVNULL, stdout=open(folder / "log.txt", "w"), stderr=subprocess.STDOUT)
+    _started.append(p)
 
 
 def until(what: str, check, seconds: int = 120):
@@ -58,6 +65,12 @@ def signed_in(port: int) -> httpx.Client:
     return c
 
 
+def shop_is_back(folder: Path) -> bool:
+    """Its new database is opened only by the restarted program, which renames the download into place."""
+    data = folder / "data"
+    return (data / "optiflow_shop.db").exists() and not (data / "optiflow_shop.db.pending").exists() and mode(SHOP) == "shop"
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     work = Path(tempfile.mkdtemp(prefix="optiflow-pairing-"))
@@ -68,11 +81,11 @@ def main() -> None:
         hq = signed_in(MAIN)
         code = re.search(r"code=(\w+)", hq.post("/sync/pair-code/2").headers["location"])[1]
 
-        first = start(exe, work / "shop", SHOP)
+        start(exe, work / "shop", SHOP)
         until("shop computer starts", lambda: mode(SHOP) == "hq")
         httpx.post(url(SHOP) + "/setup/shop", data={"address": url(MAIN), "code": code}, timeout=180)
-        first.wait(60)          # it already calls itself a shop in its last second
-        until("shop computer restarts by itself after pairing", lambda: mode(SHOP) == "shop")
+        # it already calls itself a shop in its last second, so wait for the restarted one to answer as paired
+        until("shop computer restarts by itself after pairing", lambda: shop_is_back(work / "shop"))
         shop = signed_in(SHOP)
         until("shop computer is online", lambda: shop.get("/sync/status").json()["online"])
 
@@ -83,23 +96,18 @@ def main() -> None:
         until("the shop's customer reaches the main computer",
               lambda: "Pairing Check" in hq.get("/customers", params={"q": "Pairing Check"}).text.split("<tbody", 1)[-1])
     except BaseException:
-        for log in work.glob("*/log.txt"):
+        for log in [*work.glob("*/log.txt"), *work.glob("*/logs/*.log")]:
             print(f"--- {log}\n" + log.read_text(errors="replace")[-3000:], flush=True)
         raise
     finally:
-        stop(exe)
+        stop()
 
 
-def stop(exe: Path) -> None:
-    """The shop copy restarted itself, so close by port, not by the process started here."""
-    if os.name == "nt":
-        if os.environ.get("CI"):           # by name would also close a real OptiFlow on somebody's computer
-            subprocess.run(["taskkill", "/F", "/IM", exe.name], capture_output=True)
-        return
-    for port in (MAIN, SHOP):
-        pids = subprocess.run(["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True)
-        for pid in pids.stdout.split():
-            os.kill(int(pid), 15)
+def stop() -> None:
+    """Each server closes with the process that looks after it."""
+    for p in _started:
+        p.kill()
+        p.wait(15)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,110 @@
+<Window x:Class="SilvanEyeWorld.ShellWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Silvan Eye World" Width="1280" Height="820" MinWidth="480" MinHeight="360"
+        WindowStartupLocation="CenterScreen" Background="#F4F6F9" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style x:Key="BarButton" TargetType="Button">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinWidth" Value="34"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#2C5377"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Icon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style x:Key="CloseButton" TargetType="Button">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="Transparent" CornerRadius="3" Width="20" Height="20">
+              <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#40808080"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="TabItem" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="#D5E0EA"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+      <Setter Property="ToolTip" Value="{Binding Title}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <EventSetter Event="MouseUp" Handler="TabMouseUp"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="B" Background="#1D4163" CornerRadius="6,6,0,0" Margin="1,0" Padding="10,0,4,0" Height="32">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource CloseButton}" Click="CloseTabClick"
+                        Foreground="{TemplateBinding Foreground}" AutomationProperties.Name="Close tab"/>
+                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12.5"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#2C5377"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="B" Property="Background" Value="#F4F6F9"/>
+                <Setter Property="Foreground" Value="#0F2D4A"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#0F2D4A" Padding="4,4,4,0">
+      <DockPanel LastChildFill="True">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" Margin="0,0,4,4">
+          <Button x:Name="BackButton" Style="{StaticResource BarButton}" Click="BackClick" ToolTip="Back" AutomationProperties.Name="Back">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE72B;"/></Button>
+          <Button Style="{StaticResource BarButton}" Click="ReloadClick" ToolTip="Reload (F5)" AutomationProperties.Name="Reload">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/></Button>
+        </StackPanel>
+        <Button x:Name="NewWindowButton" DockPanel.Dock="Right" Style="{StaticResource BarButton}" Margin="6,0,2,4" Click="NewWindowClick"
+                Content="New window" ToolTip="Open a window with its own sign-in (Ctrl+N)" AutomationProperties.Name="New window"/>
+        <Grid x:Name="Strip" SizeChanged="StripSizeChanged">
+          <StackPanel Orientation="Horizontal">
+            <ListBox x:Name="TabList" Background="Transparent" BorderThickness="0" Padding="0" SelectionChanged="TabSelected"
+                     ItemContainerStyle="{StaticResource TabItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled" VerticalAlignment="Bottom" AutomationProperties.Name="Tabs">
+              <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            </ListBox>
+            <Button Style="{StaticResource BarButton}" Margin="4,0,0,4" Click="NewTabClick" ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab">
+              <TextBlock Style="{StaticResource Icon}" Text="&#xE710;"/></Button>
+          </StackPanel>
+        </Grid>
+      </DockPanel>
+    </Border>
+    <Grid>
+      <Grid x:Name="Pages"/>
+      <StackPanel x:Name="Waiting" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
+        <TextBlock x:Name="WaitingTitle" Text="Starting Silvan Eye World…" FontSize="20" Foreground="#0F2D4A" TextAlignment="Center"/>
+        <TextBlock x:Name="WaitingText" Margin="0,12,0,0" TextWrapping="Wrap" TextAlignment="Center" Foreground="#44576B"/>
+        <Button x:Name="StartButton" Content="Start it" Margin="0,18,0,0" Padding="22,7" HorizontalAlignment="Center"
+                Click="StartClick" Visibility="Collapsed"/>
+      </StackPanel>
+    </Grid>
+  </DockPanel>
+</Window>

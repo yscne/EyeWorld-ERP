@@ -119,6 +119,22 @@
     document.addEventListener('DOMContentLoaded', injectPageDesc);
   } else { injectPageDesc(); }
 
+  /* -------------------------------------- page name on the browser tab */
+  /* Every page starts with the company name as its title, so open tabs all
+     look alike: put the page heading in front, without its badges.        */
+  function nameTab() {
+    const h1 = document.querySelector('h1.page-title') || document.querySelector('main h1, h1');
+    if (!h1) return;
+    const copy = h1.cloneNode(true);
+    copy.querySelectorAll('span, small, svg, a, button, form, select, input, div').forEach(function (n) { n.remove(); });
+    const name = (copy.textContent.trim() || h1.textContent.trim()).replace(/\s+/g, ' ');
+    const company = document.title.trim();
+    if (name && name !== company) document.title = name + (company ? ' \u00b7 ' + company : '');
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', nameTab);
+  } else { nameTab(); }
+
   /* ------------------------------------- responsive sidebar drawer ---- */
   /* ≤900px the sidebar becomes an off-canvas drawer: hamburger toggles it,
      backdrop/Escape/link-tap closes it. CSS owns the layout; this only
