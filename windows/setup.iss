@@ -224,8 +224,8 @@ begin
     if not Server('--carry-over "' + OldFolder + '"', Text) then
     begin
       Background('StartOld', '', Text);
-      Problem('The data of the earlier version could not be brought over:' + #13#10 + ReadText(Home + '\logs\setup-result.txt') +
-        #13#10#13#10 + 'Nothing in the earlier version was changed and you can keep using it. Run this setup again to try again.');
+      Problem('The data of the earlier version could not be brought over:' + #13#10 + ReadText(Home + '\logs\setup-result.txt') + #13#10#13#10 +
+        'Nothing in the earlier version was changed and you can keep using it. Run this setup again to try again.');
       Exit;
     end;
   WizardForm.StatusLabel.Caption := 'Starting Silvan Eye World...';
