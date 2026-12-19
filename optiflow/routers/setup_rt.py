@@ -51,6 +51,13 @@ def setup_page(request: Request):
     return _page(request)
 
 
+@router.get("/setup/main")
+@router.get("/setup/shop")
+def setup_reopened():
+    """These addresses stay in the address bar after the buttons are pressed; reloading starts over."""
+    return RedirectResponse("/setup", status_code=303)
+
+
 @router.post("/setup/main")
 def setup_main(request: Request):
     global _needed

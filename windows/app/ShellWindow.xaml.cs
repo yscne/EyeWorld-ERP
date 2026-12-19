@@ -195,12 +195,18 @@ namespace SilvanEyeWorld
 
         async void Arrived(BrowserTab tab, CoreWebView2NavigationCompletedEventArgs e)
         {
+            bool returning = tab.Returning;
+            tab.Returning = false;
+            // some pages only show after a button was pressed and cannot be opened by their address
+            if (returning && e.HttpStatusCode == 405) { tab.Core.Navigate(Server.Home.AbsoluteUri); return; }
             if (e.IsSuccess) { tab.LastGood = tab.Core.Source; return; }
             // A download also ends here, so ask the server itself before deciding that it is down.
             if (!Server.IsHere(tab.Going) || await Server.IsUp()) return;
             await ServerAnswers();
             // Back to the last good page, not a repeat of what failed: that could save something twice.
-            if (!_closed && _tabs.Contains(tab)) tab.Core.Navigate(tab.LastGood ?? Server.Home.AbsoluteUri);
+            if (_closed || !_tabs.Contains(tab)) return;
+            tab.Returning = true;
+            tab.Core.Navigate(tab.LastGood ?? Server.Home.AbsoluteUri);
         }
 
         async void AsksForWindow(CoreWebView2NewWindowRequestedEventArgs e)

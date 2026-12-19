@@ -127,7 +127,8 @@ def create_app() -> FastAPI:
         # a brand-new install asks first whether it is the main computer or a shop computer
         p = request.url.path
         if not p.startswith(("/setup", "/static", "/healthz", "/sync/")) and setup_rt.setup_needed():
-            return RedirectResponse("/setup", status_code=307)
+            # 303: signing in from a page that was already open must open the question, not post to it
+            return RedirectResponse("/setup", status_code=303)
         return await call_next(request)
 
     @app.middleware("http")

@@ -146,6 +146,8 @@ def body() -> None:
     setup(SETUP)
     until("a new computer answers", health)
     check(httpx.get(URL + "/", timeout=30, follow_redirects=True).url.path == "/setup", "a new computer asks what it is")
+    r = httpx.post(URL + "/login", data={"username": "admin", "password": "x"}, timeout=30, follow_redirects=True)
+    check((r.status_code, r.url.path) == (200, "/setup"), "also when somebody signs in from a page left open", f"{r.status_code} {r.url}")
     pair_as_shop()
 
 

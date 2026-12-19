@@ -15,6 +15,9 @@ namespace SilvanEyeWorld
         public string Going { get; set; }
         public string LastGood { get; set; }
 
+        /// <summary>Going back to LastGood after the server was away.</summary>
+        public bool Returning { get; set; }
+
         public string Title
         {
             get => _title;
