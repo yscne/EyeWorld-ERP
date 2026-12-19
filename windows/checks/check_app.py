@@ -17,7 +17,7 @@ import websocket
 from PIL import ImageGrab
 from pywinauto import Desktop, keyboard, mouse
 
-from common import ADMIN, APP, OUT, URL, check, health, main, ok, ps, setup, until, visible_windows
+from common import ADMIN, APP, OUT, URL, check, health, main, ok, ps, setup, until, visible_windows, _note
 
 SETUP = Path(sys.argv[1]).resolve()
 DEBUG = 9222
@@ -94,14 +94,34 @@ def first_item() -> None:
     keyboard.send_keys("{DOWN}{ENTER}")
 
 
+def what_is_there() -> None:
+    """After a failure: what is on the screen, which programs run, and what Windows noted about a crash."""
+    said = []
+    for w in Desktop(backend="uia").windows():
+        try:
+            said.append(f"window {w.window_text()!r}: " + " | ".join(t.window_text() for t in w.descendants()[:60] if t.window_text())[:500])
+        except Exception as e:
+            said.append(repr(e))
+    said.append(ps("Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'SilvanEyeWorld.exe','OptiFlow.exe' -or ($_.Name -eq "
+                   "'msedgewebview2.exe' -and $_.CommandLine -notmatch '--type=') } | ForEach-Object { $_.Name + ' ' + $_.CommandLine } | Out-String -Width 900",
+                   expect=None)[:1500])
+    said.append(ps("Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2; StartTime=(Get-Date).AddMinutes(-15)} -MaxEvents 4 | "
+                   "ForEach-Object { $_.ProviderName + ': ' + $_.Message } | Out-String -Width 900", expect=None)[:1800])
+    _note("warning", "\n".join(said)[:3800])
+
+
 def body() -> None:
     setup(SETUP)
     until("server answers", health)
     httpx.post(URL + "/setup/main", timeout=60)
 
+    # two ways to turn the debugging port on: the variable may be ignored for a program run as administrator
     env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={DEBUG}")
+    ps("$k = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Force $k | Out-Null; "
+       f"Set-ItemProperty $k -Name SilvanEyeWorld.exe -Value '--remote-debugging-port={DEBUG}'")
     exe = str(APP / "SilvanEyeWorld.exe")
     subprocess.Popen([exe], env=env)
+    until("the app's window appears", lambda: windows(), 60)
     login = until("the app opens at the sign-in page", lambda: page("/login"))
     until("in a window of its own", lambda: len(windows()) == 1)
     shot("sign-in")
@@ -182,5 +202,7 @@ def body() -> None:
 
 try:
     main(body)
-finally:
-    shot("end")
+except SystemExit:
+    shot("failed")
+    what_is_there()
+    raise
