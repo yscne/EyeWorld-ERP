@@ -1664,8 +1664,24 @@ class StockCount(Base):
     lines_json: Mapped[str] = mapped_column(Text, default="[]")
     # lines: [{product_id, name, system_qty, counted_qty, unit_cost, variance}]
     variance_value: Mapped[float] = mapped_column(Float, default=0.0)
+    rack: Mapped[str] = mapped_column(String(20), default="")  # Verify Stock: the rack counted ("-": no rack); "": whole shop
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    posted_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ProductRack(Base):
+    """Where a product is kept in a shop. One row per shop and product (the
+    newest counts, should two computers each add one); blank: no rack."""
+    __tablename__ = "product_racks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, index=True)
+    rack: Mapped[str] = mapped_column(String(20), default="", index=True)
+    updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 # ------------------------------------------------------- pricing (7K)

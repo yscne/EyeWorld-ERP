@@ -1,0 +1,17 @@
+{# Every rack of the shop as a button: products, pieces, when it was last verified. #}
+<div class="rack-grid">
+{% for r in racks %}
+  <a class="rack-tile{{ ' none' if r.rack == no_rack }}" data-rack="{{ r.rack }}" href="/inventory/verify?shop={{ shop.id }}&amp;rack={{ r.rack|urlencode }}">
+    <b>{{ 'No rack yet' if r.rack == no_rack else r.rack }}</b>
+    <span>{{ r.products }} product{{ '' if r.products == 1 else 's' }} · {{ '%g'|format(r.units) }} pcs</span>
+    <span class="{{ 'go' if r.open }}">{{ 'Count in progress' if r.open else ('Verified ' ~ (r.last|dmy) if r.last else 'Never verified') }}</span>
+  </a>
+{% endfor %}
+</div>
+<style>
+.rack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+.rack-tile { display: flex; flex-direction: column; gap: 2px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-decoration: none; }
+.rack-tile:hover, .rack-tile:focus-visible { border-color: var(--accent); }
+.rack-tile b { font-size: 17px; } .rack-tile span { font-size: 12.5px; color: var(--muted); }
+.rack-tile .go { color: #9c5617; font-weight: 600; } .rack-tile.none { border-style: dashed; }
+</style>

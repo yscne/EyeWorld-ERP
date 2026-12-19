@@ -571,6 +571,9 @@ def count_view(cid: int, request: Request, user=Depends(auth.require_user),
     sc = db.get(StockCount, cid)
     if not sc:
         raise HTTPException(404)
+    if sc.rack:
+        from .racks_rt import verified_page
+        return verified_page(request, db, user, sc)
     lines = json.loads(sc.lines_json or "[]")
     if not lines and sc.status == "open":
         # prefill from system quantities for this shop
@@ -597,6 +600,8 @@ async def count_save(cid: int, request: Request, user=Depends(auth.require_user)
     sc = db.get(StockCount, cid)
     if not sc or sc.status != "open":
         raise HTTPException(400, "count not open")
+    if sc.rack:
+        raise HTTPException(400, "This is a rack count: continue it on Verify Stock.")
     require_shop(user, sc.shop_id)
     old = json.loads(sc.lines_json or "[]")
     if old:
@@ -648,8 +653,11 @@ def count_post(cid: int, user=Depends(auth.require_user),
         raise HTTPException(404)
     if sc.status != "open":
         raise HTTPException(400, "already posted")
+    if sc.rack:
+        raise HTTPException(400, "This is a rack count: finish it on Verify Stock.")
     require_shop(user, sc.shop_id)
-    result = phase7.post_stock_count(db, sc, user_id=user.id)
+    sc.posted_at, sc.posted_by = datetime.utcnow(), user.id
+    phase7.post_stock_count(db, sc, user_id=user.id)
     db.commit()
     return redirect(f"/counts/{sc.id}?posted=1")
 

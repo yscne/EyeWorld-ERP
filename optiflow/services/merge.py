@@ -64,6 +64,7 @@ LOGICAL_FK: dict[str, dict[str, str]] = {
     "purchase_orders": {"supplier_id": "suppliers"},
     "po_lines": {"po_id": "purchase_orders", "product_id": "products"},
     "stock_moves": {"product_id": "products"},
+    "product_racks": {"product_id": "products"},
     "prescriptions": {"customer_id": "customers", "patient_id": "patients", "exam_id": "eye_exams"},
     "eye_exams": {"customer_id": "customers", "patient_id": "patients"},
     "visits": {"customer_id": "customers", "patient_id": "patients", "exam_id": "eye_exams",

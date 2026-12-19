@@ -1,0 +1,50 @@
+{# Suggestions under a scan box. A scanner is not affected: it sends a whole code and Enter. #}
+<style>
+.sg-list { position: absolute; z-index: 60; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-hover); max-height: 340px; overflow-y: auto; min-width: 300px; max-width: calc(100vw - 32px); }
+.sg-list li { padding: 8px 10px; border-radius: 8px; cursor: pointer; } .sg-list li[aria-selected=true], .sg-list li:hover { background: var(--accent-soft); }
+.sg-list li span { display: block; font-size: 12px; color: var(--muted); } .sg-list .sg-none { cursor: default; color: var(--muted); background: none; }
+</style>
+<script>
+/* items(): products on offer; info(p): the small line; pick(p): chosen by click or Enter */
+function productSuggest(input, items, info, pick) {
+  const ul = document.createElement('ul'); ul.className = 'sg-list no-print'; ul.hidden = true; ul.id = input.id + 'List'; ul.setAttribute('role', 'listbox');
+  input.parentElement.style.position = 'relative'; input.after(ul);
+  for (const [k, v] of Object.entries({role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': ul.id, 'aria-expanded': 'false'})) input.setAttribute(k, v);
+  let found = [], at = -1;
+  const text = p => [p.name, p.sku, p.barcode, p.brand, p.model, p.colour].join(' ').toLowerCase();
+  function close() { ul.hidden = true; found = []; at = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+  function mark(i) {
+    at = i; [...ul.children].forEach((li, n) => li.setAttribute('aria-selected', n === at));
+    if (ul.children[at]) { ul.children[at].scrollIntoView({block: 'nearest'}); input.setAttribute('aria-activedescendant', ul.children[at].id); }
+  }
+  function take(p) { input.value = ''; close(); input.focus(); pick(p); }
+  function look() {
+    const said = input.value.trim().toLowerCase(), words = said.split(/\s+/);
+    if (said.length < 2) return close();
+    const named = p => p.name.toLowerCase().includes(said);
+    found = items().filter(p => { const t = text(p); return words.every(w => t.includes(w)); }).sort((a, b) => named(b) - named(a)).slice(0, 8);
+    at = -1; ul.replaceChildren(...found.map((p, n) => {
+      const li = document.createElement('li'), s = document.createElement('span');
+      li.id = ul.id + n; li.setAttribute('role', 'option'); li.textContent = p.name; s.textContent = info(p); li.append(s);
+      li.addEventListener('mousedown', e => { e.preventDefault(); take(p); });
+      return li;
+    }));
+    if (!found.length) { const li = document.createElement('li'); li.className = 'sg-none'; li.textContent = input.dataset.none || 'No product found'; ul.append(li); }
+    ul.hidden = false; input.setAttribute('aria-expanded', 'true');
+  }
+  input.addEventListener('input', look); input.addEventListener('blur', close);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') return close();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (found.length) { e.preventDefault(); mark((at + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length); }
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    const said = input.value.trim().toUpperCase();
+    if (found[at]) { e.preventDefault(); e.stopImmediatePropagation(); take(found[at]); }
+    else if (found.length && /[A-Z]/.test(said) && !found.some(p => p.sku.toUpperCase() === said)) {
+      e.preventDefault(); e.stopImmediatePropagation(); mark(0);        // a name, not a code: show which one, Enter again takes it
+    } else setTimeout(close);
+  });
+}
+</script>

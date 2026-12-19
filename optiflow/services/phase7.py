@@ -273,6 +273,8 @@ def post_stock_count(session: Session, count, user_id: int = 0) -> dict:
     total_var_value = 0.0
     with_session_moves = []
     for ln in lines:
+        if ln["counted_qty"] is None:       # not counted: left as it is
+            continue
         var = float(ln["counted_qty"]) - float(ln["system_qty"])
         if abs(var) < 1e-9:
             continue
@@ -283,7 +285,8 @@ def post_stock_count(session: Session, count, user_id: int = 0) -> dict:
                          qty=var, unit_cost=float(ln.get("unit_cost", prod.cost)),
                          reason="adjust", ref_type="stock_count", ref_id=count.id,
                          ref_uuid=count.uuid,
-                         note=f"Count {count.number}")
+                         note=f"Count {count.number}"
+                              + (f", rack {count.rack}" if (count.rack or "-") != "-" else ""))
         session.add(move)
         capture(session, move)
         total_var_value += var * float(ln.get("unit_cost", prod.cost))

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Rack Numbers {% include "_shop_pick.html" %}</h1>
+<div class="card rk-tools">
+  <div class="field"><label for="rackTo">Rack number</label>
+    <input id="rackTo" list="rackNames" maxlength="20" placeholder="e.g. A1" autocomplete="off" autofocus></div>
+  <div class="field"><label for="scanTo">Add products to this rack</label>
+    <input id="scanTo" placeholder="Scan a barcode, or type a name" autocomplete="off"></div>
+  <button type="button" class="btn primary" id="setBtn" disabled>Put ticked products in this rack</button>
+  <button type="button" class="btn secondary" id="clearBtn" disabled>Take out of rack</button>
+  <a class="btn secondary" href="/inventory/verify?shop={{ shop.id }}">Verify stock</a>
+  <datalist id="rackNames">{% for r in racks if r.rack != no_rack %}<option value="{{ r.rack }}">{% endfor %}</datalist>
+</div>
+<div id="msg" class="vs-msg" role="status" hidden></div>
+<div class="card">
+  <div class="rk-tools">
+    <div class="field"><label for="find">Find</label><input id="find" type="search" placeholder="Name, code, brand, model or rack" autocomplete="off"></div>
+    <div class="field"><label for="which">Show</label><select id="which"><option value="stock">In stock</option><option value="none">In stock, no rack</option><option value="all">All products</option></select></div>
+    <span class="muted" id="shown"></span>
+  </div>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th><input type="checkbox" id="all" aria-label="Tick every product shown"></th><th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th><th>Model</th><th>Colour</th><th>Size</th><th class="num">Stock</th><th>Rack</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <button type="button" class="btn secondary mt" id="more" hidden>Show more</button>
+</div>
+<style>
+.rk-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; } .rk-tools .field { margin: 0; }
+#rackTo { font-size: 18px; font-weight: 700; width: 150px; text-transform: uppercase; } #rackTo::placeholder { text-transform: none; font-weight: 400; } #scanTo, #find { width: 270px; max-width: 100%; }
+.vs-msg { padding: 9px 12px; border-radius: 10px; margin-bottom: 12px; background: #eaf6ef; color: #1f6a47; } .vs-msg.bad { background: #fdecec; color: #8c2626; }
+#rows tr.hit td { background: var(--accent-soft); }
+</style>
+{% include "_product_suggest.html" %}
+<script>
+(() => {
+const $ = id => document.getElementById(id), SHOP = {{ shop.id }}, P = {{ rows|tojson }}, STEP = 200;
+const byId = new Map(P.map(p => [p.product_id, p])), picked = new Set();
+let limit = STEP, hit = 0, list = [];
+$('shopSel').addEventListener('change', e => { location.href = '/inventory/racks?shop=' + e.target.value; });
+function say(t, bad) { $('msg').hidden = false; $('msg').className = 'vs-msg' + (bad ? ' bad' : ''); $('msg').textContent = t; }
+function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
+function draw() {
+  const words = $('find').value.toLowerCase().split(/\s+/).filter(Boolean), which = $('which').value;
+  list = P.filter(p => (which === 'all' || (p.system_qty && (which === 'stock' || !p.rack)) || p.product_id === hit) && words.every(w =>
+    [p.name, p.sku, p.barcode, p.brand, p.category, p.model, p.colour, p.rack].join(' ').toLowerCase().includes(w)));
+  const said = words.join(' '), named = p => p.name.toLowerCase().includes(said);
+  if (said) list.sort((a, b) => named(b) - named(a));      // "frame 24" also matches a barcode ending in 24: names first
+  if (hit) list.sort((a, b) => (b.product_id === hit) - (a.product_id === hit));
+  $('rows').replaceChildren(...list.slice(0, limit).map(p => {
+    const tr = el('tr', null, p.product_id === hit ? 'hit' : ''), c = el('input'), td = el('td'), nm = el('td', p.name);
+    c.type = 'checkbox'; c.checked = picked.has(p.product_id); c.setAttribute('aria-label', 'Tick ' + p.name);
+    c.onchange = () => { c.checked ? picked.add(p.product_id) : picked.delete(p.product_id); state(); };
+    td.append(c); nm.append(el('br'), el('span', p.sku, 'mono muted small'));
+    tr.append(td, el('td', p.barcode || '—', 'mono'), nm);
+    for (const k of ['brand', 'category', 'model', 'colour', 'size']) tr.append(el('td', p[k] || '—'));
+    const r = el('td'); r.append(el('b', p.rack || '—')); tr.append(el('td', p.system_qty, 'num'), r);
+    return tr;
+  }));
+  $('more').hidden = list.length <= limit; state();
+}
+function state() {
+  $('setBtn').disabled = $('clearBtn').disabled = !picked.size;
+  $('setBtn').textContent = picked.size ? 'Put ' + picked.size + ' ticked in this rack' : 'Put ticked products in this rack';
+  $('all').checked = list.length > 0 && list.every(p => picked.has(p.product_id));
+  $('shown').textContent = list.length + ' product' + (list.length === 1 ? '' : 's');
+}
+async function put(ids, rack) {
+  const f = new FormData(); f.append('shop_id', SHOP); f.append('rack', rack); f.append('ids', JSON.stringify(ids));
+  const r = await fetch('/inventory/racks/set', {method: 'POST', body: f});
+  if (!r.ok) throw new Error(r.status === 400 ? 'A rack number is letters and digits, for example A1 or 12.' : 'Not saved. Check the connection and try again.');
+  const d = await r.json(); ids.forEach(i => { if (byId.has(i)) byId.get(i).rack = d.rack; }); return d.rack;
+}
+async function bulk(rack) {
+  try {
+    const n = picked.size, to = await put([...picked], rack); picked.clear(); draw();
+    say(n + ' product' + (n === 1 ? '' : 's') + (to ? ' now in rack ' + to + '.' : ' taken out of their rack.'));
+  } catch (e) { say(e.message, true); }
+}
+function rackTyped() { const r = $('rackTo').value.trim(); if (!r) { say('Type the rack number first.', true); $('rackTo').focus(); } return r; }
+$('setBtn').onclick = () => { const r = rackTyped(); if (r) bulk(r); };
+$('clearBtn').onclick = async () => { if (await OF.confirm(picked.size + ' ticked product(s) will have no rack.', {title: 'Take out of rack?'})) bulk(''); };
+$('rackTo').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (rackTyped()) $('scanTo').focus(); } });
+let queue = Promise.resolve();
+productSuggest($('scanTo'), () => P, p => [p.barcode || p.sku, p.model, p.colour, p.rack ? 'now in rack ' + p.rack : 'no rack yet'].filter(Boolean).join(' · '), p => go(p.barcode || p.sku));
+$('scanTo').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); const code = e.target.value.trim(); e.target.value = '';
+  if (code) go(code);
+});
+function go(code) {
+  const rack = rackTyped(); if (!rack) return;
+  queue = queue.then(async () => {
+    try {
+      const r = await fetch('/inventory/verify/find?shop=' + SHOP + '&code=' + encodeURIComponent(code));
+      if (!r.ok) throw new Error('Could not look up ' + code + '. Scan it again.');
+      const x = (await r.json()).line; if (!x) throw new Error('No product has the code ' + code + '.');
+      const from = x.rack, to = await put([x.product_id], rack); hit = x.product_id; draw();
+      say(x.name + (from === to ? ' is already in rack ' + to + '.' : ' put in rack ' + to + (from ? ', moved from ' + from : '') + '.'));
+    } catch (err) { say(err.message, true); }
+  });
+}
+$('find').addEventListener('input', () => { limit = STEP; hit = 0; draw(); }); $('which').addEventListener('change', () => { limit = STEP; hit = 0; draw(); });
+$('all').addEventListener('change', e => { list.forEach(p => e.target.checked ? picked.add(p.product_id) : picked.delete(p.product_id)); draw(); });
+$('more').onclick = () => { limit += STEP; draw(); };
+draw();
+})();
+</script>
+{% endblock %}

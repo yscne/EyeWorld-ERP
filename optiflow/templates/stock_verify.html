@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block content %}
+{% set rack_name = 'Products without a rack' if rack == no_rack else 'Rack ' ~ rack %}
+<h1 class="page-title">Verify Stock {% include "_shop_pick.html" %}</h1>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if recheck %}<div class="alert error">Not finished: the stock of {{ recheck }} product{{ '' if recheck == 1 else 's' }} changed while you were counting (a sale or a delivery). Check the marked lines against the shelf, then finish again.</div>
+{% elif saved %}<div class="alert ok">Saved. You can continue this count later; stock has not been changed yet.</div>{% endif %}
+
+<form class="card no-print vs-open" method="get" action="/inventory/verify" id="rackForm">
+  <input type="hidden" name="shop" value="{{ shop.id }}" id="rackShop">
+  <div class="field"><label for="rackBox">Rack number</label>
+    <input id="rackBox" name="rack" value="{{ '' if rack == no_rack else rack }}" list="rackNames" placeholder="e.g. A1" maxlength="20" autocomplete="off" required{% if not sheet %} autofocus{% endif %}></div>
+  <button class="btn primary">Show products</button>
+  {% if rack %}<a class="btn secondary" href="/inventory/verify?shop={{ shop.id }}">All racks</a>{% endif %}
+  <a class="btn secondary" href="/inventory/racks?shop={{ shop.id }}">Set rack numbers</a>
+  <datalist id="rackNames">{% for r in racks if r.rack != no_rack %}<option value="{{ r.rack }}">{% endfor %}</datalist>
+</form>
+
+{% if not rack %}
+<div class="card">
+  {% if racks %}<h3 class="mb0">Racks in {{ shop.name }}</h3><p class="muted small">Pick a rack, or type its number above.</p>{% include "_rack_list.html" %}
+  {% else %}<p class="empty">No products are in stock in {{ shop.name }} and no racks are set.</p>{% endif %}
+  {% if racks and racks|length == 1 and racks[0].rack == no_rack %}<p class="muted">No product has a rack number in this shop yet. <a href="/inventory/racks?shop={{ shop.id }}">Give products their racks</a> first.</p>{% endif %}
+</div>
+{% else %}
+<div class="card">
+  <div class="vs-head"><h3>{{ rack_name }} <span class="sub">· {{ shop.name }}</span>
+    {% if open %}<span class="badge warn">count in progress · {{ open.number }}</span>{% endif %}</h3>
+    <div class="vs-sum" aria-live="polite">
+      <span>Counted <b id="sDone"></b></span><span>Current <b id="sSys"></b></span><span>Physical <b id="sPhy"></b></span>
+      <span class="vs-short">Short <b id="sShort"></b></span><span class="vs-extra">Extra <b id="sExtra"></b></span></div></div>
+  <div class="vs-tools no-print">
+    <div class="field"><label for="scanBox">Scan or pick a product: adds 1 to its physical stock</label>
+      <input id="scanBox" data-none="Not in this rack. For a full barcode, press Enter to look it up." autocomplete="off" placeholder="Scan a barcode, or type a name"{% if sheet %} autofocus{% endif %}></div>
+    <div class="field"><label for="showSel">Show</label>
+      <select id="showSel"><option value="all">All products</option><option value="left">Not counted yet</option><option value="diff">Only differences</option></select></div>
+    <button type="button" class="btn secondary" id="fillSame" title="For the lines still empty">Rest are correct</button>
+    <button type="button" class="btn secondary" id="fillZero" title="For the lines still empty">Rest are 0</button>
+    <button type="button" class="btn secondary" onclick="window.print()">Print sheet</button>
+  </div>
+  <div id="scanMsg" class="vs-msg no-print" role="status" hidden></div>
+  <div class="tbl-wrap"><table class="tbl vs-tbl"><thead><tr><th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th><th>Model</th><th>Colour</th><th>Size</th><th class="num">MRP</th><th class="num">Current stock</th><th class="num">Physical stock</th><th class="num">Difference</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <p class="empty" id="noRows" hidden></p>
+  <form method="post" action="/inventory/verify" id="saveForm" class="actions mt no-print">
+    <input type="hidden" name="shop_id" value="{{ shop.id }}"><input type="hidden" name="rack" value="{{ rack }}">
+    <input type="hidden" name="lines" id="linesField"><input type="hidden" name="finish" id="finishField" value="0">
+    <button type="button" class="btn primary" id="finishBtn">Finish and correct stock</button>
+    <button class="btn secondary" id="saveBtn">Save and continue later</button>
+    <span class="muted small">Lines left empty are not changed.</span>
+  </form>
+</div>
+{% endif %}
+{% include "_verify_css.html" %}
+<style>
+.vs-open, .vs-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.vs-open .field, .vs-tools .field { margin: 0; } .vs-tools { margin: 12px 0; }
+#rackBox { font-size: 18px; font-weight: 700; width: 170px; text-transform: uppercase; }
+#scanBox { width: 330px; max-width: 100%; }
+.vs-head { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; align-items: center; } .vs-head h3 { margin: 0; }
+.vs-sum { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; } .vs-sum b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.vs-msg { padding: 9px 12px; border-radius: 10px; margin-bottom: 10px; background: #eaf6ef; color: #1f6a47; } .vs-msg.bad { background: #fdecec; color: #8c2626; } .vs-msg .btn { margin-left: 10px; }
+#rackBox::placeholder { text-transform: none; font-weight: 400; }
+.vs-tbl input { width: 80px; min-width: 0; padding: 8px; text-align: right; font-weight: 600; } .vs-tbl .note { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.vs-tbl tr.hit td { background: var(--accent-soft); } .vs-tbl tr.again td { background: #fdecec; } .vs-tbl .df { font-weight: 700; }
+@media print { @page { size: A4 landscape; } .shop-pick { display: none; } .vs-tbl input { border: 0; border-bottom: 1px solid #777; border-radius: 0; background: none; } .card { page-break-inside: auto !important; } .vs-tbl tr { display: table-row !important; } }
+</style>
+{% include "_product_suggest.html" %}
+<script>
+(() => {
+const $ = id => document.getElementById(id), SHOP = {{ shop.id }}, RACK = {{ rack|tojson }}, NO_RACK = {{ no_rack|tojson }};
+let dirty = false, leaving = false;
+/* What was typed is kept in this tab until the server has it: turning a phone reloads the page. */
+const KEEP = 'verify:' + SHOP + ':' + RACK;
+function keep(sent) { try { sessionStorage.setItem(KEEP, JSON.stringify({sent, q: lines.map(l => [l.x.product_id, l.inp.value, l.x.system_qty])})); } catch (e) {} }
+function restore() {
+  let k; try { k = JSON.parse(sessionStorage.getItem(KEEP)); } catch (e) {}
+  if (!k) return;
+  if (k.sent && {{ saved|tojson }}) { sessionStorage.removeItem(KEEP); return; }
+  for (const [id, q, sys] of k.q) {
+    const ln = lines.find(l => l.x.product_id === id); if (!ln || ln.inp.value === q) continue;
+    ln.inp.value = q; dirty = true;
+    if (q !== '' && sys !== ln.x.system_qty) { ln.tr.classList.add('again'); note(ln.sys, 'changed, count again'); }
+  }
+}
+addEventListener('beforeunload', e => { if (dirty && !leaving && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); e.returnValue = ''; } });
+$('shopSel').addEventListener('change', e => { location.href = '/inventory/verify?shop=' + e.target.value; });
+if (!RACK) return;
+
+const num = v => String(Math.round(v * 100) / 100), key = c => String(c || '').trim().toUpperCase();
+const lines = [], body = $('rows');
+function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
+function note(td, text) { if (text) td.append(el('span', text, 'note')); }
+function add(x) {
+  const tr = el('tr', null, x.recheck ? 'again' : ''), nm = el('td', x.name, 'nm'), sys = el('td', num(x.system_qty), 'num');
+  note(nm, x.sku);
+  if (x.recheck) note(sys, 'changed, count again');
+  if (x.away) note(sys, num(x.away) + ' more on the way to another shop');
+  if (x.held) note(sys, num(x.held) + ' held for orders');
+  const inp = el('input'); Object.assign(inp, {type: 'number', min: 0, step: 'any', inputMode: 'decimal', value: x.counted_qty == null ? '' : num(x.counted_qty)});
+  inp.setAttribute('aria-label', 'Physical stock of ' + x.name);
+  const phy = el('td', null, 'num'), dif = el('td', '', 'num df'); phy.append(inp);
+  tr.append(el('td', x.barcode || '—', 'mono'), nm);
+  for (const k of ['brand', 'category', 'model', 'colour', 'size']) tr.append(el('td', x[k] || '—'));
+  tr.append(el('td', x.price.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}), 'num'), sys, phy, dif);
+  const ln = {x, tr, inp, dif, sys}; lines.push(ln); body.append(tr);
+  inp.addEventListener('input', () => { dirty = true; total(); });
+  inp.addEventListener('wheel', () => inp.blur());
+  inp.addEventListener('keydown', e => {
+    if (!['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const seen = lines.filter(l => !l.tr.hidden), to = seen[seen.indexOf(ln) + (e.key === 'ArrowUp' ? -1 : 1)];
+    if (to) { to.inp.focus(); to.inp.select(); }
+  });
+  return ln;
+}
+const value = ln => ln.inp.value === '' ? null : parseFloat(ln.inp.value);
+function total() {
+  let done = 0, sys = 0, phy = 0, short = 0, extra = 0;
+  for (const ln of lines) {
+    const v = value(ln), d = v == null ? null : Math.round((v - ln.x.system_qty) * 100) / 100;
+    sys += ln.x.system_qty;
+    if (d != null) { done++; phy += v; if (d < 0) short -= d; else extra += d; }
+    ln.dif.textContent = d == null ? '—' : (d > 0 ? '+' : '') + num(d);
+    ln.dif.className = 'num df ' + (d < 0 ? 'vs-short' : d > 0 ? 'vs-extra' : d == null ? 'blank' : '');
+  }
+  $('sDone').textContent = done + ' of ' + lines.length;
+  $('sSys').textContent = num(sys); $('sPhy').textContent = num(phy); $('sShort').textContent = num(short); $('sExtra').textContent = num(extra);
+  if (dirty) keep(false);
+  return {done, short, extra};
+}
+function filter() {
+  const how = $('showSel').value; let seen = 0;
+  for (const ln of lines) {
+    const v = value(ln), hide = how === 'left' ? v != null : how === 'diff' ? v == null || v === ln.x.system_qty : false;
+    ln.tr.hidden = hide; ln.tr.style.display = hide ? 'none' : ''; if (!hide) seen++;
+  }
+  $('noRows').hidden = seen > 0;
+  $('noRows').textContent = lines.length ? (how === 'left' ? 'Everything is counted.' : 'No differences so far.') : 'No products are kept here. Scan one to put it in this rack, or use "Set rack numbers".';
+}
+$('showSel').addEventListener('change', filter);
+function fill(same) { for (const ln of lines) if (value(ln) == null) { ln.inp.value = same ? num(Math.max(0, ln.x.system_qty)) : '0'; dirty = true; } total(); filter(); }
+$('fillSame').onclick = () => fill(true); $('fillZero').onclick = () => fill(false);
+
+/* scanning: one scan is one piece */
+const msg = $('scanMsg');
+function say(text, bad, button) { msg.hidden = false; msg.className = 'vs-msg no-print' + (bad ? ' bad' : ''); msg.textContent = text; if (button) msg.append(button); }
+function count(ln) {
+  ln.inp.value = num((value(ln) || 0) + 1); dirty = true; total(); filter();
+  ln.tr.hidden = false; ln.tr.style.display = '';
+  lines.forEach(l => l.tr.classList.toggle('hit', l === ln)); ln.tr.scrollIntoView({block: 'nearest'});
+  say(ln.x.name + ': ' + ln.inp.value + ' counted');
+}
+let queue = Promise.resolve();
+async function scan(code) {
+  const here = lines.find(l => l.x.codes.some(c => key(c) === key(code)));
+  if (here) return count(here);
+  let x;
+  try {
+    const r = await fetch('/inventory/verify/find?shop=' + SHOP + '&code=' + encodeURIComponent(code));
+    if (!r.ok) throw 0; x = (await r.json()).line;
+  } catch (e) { return say('Could not look up ' + code + '. Check the connection and scan it again.', true); }
+  if (!x) return say('No product has the code ' + code + '.', true);
+  const same = lines.find(l => l.x.product_id === x.product_id);
+  if (same) return count(same);
+  const where = x.rack ? 'belongs in rack ' + x.rack : 'has no rack yet';
+  if (RACK === NO_RACK) return say(x.name + ' ' + where + ', so it is not on this list.', true);
+  const b = el('button', 'Move it to rack ' + RACK, 'btn sm'); b.type = 'button';
+  b.onclick = async () => {
+    b.disabled = true;
+    const f = new FormData(); f.append('shop_id', SHOP); f.append('rack', RACK); f.append('ids', JSON.stringify([x.product_id]));
+    try { const r = await fetch('/inventory/racks/set', {method: 'POST', body: f}); if (!r.ok) throw 0; count(add(x)); }
+    catch (e) { b.disabled = false; say('Could not move ' + x.name + '. Scan it again.', true); }
+    $('scanBox').focus();
+  };
+  say(x.name + ' ' + where + (x.rack ? '. Put it back there, or:' : '.'), true, b);
+}
+productSuggest($('scanBox'), () => lines.map(l => l.x), p => [p.barcode || p.sku, p.model, p.colour].filter(Boolean).join(' · '),
+  p => { queue = queue.then(() => count(lines.find(l => l.x.product_id === p.product_id))); });
+$('scanBox').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); const code = e.target.value.trim(); e.target.value = '';
+  if (code) queue = queue.then(() => scan(code));
+});
+
+/* saving */
+const form = $('saveForm');
+form.addEventListener('submit', e => {
+  const bad = lines.find(l => !l.inp.checkValidity());
+  if (bad) { e.preventDefault(); $('showSel').value = 'all'; filter(); bad.inp.reportValidity(); $('finishField').value = '0'; return; }
+  $('linesField').value = JSON.stringify(lines.map(l => ({id: l.x.product_id, qty: value(l), shown: l.x.system_qty})));
+  leaving = true; keep(true);
+}, true);
+$('finishBtn').onclick = async () => {
+  await queue;
+  const t = total(), left = lines.length - t.done;
+  if (!t.done) return say('Enter the physical stock of at least one product first.', true);
+  const text = (t.short || t.extra ? 'Stock will be corrected: ' + [t.short && num(t.short) + ' short', t.extra && num(t.extra) + ' extra'].filter(Boolean).join(', ') + '.' : 'Everything counted matches. No stock will change.')
+    + (left ? ' ' + left + ' product' + (left === 1 ? ' is' : 's are') + ' not counted and will stay as ' + (left === 1 ? 'it is.' : 'they are.') : '');
+  if (!await OF.confirm(text, {title: 'Finish this rack?'})) return;
+  $('finishField').value = '1'; form.requestSubmit();
+};
+addEventListener('pageshow', () => { leaving = false; $('finishField').value = '0'; });
+{{ sheet|tojson }}.forEach(add); restore(); total(); filter();
+})();
+</script>
+{% endblock %}

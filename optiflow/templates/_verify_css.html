@@ -1,0 +1,14 @@
+{# The sheet of Verify Stock, while counting and afterwards. #}
+<style>
+.vs-tbl td, .vs-tbl th { padding: 7px; font-size: 13px !important; } .vs-tbl td.mono, .vs-tbl td.num { white-space: nowrap; } .vs-tbl td.nm { min-width: 150px; }
+.vs-short, .vs-tbl td.vs-short { color: var(--danger); } .vs-extra, .vs-tbl td.vs-extra { color: var(--ok); }
+/* the three numbers stay in sight when the window is narrow */
+@media screen and (min-width: 701px) {
+  .vs-tbl th:nth-last-child(-n+3), .vs-tbl td:nth-last-child(-n+3) { position: sticky; box-sizing: border-box; white-space: normal !important; background: var(--panel); z-index: 1; }
+  .vs-tbl th:nth-last-child(-n+3) { background: #faf9f6; }
+  .vs-tbl th:nth-last-child(3), .vs-tbl td:nth-last-child(3) { right: 174px; width: 92px; min-width: 92px; max-width: 92px; box-shadow: -1px 0 0 var(--line); }
+  .vs-tbl th:nth-last-child(2), .vs-tbl td:nth-last-child(2) { right: 82px; width: 94px; min-width: 94px; max-width: 94px; }
+  .vs-tbl th:last-child, .vs-tbl td:last-child { right: 0; width: 84px; min-width: 84px; max-width: 84px; }
+}
+@media print { .vs-tbl .blank { visibility: hidden; } }
+</style>

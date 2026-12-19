@@ -187,6 +187,10 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("transfers", "rate_pct", "FLOAT", "NULL"),
     ("transfer_lines", "unit_price", "FLOAT", "NULL"),
     ("transfer_lines", "credited_qty", "FLOAT", "0"),
+    # Verify Stock: a count of one rack
+    ("stock_counts", "rack", "VARCHAR(20)", "''"),
+    ("stock_counts", "posted_at", "DATETIME", "NULL"),
+    ("stock_counts", "posted_by", "INTEGER", "NULL"),
 ]
 
 # one number, one patient: the database itself refuses a second one

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">{{ 'Products without a rack' if sc.rack == no_rack else 'Rack ' ~ sc.rack }} <span class="sub">{{ shop.name if shop }} · {{ sc.number }}</span></h1>
+{% if done %}<div class="alert ok">Finished. {{ 'Stock now matches what you counted.' if t.short_lines or t.extra_lines else 'Everything counted matched, so no stock was changed.' }}</div>{% endif %}
+<p class="muted">Verified {{ (sc.posted_at or sc.count_date)|dmy }}{% if by %} by {{ by }}{% endif %}. {{ t.counted }} of {{ t.lines }} products counted: {{ t.match }} correct, {{ t.short_lines }} short ({{ '%g'|format(t.short) }} pcs), {{ t.extra_lines }} extra ({{ '%g'|format(t.extra) }} pcs). Difference at cost: <b class="{{ 'danger' if sc.variance_value < 0 }}">{{ sc.variance_value|money }}</b></p>
+<div class="actions no-print" style="margin-bottom:14px">
+  <a class="btn primary" href="/inventory/verify?shop={{ sc.shop_id }}">Verify another rack</a>
+  <button type="button" class="btn secondary" onclick="window.print()">Print</button>
+  <a class="btn secondary" href="/counts">All stock counts</a>
+  {% if t.short_lines or t.extra_lines %}<label class="chk"><input type="checkbox" id="onlyDiff"> Only differences</label>{% endif %}
+</div>
+<div class="card"><div class="tbl-wrap"><table class="tbl vs-tbl"><thead><tr><th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th><th>Model</th><th>Colour</th><th>Size</th><th class="num">MRP</th><th class="num">Current stock</th><th class="num">Physical stock</th><th class="num">Difference</th></tr></thead><tbody>
+{% for x in sheet %}{% set counted = x.counted_qty is not none %}
+<tr{% if not (counted and x.variance) %} class="same"{% endif %}><td class="mono">{{ x.barcode or '—' }}</td><td class="nm">{{ x.name }}<br><span class="mono muted small">{{ x.sku }}</span></td><td>{{ x.brand or '—' }}</td><td>{{ x.category or '—' }}</td><td>{{ x.model or '—' }}</td><td>{{ x.colour or '—' }}</td><td>{{ x.size or '—' }}</td><td class="num">{{ x.price|money }}</td><td class="num">{{ '%g'|format(x.system_qty) }}</td>
+<td class="num">{{ '%g'|format(x.counted_qty) if counted else 'not counted' }}</td><td class="num {{ 'vs-short' if x.variance < 0 else ('vs-extra' if x.variance > 0 else '') }}"><b>{{ ('%+g'|format(x.variance) if x.variance else '0') if counted else '—' }}</b></td></tr>
+{% endfor %}</tbody></table></div></div>
+{% include "_verify_css.html" %}
+<style>.only-diff tr.same { display: none !important; } @media print { @page { size: A4 landscape; } .card { page-break-inside: auto !important; } }</style>
+<script>{% if done %}sessionStorage.removeItem({{ ('verify:' ~ sc.shop_id ~ ':' ~ sc.rack)|tojson }});{% endif %}
+document.getElementById('onlyDiff')?.addEventListener('change', e => document.querySelector('.tbl tbody').classList.toggle('only-diff', e.target.checked));</script>
+{% endblock %}

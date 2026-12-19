@@ -41,6 +41,8 @@ SIDEBAR_SECTIONS = {
         {"title": "Stock & Purchasing", "subs": [
             {"title": "Inventory", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
+                {"path": "/inventory/verify", "label": "Verify Stock"},
+                {"path": "/inventory/racks", "label": "Rack Numbers"},
                 {"path": "/inventory/barcodes", "label": "Barcode Management"},
                 {"path": "/inventory/labels", "label": "Print Barcode Labels"},
                 {"path": "/inventory/labels/settings", "label": "Barcode & Label Settings"},
@@ -212,6 +214,8 @@ SIDEBAR_SECTIONS = {
         {"title": "Stock & Purchasing", "subs": [
             {"title": "Inventory", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
+                {"path": "/inventory/verify", "label": "Verify Stock"},
+                {"path": "/inventory/racks", "label": "Rack Numbers"},
                 {"path": "/inventory/barcodes", "label": "Barcode Management"},
                 {"path": "/inventory/labels", "label": "Print Barcode Labels"},
                 {"path": "/inventory/labels/settings", "label": "Barcode & Label Settings"},
@@ -297,6 +301,8 @@ SIDEBAR_SECTIONS = {
             ]},
             {"title": "Stock", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
+                {"path": "/inventory/verify", "label": "Verify Stock"},
+                {"path": "/inventory/racks", "label": "Rack Numbers"},
                 {"path": "/inventory/movements", "label": "Stock Movements"},
                 {"path": "/products", "label": "Products & Prices"},
             ]},
@@ -389,6 +395,8 @@ SIDEBAR_SECTIONS = {
             ]},
             {"title": "Overview", "items": [
                 {"path": "/inventory", "label": "Stock Levels"},
+                {"path": "/inventory/verify", "label": "Verify Stock"},
+                {"path": "/inventory/racks", "label": "Rack Numbers"},
                 {"path": "/inventory/barcodes", "label": "Barcode Management"},
                 {"path": "/inventory/labels", "label": "Print Barcode Labels"},
                 {"path": "/dashboard", "label": "Dashboard"},
@@ -476,6 +484,7 @@ SIDEBAR_LAYOUT: list[dict] = [
     {"title": "Stock", "items": [
         ("/inventory", "box", _P), ("/transfers", "swap", _P),
         ("/head-office", "store", _P), ("/stock-requests", "inbox", _P), ("/returns", "undo", _P),
+        ("/inventory/verify", "check-square", _P), ("/inventory/racks", "hash", _S),
         ("/inventory/movements", "activity", _P), ("/inventory/barcodes", "barcode", _P),
         ("/inventory/labels", "tag", _P), ("/inventory/labels/settings", "settings", _S),
         ("/inventory/serials", "hash", _S), ("/inventory/adjust", "sliders", _S),
@@ -680,6 +689,8 @@ PAGE_HELP: dict[str, str] = {
     "/credit-notes": "Record returns and issue credit notes to customers. The return reason is mandatory and must genuinely explain the return — it prints on the note.",
     "/advances": "Money taken before delivery; adjust on final invoice. The remaining balance stays in the customer deposit ledger until fully applied.",
     "/inventory": "Live stock per shop with reorder flags.",
+    "/inventory/verify": "Type a rack number to list its products with current stock, then type or scan what is physically there. Finishing corrects the stock by the difference.",
+    "/inventory/racks": "Which rack each product is kept in, shop by shop.",
     "/inventory/barcodes": "Generate and manage EAN-13 barcodes per product.",
     "/inventory/labels": "Pick products, choose the label sheet and print barcode labels on A4 label paper. Copies start at the stock on hand or the quantity received.",
     "/inventory/labels/settings": "Barcode type, size, what each label shows and the A4 sheet layout. One company default; any shop can keep its own.",
