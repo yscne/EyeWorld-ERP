@@ -12,7 +12,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import (Customer, MaterialReturn, Patient, POLine, Product, PurchaseOrder, SalesOrder, SalesOrderLine, Shop,
                       StockRequest, Supplier, Transfer, TransferLine, User)
-from ..services import notices
+from ..services import notices, purchase_entry
 from ..services import returns as returns_svc
 from ..services import stock_requests as req_svc
 from ..services.common import stock_by_shop
@@ -718,12 +718,15 @@ def buy_page(request: Request, user=Depends(auth.require_perm("purchasing")), db
     for p in products:
         last = procurement.last_cost(db, p.id)
         costs[p.id] = round(float(last if last is not None else (p.cost or 0.0)), 2)
+    entry = purchase_entry.context(db, PurchaseOrder, products)
+    for item in entry["items"]:
+        item["cost"] = costs[item["id"]]
     return render(request, "ho_buy.html", {
         "user": user, "ho": _ho_shop(db),
         "shops": [s for s in _active_shops(db) if not s.is_head_office],
         "suppliers": db.execute(select(Supplier).where(Supplier.active == True)  # noqa: E712
                                 .order_by(Supplier.name)).scalars().all(),
-        "prods": [{"id": p.id, "name": p.name, "sku": p.sku, "cost": costs[p.id]} for p in products],
+        **entry,
         "page_title": "Buy from a supplier"})
 
 
@@ -749,16 +752,19 @@ async def buy_save(request: Request, user=Depends(auth.require_perm("purchasing"
         except ValueError:
             raise ValueError("enter the expected date as dd/mm/yyyy")
         tracking = str(form.get("tracking") or "")
+        purchase_entry.resolve_lines(db, lines)
+        prefix = purchase_entry.prefix(db, PurchaseOrder, form.get("prefix"))
         if for_shop.isdigit() and int(for_shop) != _ho_shop(db).id:
             # bought for a shop: its request goes through head office, checked, then sent on
             req = req_svc.create_request(db, shop_id=int(for_shop), user_id=user.id,
                                          lines=[{"product_id": ln.get("product_id"), "qty": ln.get("qty")} for ln in lines],
                                          note=str(form.get("note") or "Bought for the shop by head office")[:300])
-            costs = {}
+            costs, details = {}, {}
             for ln, rl in zip(lines, req_svc.lines_of(db, req.id)):
+                details[rl.id] = ln
                 costs[rl.id] = ln.get("unit_cost")
             po = req_svc.order_together(db, [req], supplier_id=sup.id, user_id=user.id, costs=costs,
-                                        expected=expected, tracking=tracking)
+                                        expected=expected, tracking=tracking, prefix=prefix, details=details)
         else:
             clean = []
             for ln in lines:
@@ -769,9 +775,9 @@ async def buy_save(request: Request, user=Depends(auth.require_perm("purchasing"
                 cost = float(ln.get("unit_cost") if ln.get("unit_cost") not in (None, "") else (p.cost or 0))
                 if cost < 0:
                     raise ValueError("a cost cannot be below 0")
-                clean.append({"product_id": p.id, "qty": q, "unit_cost": cost})
+                clean.append({**ln, "product_id": p.id, "qty": q, "unit_cost": cost})
             ho = _ho_shop(db)
-            po = create_po(db, shop_id=ho.id, supplier_id=sup.id, user_id=user.id, lines=clean,
+            po = create_po(db, shop_id=ho.id, supplier_id=sup.id, user_id=user.id, lines=clean, prefix=prefix,
                            note=str(form.get("note") or "For head office stock")[:200], expected=expected)
             from ..services.sync_capture import capture as _cap, txn as _txn
             with _txn() as t:

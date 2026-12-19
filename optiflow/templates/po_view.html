@@ -7,12 +7,19 @@
 <div class="card">
   {% if po.status == 'draft' %}<div class="alert info">Draft from a sales order's back orders. Head office picks the supplier and sends it from the <a href="/head-office">Head Office</a> page.</div>{% endif %}
   <p><b>{{ supplier.name if supplier else '— supplier not chosen yet' }}</b> · ordered {{ po.order_date.strftime('%d/%m/%Y') }}{% if po.expected_date %} · expected {{ po.expected_date.strftime('%d/%m/%Y') }}{% endif %}{% if po.tracking_no %} · tracking <span class="mono">{{ po.tracking_no }}</span>{% endif %} {% if po.shop_id in shops %}· deliver to {{ shops[po.shop_id].name }} {% endif %}· total {{ po.total|money }}</p>
+  {% if po.status in ('submitted', 'partial', 'received', 'closed') and can_open(user, '/inventory/labels') and may_use_shop(user, po.shop_id) %}
+  <div class="actions">
+    <a class="btn secondary" href="/inventory/labels?shop={{ po.shop_id }}&source=po&po={{ po.number|urlencode }}">Print barcodes</a>
+    <a class="btn secondary" href="/inventory/verify?shop={{ po.shop_id }}&po={{ po.number|urlencode }}">Verify incoming racks</a>
+  </div>
+  {% endif %}
   <table class="tbl"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Received</th><th class="num">Unit cost</th><th class="num">Line total</th></tr></thead><tbody>
   {% for l in lines %}
   {% set p = products.get(l.product_id) %}
   <tr><td>{{ p.name if p else 'Deleted product #%s' % l.product_id }}
         {% if p %}<div class="muted small">{{ [p.sku, p.brand.name if p.brand else '', p.model, p.colour, p.size, p.barcode]|select|join(' · ') }}</div>{% endif %}
         {% if specs.get(l.source_so_line_id) %}<div class="req-lens">{{ specs[l.source_so_line_id] }}</div>{% endif %}
+        {% if details[l.id] %}<div class="small">{% for k,v in details[l.id].items() if k.startswith('rx_') or k == 'hsn_code' %}{{ k.replace('rx_', '').replace('_code', '')|upper }} {{ v }} · {% endfor %}</div>{% endif %}
         {{ lens_codes(lens.get(l.id)) }}</td>
       <td class="num">{{ l.qty }}</td><td class="num">{{ l.received_qty }}</td>
       <td class="num">{{ l.unit_cost|money }}</td>

@@ -9,7 +9,7 @@
     </h1>
     <p class="muted">Supplier: <b>{{ supplier.name if supplier else inv.supplier_id }}</b> · Supplier invoice <b>{{ inv.supplier_inv_no or '—' }}</b>
       {{ inv.supplier_inv_date.strftime('%d/%m/%Y') if inv.supplier_inv_date else '' }}
-      {% if inv.po_id %} · <a href="/purchasing/{{ inv.po_id }}">PO#{{ inv.po_id }}</a>{% endif %}
+      {% if inv.po_id %} · <a href="/purchasing/{{ inv.po_id }}">{{ po_number or inv.po_id }}</a>{% endif %}
       {% if inv.grn_id %} · <a href="/purchasing/grns">GRN#{{ inv.grn_id }}</a>{% endif %}
     </p>
   </div>
@@ -33,7 +33,7 @@
 <div class="card">
   <h3>Lines</h3>
   <table class="grid">
-    <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Unit Cost</th>
+    <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Cost ex. GST</th>
       <th class="num">Disc %</th><th class="num">Tax %</th><th>HSN</th><th class="num">Line Total</th></tr></thead>
     <tbody>
       {% for l in lines %}
@@ -43,7 +43,7 @@
         <td class="num">{{ "%.2f"|format(l.unit_cost) }}</td>
         <td class="num">{{ l.discount }}</td>
         <td class="num">{{ l.tax_rate }}</td>
-        <td>{{ l.hsn_code or '—' }}</td>
+        <td>{{ l.hsn_code or hsn(products.get(l.product_id)) or '—' }}</td>
         <td class="num">{{ "%.2f"|format(l.line_total) }}</td>
       </tr>
       {% endfor %}

@@ -226,3 +226,38 @@ def totals(sheet: list[dict]) -> dict:
             "extra": round(sum(x["variance"] for x in done if x["variance"] > 0), 2),
             "short_lines": sum(1 for x in done if x["variance"] < 0),
             "extra_lines": sum(1 for x in done if x["variance"] > 0)}
+
+
+def incoming(db, shop, po, rack):
+    """Count the same SKU across any number of incoming racks for a single PO."""
+    from ..models import PurchaseRackCount
+    from .purchase_entry import quantities
+    expected = quantities(db, po)
+    here, others, saved = {}, {}, {}
+    for entry in db.scalars(select(PurchaseRackCount).where(PurchaseRackCount.po_id == po.id)):
+        saved[entry.rack] = sum(entry.quantities.values())
+        for pid, qty in entry.quantities.items():
+            target = here if entry.rack == rack else others
+            target[int(pid)] = target.get(int(pid), 0) + qty
+    sheet = []
+    for p in _products(db, set(expected) | set(others) | set(here)):
+        x = line(p, shop, expected.get(p.id, 0))
+        x.update(counted_qty=here.get(p.id), other=others.get(p.id, 0))
+        sheet.append(x)
+    return sheet, saved
+
+
+def save_incoming(db, po, rack, counted, user_id):
+    from ..models import PurchaseRackCount
+    values = {str(pid): _quantity(x["qty"]) for pid, x in counted.items() if x["qty"] is not None}
+    if not values or any(q is None or not q.is_integer() for q in values.values()):
+        raise ValueError("Enter a whole number of units in this rack.")
+    products = _products(db, [int(k) for k in values])
+    if len(products) != len(values) or any(p.kind == "service" for p in products):
+        raise ValueError("Check the products in this rack.")
+    entry = db.scalar(select(PurchaseRackCount).where(PurchaseRackCount.po_id == po.id,
+                                                     PurchaseRackCount.rack == rack))
+    if not entry:
+        entry = PurchaseRackCount(po_id=po.id, rack=rack)
+        db.add(entry)
+    entry.quantities, entry.updated_by, entry.updated_at = values, user_id, datetime.utcnow()

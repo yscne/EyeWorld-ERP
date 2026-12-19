@@ -10,6 +10,7 @@
   <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
   <a class="btn secondary" href="/inventory/labels/settings">⚙ Label Settings</a>
   <a class="btn secondary" href="/inventory/labels">🖨 Print Labels</a>
+  <a class="btn secondary" href="/inventory/labels?source=po">Print by purchase order</a>
   {% if missing %}
   <form method="post" action="/inventory/barcodes/generate"
         data-confirm="Give item numbers to {{ missing }} products without one?">

@@ -101,6 +101,7 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("sales_order_lines", "rx_axis", "FLOAT", "NULL"),
     ("sales_order_lines", "rx_add", "FLOAT", "NULL"),
     # phase 10c — back-to-back procurement (SO → multiple POs)
+    ("po_lines", "details", "TEXT", "''"),
     ("po_lines", "source_so_line_id", "INTEGER", "NULL"),
     # phase 10b — separate doctor / optometrist on eye exams
     ("eye_exams", "optometrist_id", "INTEGER", "NULL"),
