@@ -121,13 +121,14 @@
 
   /* -------------------------------------- page name on the browser tab */
   /* Every page starts with the company name as its title, so open tabs all
-     look alike: put the page heading in front, without its badges.        */
+     look alike: put the page heading in front. Only its own words count:
+     badges, filters and the shop picker also sit inside the heading.     */
   function nameTab() {
     const h1 = document.querySelector('h1.page-title') || document.querySelector('main h1, h1');
     if (!h1) return;
-    const copy = h1.cloneNode(true);
-    copy.querySelectorAll('span, small, svg, a, button, form, select, input, div').forEach(function (n) { n.remove(); });
-    const name = (copy.textContent.trim() || h1.textContent.trim()).replace(/\s+/g, ' ');
+    const name = Array.from(h1.childNodes).filter(function (n) {
+      return n.nodeType === Node.TEXT_NODE || /^(B|STRONG|EM|I)$/.test(n.nodeName);
+    }).map(function (n) { return n.textContent; }).join('').trim().replace(/\s+/g, ' ');
     const company = document.title.trim();
     if (name && name !== company) document.title = name + (company ? ' \u00b7 ' + company : '');
   }
