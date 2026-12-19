@@ -28,3 +28,11 @@ def test_reloading_the_pairing_page_once_set_up_opens_sign_in(monkeypatch):
     monkeypatch.setattr(setup_rt, "setup_needed", lambda: False)
     r = TestClient(app, headers={"accept": "text/html"}).get("/setup/shop")
     assert (r.status_code, r.url.path) == (200, "/login")
+
+
+def test_the_program_says_its_version():
+    """The app window compares it with the releases, and a shop with its main computer."""
+    import re
+    import optiflow
+    assert re.fullmatch(r"\d+\.\d+\.\d+", optiflow.__version__)
+    assert TestClient(app).get("/healthz").json()["version"] == optiflow.__version__

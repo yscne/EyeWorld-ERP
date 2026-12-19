@@ -49,8 +49,20 @@ jobs:
         run: pip install -r requirements.txt pyinstaller
       - name: Build the server
         run: python windows/checks/step.py pyinstaller optiflow.spec --clean --noconfirm
+      - name: Decide the version
+        shell: pwsh
+        run: |
+          $version = python -c "import optiflow; print(optiflow.__version__)"
+          if ("${{ github.ref_type }}" -ne "tag") { $version = "0.0.${{ github.run_number }}" }
+          elseif ("${{ github.ref_name }}" -ne "v$version") {
+            $text = "The tag is ${{ github.ref_name }} but optiflow/__init__.py says $version. Computers find updates by this number: make them the same."
+            Write-Output "::error::$text"
+            exit 1
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build the app window
-        run: python windows/checks/step.py dotnet build windows/app -c Release
+        shell: pwsh
+        run: python windows/checks/step.py dotnet build windows/app -c Release "-p:Version=$env:VERSION"
       - name: Get Microsoft's WebView2 installer
         shell: pwsh
         run: |
@@ -64,10 +76,9 @@ jobs:
       - name: Build the setup file
         shell: pwsh
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.${{ github.run_number }}" }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          python windows/checks/step.py $iscc "/DAppVersion=$version" windows\setup.iss
+          python windows/checks/step.py $iscc "/DAppVersion=$env:VERSION" windows\setup.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with: { name: setup, path: release/*.exe, if-no-files-found: error }

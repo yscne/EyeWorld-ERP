@@ -5,10 +5,15 @@
 Mouse and keyboard are real; what the pages show is read over the browser engine's
 debugging port, which only this check turns on.
 """
+import ctypes
+import functools
+import hashlib
+import http.server
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -17,7 +22,7 @@ import websocket
 from PIL import ImageGrab
 from pywinauto import Desktop, keyboard, mouse
 
-from common import ADMIN, APP, OUT, URL, check, health, main, ok, ps, setup, until, visible_windows, _note
+from common import ADMIN, APP, HOME, OUT, URL, check, health, main, ok, ps, setup, until, visible_windows, _note
 
 SETUP = Path(sys.argv[1]).resolve()
 DEBUG = 9222
@@ -110,6 +115,119 @@ def what_is_there() -> None:
     _note("warning", "\n".join(said)[:3800])
 
 
+FEED = 8099
+feed: dict[str, object] = {}        # address on the pretend GitHub -> what it answers
+
+
+class Feed(http.server.BaseHTTPRequestHandler):
+    answers = feed
+
+    def do_GET(self):
+        body = self.answers.get(self.path.split("?")[0], self.answers.get("*"))
+        self.send_response(200 if body is not None else 404)
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Type", "text/html" if body is self.answers.get("*") else "application/json")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+def serve(port: int, answers: dict) -> http.server.ThreadingHTTPServer:
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Answers", (Feed,), {"answers": answers}))
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+def release(digest: str) -> None:
+    feed["/latest"] = {"tag_name": "v99.0.0", "assets": [
+        {"name": "OptiFlow-Windows-v99.0.0.zip", "size": 1, "digest": "sha256:0", "browser_download_url": f"http://127.0.0.1:{FEED}/old.zip"},
+        {"name": "SilvanEyeWorld-Setup-99.0.0.exe", "size": SETUP.stat().st_size, "digest": "sha256:" + digest,
+         "browser_download_url": f"http://127.0.0.1:{FEED}/SilvanEyeWorld-Setup-99.0.0.exe"}]}
+
+
+def popup():
+    """An owned window may be listed under its owner."""
+    for w in Desktop(backend="uia").windows():
+        for x in [w, *(w.descendants(control_type="Window") if "Silvan Eye World" in w.window_text() else [])]:
+            if x.window_text() == "New version available":
+                return x
+    return None
+
+
+def says(words: str) -> bool:
+    w = popup()
+    return bool(w) and any(words in t.window_text() for t in w.descendants(control_type="Text"))
+
+
+def app_pid() -> str:
+    return ps("(Get-Process SilvanEyeWorld -ErrorAction SilentlyContinue).Id", expect=None)
+
+
+def close_app() -> None:
+    window().close()
+    until("app closed", lambda: not app_pid())
+
+
+def updates(start) -> None:
+    ps(f"New-Item -Force 'HKLM:\\SOFTWARE\\SilvanEyeWorld' | Out-Null; Set-ItemProperty 'HKLM:\\SOFTWARE\\SilvanEyeWorld' UpdateFeed 'http://127.0.0.1:{FEED}/latest'")
+    feed["/SilvanEyeWorld-Setup-99.0.0.exe"] = SETUP.read_bytes()
+    serve(FEED, feed)
+    backups = functools.partial(lambda: len(list(HOME.glob("data/backups/before-update/*"))))
+
+    release("0" * 64)
+    start()
+    until("a newer release is offered", popup)
+    front = ctypes.windll.user32.GetForegroundWindow()
+    check(front != popup().handle, "without taking the keyboard from the page")
+    shot("new-version")
+    had, pid = backups(), app_pid()
+    press(popup(), "Update")
+    until("a download that is not the published file is refused", lambda: says("not the published one"))
+    shot("refused")
+    check(backups() == had and app_pid() == pid, "and nothing was installed")
+    press(popup(), "Later")
+    until("Later closes it", lambda: not popup())
+    close_app()
+
+    release(hashlib.sha256(SETUP.read_bytes()).hexdigest())
+    start()
+    until("it is offered again when the app opens", popup)
+    pid = app_pid()
+    ps("Remove-Item 'HKLM:\\SOFTWARE\\SilvanEyeWorld'")       # so that the new copy does not offer it once more
+    press(popup(), "Update")
+    time.sleep(3)
+    shot("updating")
+    until("Update installs it and opens the app again", lambda: (p := app_pid()) and p != pid and len(windows()) == 1, 240)
+    check(backups() == had + 1, "the data was backed up first")
+    until("the server answers", health)
+    until("the app shows its page again", lambda: any(t["url"].startswith(URL) for t in pages()))
+    time.sleep(2)
+    shot("updated")
+    close_app()
+
+
+def shop_waits(start) -> None:
+    """A pretend shop computer and main computer, to see in which order they are offered an update."""
+    ps(f"New-Item -Force 'HKLM:\\SOFTWARE\\SilvanEyeWorld' | Out-Null; Set-ItemProperty 'HKLM:\\SOFTWARE\\SilvanEyeWorld' UpdateFeed 'http://127.0.0.1:{FEED}/latest'")
+    ps("Stop-ScheduledTask -TaskName SilvanEyeWorld")
+    until("server stopped", lambda: not ps("(Get-Process OptiFlow -ErrorAction SilentlyContinue).Id", expect=None))
+    main_says = {"/healthz": {"ok": True, "mode": "hq", "version": "98.0.0"}}
+    serve(8098, main_says)
+    serve(8001, {"/healthz": {"ok": True, "mode": "shop", "main_url": "http://127.0.0.1:8098"}, "*": b"<title>Shop</title><h1>Shop</h1>"})
+    start()
+    until("the shop's app opens", lambda: len(windows()) == 1)
+    time.sleep(30)          # it looks 15 seconds after opening
+    check(not popup(), "a shop is not offered a version its main computer does not have yet")
+    close_app()
+    main_says["/healthz"]["version"] = "99.0.0"
+    start()
+    until("it is offered once the main computer has it", popup)
+    close_app()
+
+
 def body() -> None:
     setup(SETUP)
     until("server answers", health)
@@ -198,6 +316,9 @@ def body() -> None:
     window().close()
     until("closing the window closes the app", lambda: not ps("(Get-Process SilvanEyeWorld -ErrorAction SilentlyContinue).Id", expect=None))
     check(health()["ok"], "while the server keeps running for the shops")
+
+    updates(lambda: subprocess.Popen([exe], env=env))
+    shop_waits(lambda: subprocess.Popen([exe], env=env))
 
 
 try:

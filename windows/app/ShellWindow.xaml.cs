@@ -324,13 +324,19 @@ namespace SilvanEyeWorld
             if (!_asking) _ = AskAndClose();
         }
 
+        public async Task<bool> NothingUnsaved()
+        {
+            foreach (BrowserTab tab in _tabs.ToList())
+                if (!await MayClose(tab)) return false;
+            return true;
+        }
+
         async Task AskAndClose()
         {
             _asking = true;
             try
             {
-                foreach (BrowserTab tab in _tabs.ToList())
-                    if (!await MayClose(tab)) return;
+                if (!await NothingUnsaved()) return;
                 CoreWebView2 core = _tabs.Select(t => t.Core).FirstOrDefault(c => c != null);
                 if (Number > 0 && core != null)
                     await Task.WhenAny(core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.Cookies), Task.Delay(3000));

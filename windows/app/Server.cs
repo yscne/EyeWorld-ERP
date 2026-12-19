@@ -11,15 +11,19 @@ namespace SilvanEyeWorld
     {
         public static readonly Uri Home = new Uri("http://127.0.0.1:8001/");
         static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-        static Uri _main;       // on a shop computer: the main computer
+        static Uri _main;
+
+        /// <summary>On a shop computer: the main computer. Null on the main computer.</summary>
+        public static Uri Main => _main;
+        public static bool IsShop { get; private set; }
 
         public static async Task<bool> IsUp()
         {
             try
             {
-                string text = await Http.GetStringAsync(new Uri(Home, "healthz"));
-                var answer = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(text);
+                var answer = await Health(Home);
                 if (answer == null || !answer.ContainsKey("mode")) return false;    // some other program
+                IsShop = answer["mode"] as string == "shop";
                 _main = answer.TryGetValue("main_url", out object url) &&
                         Uri.TryCreate(url as string, UriKind.Absolute, out Uri main) ? main : null;
                 return true;
@@ -28,6 +32,25 @@ namespace SilvanEyeWorld
                                       e is ArgumentException || e is InvalidOperationException)
             {
                 return false;
+            }
+        }
+
+        static async Task<Dictionary<string, object>> Health(Uri computer) =>
+            new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(await Http.GetStringAsync(new Uri(computer, "/healthz")));
+
+        /// <summary>The version the main computer runs; null when it cannot be reached or is too old to say.</summary>
+        public static async Task<Version> MainVersion()
+        {
+            try
+            {
+                var answer = _main == null ? null : await Health(_main);
+                return answer != null && answer.TryGetValue("version", out object v) &&
+                       Version.TryParse(v as string, out Version version) ? version : null;
+            }
+            catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException ||
+                                      e is ArgumentException || e is InvalidOperationException)
+            {
+                return null;
             }
         }
 

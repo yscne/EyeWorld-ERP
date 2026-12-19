@@ -137,9 +137,17 @@ Loyalty points earned at different shops are added up.
 
 Update **every computer on the same day, the main computer first**:
 
-1. Run the new setup file. It backs the data up, replaces the program and starts it again.
+1. When the internet is on, the app looks for a new version by itself and says **New version available**.
+2. Finish the sale on the screen, press **Update**, and press **Yes** when Windows asks for permission.
+   A Windows account that is not an administrator needs an administrator's password here.
+3. The app closes, backs the data up, installs the new version and opens again.
 
-That is all; the data stays. A shop computer that is still on the old version keeps working, but
+**Later** asks again the next day, or the next time the app opens.
+
+A shop computer is only offered a version that the main computer already runs. If a shop does not get
+the message, update the main computer first and check that it is switched on.
+
+You can also run a newer setup file by hand; it does the same. The data stays. A shop computer that is still on the old version keeps working, but
 update it the same day.
 
 ## If something goes wrong

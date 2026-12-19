@@ -52,6 +52,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\SilvanEyeWorld.exe"
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing Microsoft Edge WebView2..."; Check: NeedsWebView2
 Filename: "{app}\SilvanEyeWorld.exe"; Description: "Open {#AppName}"; Flags: postinstall nowait skipifsilent runasoriginaluser
+; the app's own "Update" button (windows\app\Updater.cs) runs setup with /REOPEN=1
+Filename: "{app}\SilvanEyeWorld.exe"; Flags: nowait runasoriginaluser; Check: Reopen
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\background.ps1"" -Do Remove"; Flags: runhidden; RunOnceId: "Background"
@@ -61,6 +63,11 @@ var
   ChoicePage: TInputOptionWizardPage;
   FolderPage: TInputDirWizardPage;
   HadData, Failed: Boolean;
+
+function Reopen: Boolean;
+begin
+  Result := ExpandConstant('{param:REOPEN|0}') = '1';
+end;
 
 function Home: String;
 begin

@@ -1,0 +1,17 @@
+<Window x:Class="SilvanEyeWorld.UpdateWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="New version available" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        ShowInTaskbar="False" ShowActivated="False" WindowStartupLocation="CenterOwner" Background="White">
+  <!-- ShowActivated: it must not take the keyboard. A barcode scanner types and presses Enter. -->
+  <StackPanel Margin="24,20">
+    <TextBlock x:Name="Heading" FontSize="18" Foreground="#0F2D4A" TextWrapping="Wrap"/>
+    <TextBlock x:Name="Message" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#44576B"/>
+    <ProgressBar x:Name="Progress" Height="8" Margin="0,16,0,0" Maximum="1" Visibility="Collapsed"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <Button x:Name="LaterButton" Content="Later" Padding="18,6" Click="LaterClick"/>
+      <Button x:Name="UpdateButton" Content="Update" Padding="18,6" Margin="10,0,0,0" Click="UpdateClick"
+              Background="#0F2D4A" Foreground="White"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

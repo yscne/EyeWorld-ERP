@@ -38,6 +38,7 @@ namespace SilvanEyeWorld
             AddTaskbarMenu();
             _ = Task.Run(Listen);
             OpenWindow(newWindow ? 1 : 0);
+            _ = new Updater().Watch();
         }
 
         /// <summary>The browser engine, shared by all windows. Its files belong to the Windows user.</summary>
@@ -80,6 +81,14 @@ namespace SilvanEyeWorld
             _only.Dispose();
             Process.Start(Process.GetCurrentProcess().MainModule.FileName);
             System.Environment.Exit(0);
+        }
+
+        /// <summary>Before an update closes everything: false when somebody wants to keep a page that is not saved.</summary>
+        public async Task<bool> NothingUnsaved()
+        {
+            foreach (ShellWindow w in Shells.ToList())
+                if (!await w.NothingUnsaved()) return false;
+            return true;
         }
 
         protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
