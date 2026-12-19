@@ -21,11 +21,34 @@ def _sync_open(user) -> None:
     access.require(user, "/sync")
 
 
+def _answers(ip: str, port: int) -> bool:
+    """The program may be listening for this computer alone (127.0.0.1)."""
+    import socket
+    try:
+        with socket.create_connection((ip, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _served_by_tailscale(port: int) -> list[str]:
+    """https addresses that Tailscale passes on to this program (tailscale serve)."""
+    import json
+    import subprocess
+    try:
+        r = subprocess.run(["tailscale", "serve", "status", "--json"], capture_output=True, text=True, timeout=2)
+        web = (json.loads(r.stdout) or {}).get("Web") or {}
+        return [f"https://{host.removesuffix(':443')}" for host, site in web.items()
+                if str(((site.get("Handlers") or {}).get("/") or {}).get("Proxy", "")).rstrip("/").endswith(f":{port}")]
+    except Exception:
+        return []
+
+
 def _addresses(port: int) -> list[dict]:
-    """Addresses the shop computers can use to reach this computer."""
+    """Addresses the shop computers can use to reach this computer. Only ones that answer."""
     import socket
     import subprocess
-    out = []
+    out = [{"how": "Over Tailscale (from any shop)", "url": url} for url in _served_by_tailscale(port)]
     try:
         r = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=2)
         for ip in r.stdout.split():
@@ -45,7 +68,7 @@ def _addresses(port: int) -> list[dict]:
             out.append({"how": "On this shop's own network only", "url": f"http://{ip}:{port}"})
     except Exception:
         pass
-    return out
+    return [a for a in out if a["url"].startswith("https://") or _answers(a["url"].split("//")[1].split(":")[0], port)]
 
 
 @router.get("/phone")

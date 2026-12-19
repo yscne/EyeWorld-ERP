@@ -76,10 +76,11 @@ def _main_address(raw: str) -> str:
         return ""
     if "://" not in a:
         a = "http://" + a
-    host = a.split("://", 1)[1]
-    if ":" not in host.split("/")[0]:
-        a += ":8001"
-    return a
+    scheme, rest = a.split("://", 1)
+    host = rest.split("/")[0]           # people also paste the address of a page, like .../login
+    if ":" not in host and scheme.lower() != "https":       # https has its own port (Tailscale Serve)
+        host += ":8001"
+    return f"{scheme.lower()}://{host}"
 
 
 @router.post("/setup/shop")
