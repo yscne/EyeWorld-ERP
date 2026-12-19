@@ -14,6 +14,10 @@ import httpx
 if not (os.name == "nt" and os.environ.get("CI")):
     raise SystemExit("These checks replace the installed program and delete its data: they run on GitHub only.")
 
+# GitHub starts this from PowerShell 7, whose module folders break Windows' own PowerShell.
+# Setup started from the desktop does not have them either.
+os.environ.pop("PSModulePath", None)
+
 PORT = 8001
 URL = f"http://127.0.0.1:{PORT}"
 HOME = Path(os.environ["ProgramData"]) / "SilvanEyeWorld"
