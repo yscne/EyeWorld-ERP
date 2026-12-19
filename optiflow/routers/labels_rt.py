@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier, Transfer, TransferLine
-from ..services import labels
+from ..services import labels, tags
 from ..services.barcodes import code_for
 from ..web import current_shop_id, redirect, render, stock_shops
 
@@ -58,6 +58,8 @@ def _shop_arg(raw, shops) -> int | None:
 def _form_dict(form) -> dict:
     out = {k: form.get(k) for k in form.keys()}
     out["fields"] = form.getlist("fields")
+    if form.get("has_tag") == "1":      # nothing ticked means nothing, not the default
+        out["tag_front"], out["tag_back"] = form.getlist("tag_front"), form.getlist("tag_back")
     out["show_number"] = form.get("show_number") in ("1", "on", "true")
     return out
 
@@ -82,6 +84,7 @@ class _Demo:
     """Shown in the preview before any product exists."""
     sku = barcode = "RB-3025-BLK"
     name, kind, price, tax_rate, hsn_code, size, colour = "Aviator Classic", "frame", 4380.0, 0.05, "90031100", "58-14-135", "Black"
+    model = "RB3025"
     category = brand = None
 
 
@@ -95,7 +98,7 @@ def settings_page(request: Request, user=Depends(_require_stock), db: Session = 
     sample = _sample(db)
     return render(request, "label_settings.html", {
         "user": user, "shops": shops, "shop_id": shop_id or 0, "s": s, "source": source,
-        "can_edit": _may_edit(user, shop_id), "fields": labels.FIELDS, "presets": labels.PRESETS,
+        "can_edit": _may_edit(user, shop_id), "fields": labels.FIELDS, "tag_fields": tags.FIELDS, "presets": labels.PRESETS,
         "prefixes": labels.PRICE_PREFIXES, "sample_code": sample.sku if sample else "",
         "saved": request.query_params.get("saved") == "1",
         "page_title": "Barcode & Label Settings"})
@@ -132,6 +135,15 @@ async def settings_preview(request: Request, user=Depends(_require_stock), db: S
     product = _sample(db, (form.get("sample") or "").strip()) or _Demo()
     shop = next((x for x in shops if x.id == shop_id), shops[0] if shops else None)
     branch = shop.name if shop else ""
+    if s["layout"] == "tag":
+        try:
+            tag = tags.build(product, s, company=_company(), branch=branch, value=code_for(shop, product),
+                             vendor=tags.vendor_codes(db, [getattr(product, "id", 0)]).get(getattr(product, "id", 0), ""))
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        return {"html": tags.preview_html([(tag, 1)], s), "tag": True, "doc_w": tags.VIEW_W, "cols": 1, "rows": 1,
+                "per_sheet": 1, "adjusted": False, "notes": tag["notes"], "symbology": tag["symbology"],
+                "product": f"{product.sku} · {product.name}", "size": f"{s['tag_w']:g} × {s['tag_h']:g} mm"}
     try:
         lab = labels.label(product, s, company=_company(), branch=branch, value=code_for(shop, product))
     except ValueError as e:
@@ -186,11 +198,12 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
                      "copies": max(1, int(round(copies.get(p.id, 1) or 1)))})
     s, source_of = labels.load(db, shop_id)
     per = {"setting": labels.fit(s)["per_sheet"]}
-    per.update({k: labels.fit(labels.clean(s | {"layout": k}))["per_sheet"] for k in labels.PRESETS})
+    per.update({k: labels.fit(labels.clean(s | {"layout": k}))["per_sheet"] for k in (*labels.PRESETS, "tag")})
     return render(request, "label_print.html", {
         "user": user, "shops": shops, "shop_id": shop_id, "source": source, "grns": grns, "grn_id": grn_id,
         "transfers": transfers, "transfer_id": transfer_id,
         "rows": rows, "presets": labels.PRESETS, "s": s, "fit": labels.fit(s), "settings_source": source_of, "per": per,
+        "view_w": tags.VIEW_W,
         "max_labels": MAX_LABELS, "page_title": "Generate Barcode Labels"})
 
 
@@ -208,7 +221,7 @@ async def sheets(request: Request, user=Depends(_require_stock), db: Session = D
         raise HTTPException(400, f"Print at most {MAX_LABELS} labels at a time.")
     s, _ = labels.load(db, shop_id)
     layout = form.get("layout") or "setting"
-    if layout in labels.PRESETS:
+    if layout in labels.PRESETS or layout == "tag":
         s = labels.clean(s | {"layout": layout})
     try:
         start = max(1, min(int(form.get("start") or 1), labels.fit(s)["per_sheet"]))
@@ -218,22 +231,35 @@ async def sheets(request: Request, user=Depends(_require_stock), db: Session = D
     company = _company()
     products = {p.id: p for p in db.execute(select(Product).where(Product.id.in_(list(wanted) or [0]))).scalars()}
     items = []
+    draw = labels.label
+    if s["layout"] == "tag":
+        vendors = tags.vendor_codes(db, products)
+
+        def draw(p, s, **kw):
+            return tags.build(p, s, vendor=vendors.get(p.id, ""), **kw)
     for pid, n in wanted.items():
         if pid in products and n:
             try:
-                items.append((labels.label(products[pid], s, company=company, branch=shop.name if shop else "",
-                                           value=code_for(shop, products[pid])), n))
+                items.append((draw(products[pid], s, company=company, branch=shop.name if shop else "",
+                                   value=code_for(shop, products[pid])), n))
             except ValueError as e:
                 raise HTTPException(400, f"{products[pid].sku}: {e}")
+    title = f"Barcode labels — {shop.name if shop else ''}"
     preview = form.get("preview") == "1"
-    return HTMLResponse(labels.sheets_html(items, s, start=start, auto_print=not preview, only_first=preview,
-                                           title=f"Barcode labels — {shop.name if shop else ''}"))
+    try:
+        page = max(1, int(form.get("page") or 1)) if preview else 0
+    except ValueError:
+        page = 1
+    if s["layout"] == "tag":
+        return HTMLResponse(tags.preview_html(items, s, page) if preview
+                            else tags.print_html(items, s, auto_print=True, title=title))
+    return HTMLResponse(labels.sheets_html(items, s, start=start, auto_print=not preview, only_page=page, title=title))
 
 
 # ------------------------------------------------------------ custom lenses
 class _Lens:
     """A custom lens on a label: its own code and the order number, nothing else."""
-    name = brand = category = kind = hsn_code = size = colour = barcode = item_no = ""
+    name = brand = category = kind = hsn_code = size = colour = model = barcode = item_no = ""
     price = tax_rate = 0.0
 
     def __init__(self, order_no: str):
@@ -270,10 +296,14 @@ def lens_labels(request: Request, user=Depends(_require_stock), db: Session = De
         raise HTTPException(404, "No custom lens barcodes to print here.")
     s, _ = labels.load(db, shop_id)
     # the code under the bars and the order number above them
-    s = labels.clean(s | {"fields": ["product_code"], "show_number": True, "extra_line": ""})
+    s = labels.clean(s | {"fields": ["product_code"], "show_number": True, "extra_line": "",
+                          "tag_front": ["product_code"], "tag_back": ["shop_name", "product_code"]})
     numbers = {o.id: o.number for o in db.execute(select(SalesOrder).where(
         SalesOrder.id.in_({c.order_id for c in codes if c.order_id}))).scalars()}
     shop = db.get(Shop, shop_id)
-    items = [(labels.label(_Lens(numbers.get(c.order_id, "")), s, company=_company(),
-                           branch=shop.name if shop else "", value=c.code), 1) for c in codes]
+    draw = tags.build if s["layout"] == "tag" else labels.label
+    items = [(draw(_Lens(numbers.get(c.order_id, "")), s, company=_company(),
+                   branch=shop.name if shop else "", value=c.code), 1) for c in codes]
+    if s["layout"] == "tag":
+        return HTMLResponse(tags.print_html(items, s, auto_print=qp.get("preview") != "1", title=title))
     return HTMLResponse(labels.sheets_html(items, s, auto_print=qp.get("preview") != "1", title=title))

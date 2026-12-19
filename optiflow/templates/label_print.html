@@ -29,6 +29,12 @@
 .lp-side { position:sticky; top:12px; }
 .lp-stage { background:var(--panel-2); border:1px solid var(--line); border-radius:12px; overflow:hidden; position:relative; }
 .lp-stage iframe { border:0; width:210mm; height:297mm; transform-origin:0 0; display:block; background:#fff; }
+.lp-stage.tag iframe { width:{{ view_w }}mm; height:60mm; background:transparent; }
+.lp-nav { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.lp-nav .btn { min-width:44px; height:40px; font-size:18px; line-height:1; padding:0 12px; justify-content:center; }
+.lp-nav .mid { text-align:center; font-size:13px; min-width:0; flex:1; }
+.lp-nav .mid input { width:64px; display:inline-block; text-align:center; padding:3px 4px; height:30px; margin:0 4px; }
+.lp-nav .mid small { display:block; color:var(--muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .lp-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; text-align:center; padding:20px; background:var(--panel-2); }
 [hidden] { display:none !important; }
 .lp-info { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.7; }
@@ -39,7 +45,7 @@
   <div class="lp-title">
     <a class="btn secondary sm" href="/inventory/barcodes">← Back</a>
     <div><h1>Generate Barcode Labels</h1>
-      <p>Pick products, choose the label sheet, print on A4 label paper.</p></div>
+      <p>Pick products, check the preview, print on your label printer or A4 label paper.</p></div>
   </div>
   <div style="display:flex;gap:8px">
     <a class="btn secondary" href="/inventory/labels/settings?shop={{ shop_id }}">⚙ Label Settings</a>
@@ -83,12 +89,13 @@
     <div class="lp-bar" style="margin-top:14px">
       <label style="align-self:center">Layout</label>
       <div class="lb-seg" role="radiogroup" aria-label="Label sheet">
-        <label><input type="radio" name="lpLayout" value="setting" checked><span>Shop setting ({{ fit.cols }} × {{ fit.rows }})</span></label>
+        <label><input type="radio" name="lpLayout" value="setting" checked><span>{% if s.layout == 'tag' %}Label printer, front + back ({{ '%g' % s.tag_w }}×{{ '%g' % s.tag_h }} mm){% else %}Shop setting ({{ fit.cols }} × {{ fit.rows }}){% endif %}</span></label>
+        {% if s.layout != 'tag' %}<label><input type="radio" name="lpLayout" value="tag"><span>Label printer, front + back ({{ '%g' % s.tag_w }}×{{ '%g' % s.tag_h }} mm)</span></label>{% endif %}
         {% for key, p in presets.items() %}
         <label><input type="radio" name="lpLayout" value="{{ key }}"><span>{{ p.name }} ({{ p.label_w }}×{{ p.label_h }})</span></label>
         {% endfor %}
       </div>
-      <label title="On a sheet that is partly used, start at this label (counted left to right, top to bottom).">Start at label
+      <label id="lpStartBox" title="On a sheet that is partly used, start at this label (counted left to right, top to bottom).">Start at label
         <input type="number" id="lpStart" min="1" value="1" style="width:70px"></label>
     </div>
   </div>
@@ -123,10 +130,22 @@
 <aside class="lp-side">
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h3 style="margin:0">Sheet preview</h3><span class="muted small" id="lpWhat">nothing selected</span></div>
+      <h3 style="margin:0" id="lpTitle">Preview</h3><span class="muted small" id="lpWhat">nothing selected</span></div>
+    <div class="lp-nav" id="lpNav" hidden>
+      <button class="btn secondary" type="button" id="lpPrev" aria-label="Previous" title="Previous (← key)">‹</button>
+      <div class="mid"><span id="lpUnit">Page</span><input type="number" id="lpPage" min="1" value="1" aria-label="Go to number">of <b id="lpPages">1</b>
+        <small id="lpNow"></small></div>
+      <button class="btn secondary" type="button" id="lpNext" aria-label="Next" title="Next (→ key)">›</button>
+    </div>
     <div class="lp-stage" id="lpStage">
       <iframe id="lpFrame" title="Sheet preview" tabindex="-1"></iframe>
-      <div class="lp-empty" id="lpEmpty">Pick some products on the left to see the sheet.</div>
+      <div class="lp-empty" id="lpEmpty">Pick some products on the left to see how they print.</div>
+    </div>
+    <div class="lp-info" id="lpTagInfo" hidden>
+      <button class="btn sm secondary" type="button" id="lpOne" disabled>🖨 Print only this tag (test)</button><br>
+      One sticker per item: front and back print together, then fold on the dotted line.<br>
+      In the print window choose your label printer, paper <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b>, margins <b>None</b>, scale <b>100%</b>.<br>
+      Tail on the {{ s.tag_side }} of the sticker. <a href="/inventory/labels/settings?shop={{ shop_id }}">Change size, tail side or what prints</a>
     </div>
     <div class="lp-info" id="lpInfo">
       Settings: <b>{{ s.label_w }} × {{ s.label_h }} mm</b>, {{ fit.per_sheet }} per sheet
@@ -146,11 +165,32 @@
   const ROWS = {{ rows | tojson }};
   const PER = {{ per | tojson }};       // layout -> labels per sheet
   const MAX = {{ max_labels }};
+  const SETTING_IS_TAG = {{ (s.layout == 'tag') | tojson }};
   const picked = new Map();             // product id -> copies
   const tbody = document.querySelector('#lpTable tbody');
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-  let shown = ROWS;
+  let shown = ROWS, page = 1, pages = 1;
+  const layoutNow = () => document.querySelector('[name=lpLayout]:checked').value;
+  const isTag = () => layoutNow() === 'tag' || (layoutNow() === 'setting' && SETTING_IS_TAG);
+  const startNow = () => isTag() ? 1 : Math.max(1, Math.min(PER[layoutNow()] || 1, parseInt($('lpStart').value) || 1));
+  // the printed order is the order of the list
+  function showProduct(id) {
+    let before = 0;
+    for (const r of ROWS) {
+      if (r.id === id) break;
+      before += picked.get(r.id) || 0;
+    }
+    page = Math.floor((before + startNow() - 1) / (PER[layoutNow()] || 1)) + 1;
+  }
+  function tagAt(n) {
+    for (const r of ROWS) {
+      const c = picked.get(r.id) || 0;
+      if (n <= c) return {r, copy: n, copies: c};
+      n -= c;
+    }
+    return null;
+  }
 
   function draw() {
     if (!tbody) return;
@@ -182,6 +222,7 @@
         if (!picked.has(id)) { tr.querySelector('.lpChk').checked = true; tr.classList.add('on'); }
         picked.set(id, copies);
       }
+      if (picked.has(id)) showProduct(id);
       count(); preview();
     });
     $('lpHead').addEventListener('change', e => {
@@ -196,34 +237,71 @@
     shown = !q ? ROWS : ROWS.filter(r => (r.code + ' ' + r.barcode + ' ' + r.name + ' ' + r.brand + ' ' + r.cat).toLowerCase().includes(q));
     draw();
   });
-  document.querySelectorAll('[name=lpLayout]').forEach(r => r.addEventListener('change', preview));
+  document.querySelectorAll('[name=lpLayout]').forEach(r => r.addEventListener('change', () => { page = 1; mode(); preview(); }));
   $('lpStart').addEventListener('input', preview);
 
   function payload(isPreview) {
     const fd = new FormData($('lpOut'));
     const items = ROWS.filter(r => picked.has(r.id)).map(r => ({id: r.id, copies: picked.get(r.id)}));
-    const layout = document.querySelector('[name=lpLayout]:checked').value;
+    const layout = layoutNow();
     fd.set('items', JSON.stringify(items)); fd.set('layout', layout);
-    fd.set('start', Math.max(1, Math.min(PER[layout] || 1, parseInt($('lpStart').value) || 1)));
-    if (isPreview) fd.set('preview', '1');
+    fd.set('start', startNow());
+    if (isPreview) { fd.set('preview', '1'); fd.set('page', page); }
     return fd;
   }
   function scale() {
     const stage = $('lpStage'), frame = $('lpFrame');
+    const doc = frame.contentDocument;
+    frame.style.height = isTag() && doc && doc.body && picked.size ? doc.body.offsetHeight + 'px' : '';
     const k = stage.clientWidth / frame.offsetWidth;
     frame.style.transform = `scale(${k})`;
     stage.style.height = Math.ceil(frame.offsetHeight * k) + 'px';
   }
+  function mode() {
+    const tag = isTag();
+    $('lpStage').classList.toggle('tag', tag);
+    $('lpStartBox').hidden = tag;
+    $('lpTagInfo').hidden = !tag;
+    $('lpInfo').hidden = tag;
+    $('lpTitle').textContent = tag ? 'Tag preview' : 'Sheet preview';
+    $('lpUnit').textContent = tag ? 'Tag' : 'Sheet';
+    scale();
+  }
+  function nav() {
+    const now = isTag() ? tagAt(page) : null;
+    $('lpNav').hidden = !picked.size;
+    $('lpPage').value = page; $('lpPage').max = pages; $('lpPages').textContent = pages.toLocaleString('en-IN');
+    $('lpPrev').disabled = page <= 1; $('lpNext').disabled = page >= pages;
+    $('lpNow').textContent = now ? `${now.r.code} · copy ${now.copy} of ${now.copies}` : '';
+    $('lpOne').disabled = !now;
+  }
+  function go(n) {
+    n = Math.max(1, Math.min(pages, n || 1));
+    if (n !== page) { page = n; preview(0); }
+    nav();
+  }
+  $('lpPrev').addEventListener('click', () => go(page - 1));
+  $('lpNext').addEventListener('click', () => go(page + 1));
+  $('lpPage').addEventListener('change', e => go(parseInt(e.target.value)));
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !picked.size || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
+    if (e.key === 'ArrowLeft') go(page - 1);
+    if (e.key === 'ArrowRight') go(page + 1);
+  });
+  $('lpFrame').addEventListener('load', scale);
   let timer = null, seq = 0;
-  function preview() {
+  function preview(wait) {
     clearTimeout(timer);
+    const all = total();
+    pages = all ? Math.ceil((all + startNow() - 1) / (PER[layoutNow()] || 1)) : 1;
+    page = Math.max(1, Math.min(pages, page));
+    nav();
     timer = setTimeout(async () => {
-      const mine = ++seq, layout = document.querySelector('[name=lpLayout]:checked').value;
-      const n = total(), per = PER[layout] || 1;
-      const start = Math.max(1, Math.min(per, parseInt($('lpStart').value) || 1));
-      const sheets = n ? Math.ceil((n + start - 1) / per) : 0;
+      const mine = ++seq, n = total();
       $('lpEmpty').hidden = !!n;
-      $('lpWhat').textContent = n ? `${n} labels · ${sheets} sheet${sheets === 1 ? '' : 's'} · showing sheet 1` : 'nothing selected';
+      $('lpWhat').textContent = !n ? 'nothing selected' : isTag()
+        ? `${n} tag${n === 1 ? '' : 's'} · ${picked.size} product${picked.size === 1 ? '' : 's'}`
+        : `${n} labels · ${pages} sheet${pages === 1 ? '' : 's'}`;
       if (n > MAX) { $('lpWhat').textContent = `Too many: print at most ${MAX} labels at a time`; return; }
       if (!n) return;
       try {
@@ -233,15 +311,18 @@
         if (!r.ok) { $('lpWhat').textContent = 'Could not draw the sheet'; return; }
         $('lpFrame').srcdoc = html;
       } catch (e) { /* offline for a moment: keep the last preview */ }
-    }, 250);
+    }, typeof wait === 'number' ? wait : 250);
   }
-  $('lpPrint').addEventListener('click', () => {
+  function print(only) {
     const fd = payload(false), out = $('lpOut');
+    if (only) fd.set('items', JSON.stringify([{id: only.id, copies: 1}]));
     ['items', 'layout', 'start'].forEach(k => out.querySelector(`[name=${k}]`).value = fd.get(k));
     out.submit();
-  });
+  }
+  $('lpPrint').addEventListener('click', () => print());
+  $('lpOne').addEventListener('click', () => { const now = tagAt(page); if (now) print(now.r); });
   window.addEventListener('resize', scale);
-  draw(); scale();
+  draw(); mode();
 })();
 </script>
 {% endblock %}

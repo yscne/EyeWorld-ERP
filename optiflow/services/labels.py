@@ -140,15 +140,23 @@ PRESETS = {  # standard A4 label sheets
     "5x13": {"name": "5 × 13", "cols": 5, "rows": 13, "label_w": 38.1, "label_h": 21.2, "gap_x": 2.5, "gap_y": 0.0},
 }
 
+# the sticker of a label printer (services/tags.py): the shops' 85 x 12.2 mm optical roll
+TAG_DEFAULTS = {
+    "tag_w": 85.0, "tag_h": 12.2, "tag_tail": 31.0, "tag_text": 7.0, "tag_side": "right", "tag_dpi": 203,
+    "tag_front": ["shop_name", "product_type", "vendor", "price"],
+    "tag_back": ["brand", "product_code", "subcategory", "model", "colour", "product_name"],
+}
+
 DEFAULTS = {
     "symbology": "code128", "bar_height": 10.0, "bar_width": 0.33, "show_number": True,
     "fields": ["product_code", "price"], "shop_name": "", "price_prefix": "₹", "extra_line": "",
-    "text_size": 8.0, "layout": "3x10", **{k: v for k, v in PRESETS["3x10"].items() if k != "name"},
-    "offset_x": 0.0, "offset_y": 0.0,
+    "text_size": 8.0, "layout": "tag", **{k: v for k, v in PRESETS["3x10"].items() if k != "name"},
+    "offset_x": 0.0, "offset_y": 0.0, **TAG_DEFAULTS,
 }
 _LIMITS = {"bar_height": (3, 60), "bar_width": (0.15, 1.0), "text_size": (5, 16), "cols": (1, 10),
            "rows": (1, 40), "label_w": (15, 200), "label_h": (8, 280), "gap_x": (0, 20), "gap_y": (0, 20),
-           "offset_x": (-10, 10), "offset_y": (-10, 10)}
+           "offset_x": (-10, 10), "offset_y": (-10, 10),
+           "tag_w": (40, 110), "tag_h": (8, 50), "tag_tail": (0, 70), "tag_text": (5, 12)}
 
 
 def clean(raw: dict) -> dict:
@@ -168,7 +176,7 @@ def clean(raw: dict) -> dict:
     pp = get("price_prefix")
     out["price_prefix"] = pp if pp in PRICE_PREFIXES else DEFAULTS["price_prefix"]
     layout = get("layout")
-    out["layout"] = layout if layout in PRESETS or layout == "custom" else DEFAULTS["layout"]
+    out["layout"] = layout if layout in PRESETS or layout in ("custom", "tag") else DEFAULTS["layout"]
     for k, (lo, hi) in _LIMITS.items():
         try:
             v = float(get(k, DEFAULTS[k]))
@@ -179,6 +187,14 @@ def clean(raw: dict) -> dict:
     if out["layout"] in PRESETS:
         out.update({k: v for k, v in PRESETS[out["layout"]].items() if k != "name"})
     out["cols"], out["rows"] = int(out["cols"]), int(out["rows"])
+    from .tags import KEYS
+    out["tag_tail"] = min(out["tag_tail"], out["tag_w"] - 30)      # leave two halves to print on
+    out["tag_side"] = "left" if get("tag_side") == "left" else "right"
+    out["tag_dpi"] = 300 if str(get("tag_dpi")) == "300" else 203
+    for side in ("tag_front", "tag_back"):
+        picked = get(side, TAG_DEFAULTS[side])
+        picked = [picked] if isinstance(picked, str) else (picked or [])
+        out[side] = [k for k in KEYS if k in picked]
     return out
 
 
@@ -224,6 +240,8 @@ def reset(db: Session, shop_id: int) -> None:
 # ------------------------------------------------------------------ layout
 def fit(s: dict) -> dict:
     """Where labels sit on A4. Fewer rows/columns than asked if they do not fit."""
+    if s["layout"] == "tag":        # one sticker is one page
+        return {"cols": 1, "rows": 1, "per_sheet": 1, "adjusted": False}
     w, h, gx, gy = s["label_w"], s["label_h"], s["gap_x"], s["gap_y"]
     cols = min(s["cols"], max(1, int((PAGE_W + gx + 0.01) // (w + gx))))
     rows = min(s["rows"], max(1, int((PAGE_H + gy + 0.01) // (h + gy))))
@@ -239,6 +257,21 @@ def _money(v: float) -> str:
     return group(v)
 
 
+def values_of(product, s: dict, *, company: str, branch: str) -> dict[str, str]:
+    """What each field prints for this product."""
+    cat = getattr(product, "category", None)
+    brand = getattr(product, "brand", None)
+    return {
+        "shop_name": s["shop_name"] or company, "branch_name": branch,
+        "brand": brand.name if brand else "", "product_name": product.name or "",
+        "product_type": cat.name if cat else (product.kind or "").replace("_", " ").title(),
+        "product_code": product.sku or "",
+        "price": f"{s['price_prefix']} {_money(product.price or 0)}".strip(),
+        "hsn": f"HSN {product.hsn_code}" if product.hsn_code else "", "size": product.size or "",
+        "colour": product.colour or "", "model": getattr(product, "model", "") or "",
+    }
+
+
 def label(product, s: dict, *, company: str, branch: str, value: str | None = None) -> dict:
     """Text lines and barcode for one product's label, sized to the label.
     value: the code in the bars (a shop's barcode, see services/barcodes.py)."""
@@ -249,17 +282,7 @@ def label(product, s: dict, *, company: str, branch: str, value: str | None = No
     module = min(s["bar_width"], inner_w / (len(modules) + 2 * quiet))
     pt = s["text_size"]
     line_mm = pt * PT_MM * 1.15
-    cat = getattr(product, "category", None)
-    brand = getattr(product, "brand", None)
-    values = {
-        "shop_name": s["shop_name"] or company, "branch_name": branch,
-        "brand": brand.name if brand else "", "product_name": product.name or "",
-        "product_type": cat.name if cat else (product.kind or "").replace("_", " ").title(),
-        "product_code": product.sku or "",
-        "price": f"{s['price_prefix']} {_money(product.price or 0)}".strip(),
-        "hsn": f"HSN {product.hsn_code}" if product.hsn_code else "", "size": product.size or "",
-        "colour": product.colour or "",
-    }
+    values = values_of(product, s, company=company, branch=branch)
     above = [values[k] for k in s["fields"] if k in ABOVE and values[k]
              # the number under the bars already says it
              and not (k == "product_code" and s["show_number"] and values[k] == value)]
@@ -286,16 +309,18 @@ def label(product, s: dict, *, company: str, branch: str, value: str | None = No
 
 
 def sheets_html(items: list[tuple], s: dict, *, start: int = 1, auto_print: bool = False,
-                only_first: bool = False, title: str = "Barcode labels") -> str:
+                only_page: int = 0, title: str = "Barcode labels") -> str:
     """A4 pages of labels. items: [(label dict, copies)]; start skips used
-    places on a part-used sheet (1 = first label)."""
+    places on a part-used sheet (1 = first label). only_page: just that sheet,
+    for the preview."""
     g = fit(s)
     cells = [None] * (max(1, start) - 1)
     for lab, copies in items:
         cells += [lab] * max(0, int(copies))
     pages = [cells[i:i + g["per_sheet"]] for i in range(0, max(len(cells), 1), g["per_sheet"])]
-    if only_first:
-        pages = pages[:1]
+    if only_page:
+        only_page = min(only_page, len(pages))
+        pages = [pages[only_page - 1]]
     out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>"
            "@page{size:A4;margin:0}html,body{margin:0;padding:0}"
            "body{font-family:Arial,Helvetica,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}"
@@ -307,7 +332,7 @@ def sheets_html(items: list[tuple], s: dict, *, start: int = 1, auto_print: bool
            ".lbl .price{font-weight:700}"
            "@media screen{body{background:#e9e6e0}.sheet{margin:8mm auto;box-shadow:0 2px 10px rgba(0,0,0,.15)}"
            ".lbl{outline:0.2mm dashed #d0ccc4}.lbl.empty{background:repeating-linear-gradient(45deg,#f6f4f0,#f6f4f0 2mm,#fff 2mm,#fff 4mm)}}"
-           + ("@media screen{body{background:#fff}.sheet{margin:0;box-shadow:none}}" if only_first else "")
+           + ("@media screen{body{background:#fff}.sheet{margin:0;box-shadow:none}}" if only_page else "")
            + "</style></head><body>"]
     for page in pages:
         out.append("<div class='sheet'>")
@@ -317,7 +342,7 @@ def sheets_html(items: list[tuple], s: dict, *, start: int = 1, auto_print: bool
             lab = page[i] if i < len(page) else None
             pos = f"left:{x:.2f}mm;top:{y:.2f}mm"
             if lab is None:
-                if i < len(page) or (only_first and i < start - 1):
+                if i < len(page) or (only_page == 1 and i < start - 1):
                     out.append(f"<div class='lbl empty' style='{pos}'></div>")
                 continue
             out.append(f"<div class='lbl' style='{pos};font-size:{lab['pt']}pt;line-height:{lab['line_mm']:.2f}mm'>")
