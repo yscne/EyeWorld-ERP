@@ -1,0 +1,4 @@
+<div class="so-number">Purchase {{ 'invoice' if invoice else 'order' }} number
+  <b id="purchaseNumber" class="mono">{{ purchase_number }}</b>
+  <label>Prefix <input class="purchase-prefix" id="purchasePrefix" name="prefix" form="{{ purchase_form }}" required maxlength="8" pattern="[a-zA-Z]{1,8}" value="{{ purchase_number.split('-')[0] }}"></label>
+</div>

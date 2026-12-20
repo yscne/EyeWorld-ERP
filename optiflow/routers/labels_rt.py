@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier, Transfer, TransferLine
-from ..services import labels, tags
+from ..services import labels, tags, purchase_entry
 from ..services.barcodes import code_for
 from ..web import current_shop_id, redirect, render, stock_shops
 
@@ -161,7 +161,7 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
     shops = stock_shops(db, user)
     qp = request.query_params
     shop_id = _shop_arg(qp.get("shop") or current_shop_id(request, shops), shops) or shops[0].id
-    source = qp.get("source") if qp.get("source") in ("stock", "all", "grn", "transfer") else "stock"
+    source = qp.get("source") if qp.get("source") in ("stock", "all", "grn", "transfer", "po") else "stock"
     here = db.get(Shop, shop_id)
     stock = dict(db.execute(select(StockMove.product_id, func.sum(StockMove.qty))
                             .where(StockMove.shop_id == shop_id).group_by(StockMove.product_id)).all())
@@ -176,7 +176,13 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
                            .order_by(Transfer.id.desc()).limit(100)).all()
     transfer_id = int(qp.get("transfer") or (transfers[0][0] if transfers else 0)) if source == "transfer" else 0
     copies: dict[int, float] = {}
-    if source == "transfer":
+    orders = purchase_entry.available(db, shop_id) if source == "po" else []
+    po_number = (qp.get("po") or "").strip().upper() if source == "po" else ""
+    if source == "po":
+        order = next((p for p in orders if p.number == po_number), None)
+        if order:
+            copies = purchase_entry.quantities(db, order)
+    elif source == "transfer":
         for pid, qty in db.execute(select(TransferLine.product_id, func.sum(TransferLine.qty))
                                    .where(TransferLine.transfer_id == transfer_id)
                                    .group_by(TransferLine.product_id)):
@@ -187,7 +193,9 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
             copies[pid] = qty
     elif source == "stock":
         copies = {pid: q for pid, q in stock.items() if (q or 0) > 0}
-    q = select(Product).where(Product.active == True).order_by(Product.sku)  # noqa: E712
+    q = select(Product).order_by(Product.sku)
+    if source != "po":
+        q = q.where(Product.active)
     if source != "all":
         q = q.where(Product.id.in_(list(copies) or [0]))
     rows = []
@@ -201,7 +209,7 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
     per.update({k: labels.fit(labels.clean(s | {"layout": k}))["per_sheet"] for k in (*labels.PRESETS, "tag")})
     return render(request, "label_print.html", {
         "user": user, "shops": shops, "shop_id": shop_id, "source": source, "grns": grns, "grn_id": grn_id,
-        "transfers": transfers, "transfer_id": transfer_id,
+        "transfers": transfers, "transfer_id": transfer_id, "orders": orders, "po_number": po_number,
         "rows": rows, "presets": labels.PRESETS, "s": s, "fit": labels.fit(s), "settings_source": source_of, "per": per,
         "view_w": tags.VIEW_W,
         "max_labels": MAX_LABELS, "page_title": "Generate Barcode Labels"})

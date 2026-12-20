@@ -44,7 +44,7 @@
       <td><a href="/purchasing/invoices/{{ r.id }}"><b>{{ r.number }}</b></a><br><span class="muted sm">{{ r.created_at.strftime('%d/%m/%Y') }}</span></td>
       <td>{{ r.supplier_inv_no or '—' }}<br><span class="muted sm">{{ r.supplier_inv_date.strftime('%d/%m/%Y') if r.supplier_inv_date else '' }}</span></td>
       <td>{{ sups.get(r.supplier_id).name if sups.get(r.supplier_id) else r.supplier_id }}</td>
-      <td class="sm">{% if r.po_id %}<a href="/purchasing/{{ r.po_id }}">PO#{{ r.po_id }}</a> {% endif %}{% if r.grn_id %}<a href="/purchasing/grns">GRN#{{ r.grn_id }}</a>{% endif %}{% if not r.po_id and not r.grn_id %}<span class="badge warn">direct</span>{% endif %}</td>
+      <td class="sm">{% if r.po_id %}<a href="/purchasing/{{ r.po_id }}">{{ po_numbers.get(r.po_id, r.po_id) }}</a> {% endif %}{% if r.grn_id %}<a href="/purchasing/grns">GRN#{{ r.grn_id }}</a>{% endif %}{% if not r.po_id and not r.grn_id %}<span class="badge warn">direct</span>{% endif %}</td>
       <td class="num">{{ "%.2f"|format(r.total) }}</td>
       <td class="num">{{ "%.2f"|format(r.amount_paid) }}</td>
       <td>{% if r.match_status == 'matched' %}<span class="badge ok">matched</span>

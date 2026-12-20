@@ -49,7 +49,7 @@
   </div>
   <div style="display:flex;gap:8px">
     <a class="btn secondary" href="/inventory/labels/settings?shop={{ shop_id }}">⚙ Label Settings</a>
-    <a class="btn secondary" href="/inventory/labels?shop={{ shop_id }}&source={{ source }}{% if grn_id %}&grn={{ grn_id }}{% endif %}{% if transfer_id %}&transfer={{ transfer_id }}{% endif %}">↻ Refresh</a>
+    <a class="btn secondary" href="/inventory/labels?shop={{ shop_id }}&source={{ source }}{% if po_number %}&po={{ po_number|urlencode }}{% endif %}{% if grn_id %}&grn={{ grn_id }}{% endif %}{% if transfer_id %}&transfer={{ transfer_id }}{% endif %}">↻ Refresh</a>
     <button class="btn primary" id="lpPrint" type="button" disabled>🖨 Print</button>
   </div>
 </div>
@@ -61,10 +61,18 @@
       <label>Source
         <select name="source" onchange="this.form.submit()">
           <option value="stock"{% if source == 'stock' %} selected{% endif %}>In stock (copies = stock)</option>
+          <option value="po"{% if source == 'po' %} selected{% endif %}>Purchase order (copies = ordered)</option>
           <option value="grn"{% if source == 'grn' %} selected{% endif %}>Goods receipt (copies = received)</option>
           <option value="transfer"{% if source == 'transfer' %} selected{% endif %}>Transfer received (copies = received)</option>
           <option value="all"{% if source == 'all' %} selected{% endif %}>All products</option>
         </select></label>
+      {% if source == 'po' %}
+      <label>Purchase order number
+        <input name="po" list="labelOrders" placeholder="Type PO number" value="{{ po_number }}" autocomplete="off">
+        <datalist id="labelOrders">{% for order in orders %}<option value="{{ order.number }}">{% endfor %}</datalist>
+      </label>
+      <button class="btn secondary">Load products</button>
+      {% endif %}
       {% if source == 'grn' %}
       <label>Receipt
         <select name="grn" onchange="this.form.submit()">
@@ -120,6 +128,7 @@
     {% else %}
     <p class="muted" style="margin:6px 0">
       {% if source == 'stock' %}No products in stock in this shop. Choose <b>All products</b> to print labels anyway.
+      {% elif source == 'po' %}{{ 'No matching purchase order in this shop.' if po_number else 'Enter a purchase order number to load its products.' }}
       {% elif source == 'grn' %}Nothing on this goods receipt.
       {% elif source == 'transfer' %}Nothing on this transfer.
       {% else %}No products yet.{% endif %}</p>

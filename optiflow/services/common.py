@@ -10,7 +10,7 @@ from ..models import StockMove
 
 
 def next_number(session: Session, table, prefix: str, field: str = "number",
-                sep: str = "-", width: int = 6, tag: bool = True) -> str:
+                sep: str = "-", width: int = 6, tag: bool = True, start: int = 1) -> str:
     """The next number in a series: REQ-000042. A shop computer numbers in its
     own series (REQ-S2-000007) so two computers never hand out the same one."""
     from .node import is_shop, node_number
@@ -21,7 +21,7 @@ def next_number(session: Session, table, prefix: str, field: str = "number",
         select(col).where(col.op("GLOB")(f"{prefix}{sep}[0-9]*"))
         .order_by(func.length(col).desc(), col.desc()).limit(1)
     ).scalar()
-    n = 1
+    n = start
     if last:
         m = re.search(r"(\d+)$", str(last))
         if m:

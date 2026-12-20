@@ -1,0 +1,180 @@
+<style>
+.purchase-prefix { width:7em!important; text-transform:uppercase; font:inherit; padding:4px 6px; }
+.buy-scroll { overflow-x:auto; padding:3px 2px 8px; }
+.buy-line { display:flex; gap:6px; align-items:end; width:100%; border-bottom:1px solid var(--line); padding:8px 0; }
+.buy-line label { display:grid; gap:4px; font-size:12px; margin:0; flex:1 0 72px; min-width:0; }
+.buy-line label[hidden], .buy-line button[hidden] { display:none; }
+.buy-line input,.buy-line select { min-width:0; width:100%; font-size:13px; padding:6px; height:36px; }
+.buy-line .buy-name { flex-basis:190px; }
+.buy-line .buy-cost { flex-basis:92px; }
+.buy-line .buy-wide { flex-basis:118px; }
+.buy-line .buy-small { flex-basis:56px; }
+.buy-line .btn { height:36px; padding:4px 8px; }
+.buy-line output { min-width:75px; padding-bottom:8px; text-align:right; }
+</style>
+<p class="muted small">Choose a category, then select a product{% if can_create %} or type a new name to create it on save{% endif %}. Use Details for brand and barcode.</p>
+<div class="buy-scroll"><div id="lines"></div></div>
+<div class="actions mt">
+  <button type="button" class="btn secondary" id="addPurchase">+ Add line</button>
+  {% if not invoice %}<b id="buyTotal"></b>{% endif %}
+  <button class="btn primary"{% if not suppliers %} disabled{% endif %}>{{ 'Post Invoice' if invoice else ('Place the order' if purchase_form == 'buyForm' else 'Submit PO') }}</button>
+</div>
+<input type="hidden" name="lines" id="linesField">
+<template id="buyTemplate">
+  <div class="buy-line">
+    <label class="buy-wide">Category<select data-k="category_id" required><option value="">Choose…</option>
+      {% for cat in categories %}<option value="{{ cat.id }}">{{ cat.name }}</option>{% endfor %}</select></label>
+    <label class="buy-name"><span>Product name <small></small></span><input data-k="name" aria-label="Product name" autocomplete="off" maxlength="160" required placeholder="Search or type a name"><datalist></datalist></label>
+    {% for k,title,size in [('brand','Brand',60),('barcode','Barcode',40),('model','Model',60),('colour','Colour',40),('size','Size',20)] %}
+    <label class="buy-wide" data-detail>{{ title }}<input data-k="{{ k }}" maxlength="{{ size }}"></label>
+    {% endfor %}
+    <label data-rx class="buy-small">Eye<select data-k="rx_eye"><option></option><option>R</option><option>L</option><option>Both</option></select></label>
+    {% for k,title in [('sph','SPH'),('cyl','CYL'),('axis','Axis'),('add','ADD')] %}
+    <label data-rx>{{ title }}<input data-k="rx_{{ k }}" type="number" {% if k == 'axis' %}min="0" max="180"{% else %}step="0.25"{% endif %}></label>
+    {% endfor %}
+    <label class="buy-small">Qty<input data-k="qty" type="number" min="1" value="1" required></label>
+    <label class="buy-cost"><span>Unit cost</span><input data-k="unit_cost" type="number" min="0" step="any" required></label>
+    <label>MRP<input data-k="sales_rate" type="number" min="0" step=".01"></label>
+    {% if invoice %}
+    <label class="buy-small">Disc %<input data-k="discount" type="number" min="0" max="100" step=".01" value="0"></label>
+    <label class="buy-small">GST %<input data-k="tax_rate" type="number" min="0" max="100" step="any" required></label>
+    {% endif %}
+    <label>HSN<input data-k="hsn_code" inputmode="numeric" maxlength="8" pattern="[0-9]{4}([0-9]{2}){0,2}"></label>
+    <output></output>
+    <button type="button" class="btn secondary more">Details</button>
+    <button type="button" class="btn danger remove" aria-label="Remove line">×</button>
+  </div>
+</template>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const items = {{ items|tojson }}, cats = {{ categories|tojson }}, invoice = {{ invoice|tojson }};
+  const form = $({{ purchase_form|tojson }}), prefix = $('purchasePrefix');
+  // PO and receipt costs already contain GST. Standalone bills use the supplier's net price.
+  const inclusive = () => !invoice || !!Number(form.elements.po_id?.value) || !!Number(form.elements.grn_id?.value);
+  let seq = 0;
+  prefix.addEventListener('input', async () => {
+    const code = prefix.value.toUpperCase();
+    $('purchaseNumber').textContent = '…';
+    if (!prefix.validity.valid) return;
+    try {
+      const r = await fetch('/purchasing/next-number?prefix=' + encodeURIComponent(code) + '&invoice=' + invoice);
+      if (!r.ok) throw Error();
+      const data = await r.json();
+      if (code === prefix.value.toUpperCase()) $('purchaseNumber').textContent = data.number;
+    } catch { if (code === prefix.value.toUpperCase()) $('purchaseNumber').textContent = 'Assigned on save'; }
+  });
+  function orderTotal() {
+    if (invoice) return;
+    const sum = [...$('lines').querySelectorAll('output')].reduce((s,x) => s + Number(x.value),0);
+    const money = v => v.toLocaleString('en-IN',{style:'currency', currency:'INR'});
+    $('buyTotal').textContent = money(sum);
+    if (!$('forShop')) return;
+    const shop = $('forShop').selectedOptions[0];
+    $('soldNote').hidden = !shop.value;
+    $('soldNote').textContent = shop.value ? `Sold to ${shop.dataset.name} at cost + ${shop.dataset.rate}% for ${money(sum * (1 + shop.dataset.rate/100))}` : '';
+    $('forNote').textContent = shop.value ? 'Checked at Head Office, then sent to ' + shop.dataset.name + '.' : 'Everything comes to head office first and is checked there.';
+  }
+  if ($('forShop')) $('forShop').onchange = orderTotal;
+  function add(pre = {}) {
+    const row = $('buyTemplate').content.firstElementChild.cloneNode(true);
+    $('lines').append(row);
+    const f = Object.fromEntries([...row.querySelectorAll('[data-k]')].map(x => [x.dataset.k,x]));
+    const list = row.querySelector('datalist'), hint = row.querySelector('small');
+    list.id = 'choices' + ++seq; f.name.setAttribute('list',list.id);
+    row.querySelector('.buy-cost span').textContent = inclusive() ? 'Cost incl. GST' : 'Cost ex. GST';
+    let product, expanded = false, options;
+    const category = () => cats.find(c => c.id === +f.category_id.value);
+    function total() {
+      const net = +f.qty.value * +f.unit_cost.value * (1 - (+f.discount?.value || 0)/100);
+      row.querySelector('output').textContent = (inclusive() ? net : net * (1 + (+f.tax_rate?.value || 0)/100)).toFixed(2);
+      orderTotal();
+    }
+    function show() {
+      const cat = category();
+      for (const lbl of row.querySelectorAll('[data-detail], [data-rx]')) {
+        const input = lbl.querySelector('[data-k]');
+        const applicable = lbl.hasAttribute('data-rx') ? cat?.power :
+          ['brand','barcode'].includes(input.dataset.k) || cat?.kind === 'frame' ||
+          (input.dataset.k === 'size' && ['contact_lens','solution','accessory'].includes(cat?.kind));
+        input.disabled = !applicable;
+        lbl.hidden = !applicable || (lbl.hasAttribute('data-detail') && !expanded);
+      }
+      hint.textContent = product ? '· Selected' : f.name.value.trim() ? '· New' : '';
+      f.name.placeholder = cat ? 'Search or type a name' : 'Choose category first';
+      f.name.title = product?.sku || '';
+      f.name.setCustomValidity(!product && !{{ can_create|tojson }} ? 'Choose a catalogue product.' : '');
+    }
+    function selectProduct(p, seed={}) {
+      product = p;
+      const cat = category();
+      const defaults = {tax_rate:cat?.tax, hsn_code:cat?.hsn, unit_cost:p?.cost, ...p, ...seed};
+      if (p && !inclusive() && seed.unit_cost == null) {
+        defaults.unit_cost = +(p.cost / (1 + defaults.tax_rate/100)).toFixed(6);
+      }
+      for (const [k,input] of Object.entries(f)) {
+        if (!['name','category_id','qty','discount'].includes(k)) input.value = defaults[k] ?? '';
+      }
+      if (seed.qty != null) f.qty.value = seed.qty;
+      if (p) f.name.value = p.name;
+      show(); total();
+    }
+    function chooseCategory() {
+      if (product) f.name.value = '';
+      options = items.filter(p => p.active && p.category_id === +f.category_id.value);
+      list.replaceChildren(...options.map(p => new Option(p.name, p.name + ' · ' + p.sku)));
+      selectProduct(null);
+    }
+    f.category_id.onchange = () => { chooseCategory(); f.name.focus(); };
+    f.name.oninput = () => {
+      const q = f.name.value.trim().toLowerCase();
+      const hit = options.find(p => [p.name + ' · ' + p.sku,p.sku,p.barcode].some(v => v && v.toLowerCase() === q));
+      if (hit || product) selectProduct(hit);
+      else show();
+    };
+    f.name.onchange = () => {
+      if (product) return;
+      const matches = options.filter(p => p.name.toLowerCase() === f.name.value.trim().toLowerCase());
+      if (matches.length === 1) selectProduct(matches[0]);
+      if (matches.length > 1) f.name.setCustomValidity('Select the matching SKU from the list.');
+    };
+    row.oninput = total;
+    f.name.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); f.qty.focus(); f.qty.select(); }
+    };
+    f.qty.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); add(); $('lines').lastElementChild.querySelector('select').focus(); }
+    };
+    row.querySelector('.more').onclick = e => { expanded = !expanded; e.target.textContent = expanded ? 'Less' : 'Details'; show(); };
+    row.querySelector('.remove').onclick = () => { row.remove(); if (!$('lines').childElementCount) add(); orderTotal(); };
+    row.read = () => {
+      const data = {product_id:product?.id || null};
+      for (const [k,input] of Object.entries(f)) if (!input.disabled)
+        data[k] = input.type === 'number' ? (input.value === '' ? null : +input.value) : input.value.trim();
+      data.category_id = +data.category_id;
+      if (invoice) data.cost_includes_tax = inclusive();
+      return data;
+    };
+    const p = items.find(x => x.id === pre.product_id);
+    if (p) f.category_id.value = p.category_id;
+    chooseCategory();
+    if (p) selectProduct(p,pre);
+  }
+  $('addPurchase').onclick = () => add();
+  const submitButton = form.querySelector('button.primary');
+  window.addEventListener('pageshow', () => { if (form.elements.supplier_id.value) submitButton.disabled = false; });
+  form.addEventListener('submit', () => {
+    submitButton.disabled = true;
+    $('linesField').value = JSON.stringify([...$('lines').children].map(row => row.read()));
+  });
+  const pre = {{ prefill|default([])|tojson }}, orders = {{ po_data|default({})|tojson }};
+  function load(rows) { $('lines').replaceChildren(); (rows.length ? rows : [{}]).forEach(add); }
+  load(pre);
+  if ($('poSel')) $('poSel').onchange = e => {
+    const po = orders[e.target.value], shop = $('shopSel');
+    if (shop) { shop.disabled = !!po; if (po) shop.value = po.shop_id; }
+    if (po) form.elements.supplier_id.value = po.supplier_id;
+    load(po?.lines || []);
+  };
+})();
+</script>

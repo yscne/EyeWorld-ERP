@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
+{% set purchase_form = "buyForm" %}
+{% include "_purchase_number.html" %}
 <div class="card">
 <form method="post" action="/head-office/buy" id="buyForm" autocomplete="off">
   <div class="form-row">
@@ -15,65 +17,10 @@
     <div class="field"><label>Supplier's tracking no.</label><input name="tracking" maxlength="80" placeholder="If they gave one"></div>
   </div>
   <p class="muted small" id="forNote">Everything comes to head office first and is checked there.</p>
-  <div class="tbl-wrap"><table class="tbl" id="buyLines"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Cost each</th><th class="num">Amount</th><th></th></tr></thead><tbody></tbody>
-    <tfoot><tr><td colspan="3"><button type="button" class="btn secondary sm" id="addLine">+ Add product</button></td><td class="num"><b id="buyTotal">₹0.00</b></td><td></td></tr></tfoot></table></div>
-  <p id="soldNote" class="small" role="status" hidden></p>
-  <input type="hidden" name="lines" id="linesField">
   <div class="field mt"><label>Note</label><input name="note" maxlength="200" placeholder="Optional"></div>
-  <div class="actions mt"><button class="btn"{% if not suppliers %} disabled{% endif %}>Place the order</button> <a class="btn ghost" href="/head-office#incoming">Back</a></div>
+  <p id="soldNote" class="small" role="status" hidden></p>
+  {% include "_purchase_lines.html" %}
+  <a class="btn ghost" href="/head-office#incoming">Back</a>
 </form>
 </div>
-<datalist id="prodList">{% for p in prods %}<option value="{{ p.sku }} — {{ p.name }}"></option>{% endfor %}</datalist>
-<script>
-const PRODS = {{ prods|tojson }};
-const byLabel = new Map(PRODS.map(p => [`${p.sku} — ${p.name}`, p]));
-const body = document.querySelector('#buyLines tbody');
-const money = v => '₹' + v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-function total() {
-  let t = 0;
-  body.querySelectorAll('tr').forEach(tr => {
-    const q = +tr.querySelector('.q').value || 0, c = +tr.querySelector('.c').value || 0;
-    tr.querySelector('.amt').textContent = money(q * c); t += q * c;
-  });
-  document.getElementById('buyTotal').textContent = money(t);
-  const shop = document.getElementById('forShop').selectedOptions[0], sold = document.getElementById('soldNote');
-  sold.hidden = !shop.value;                    // what the shop will pay for it
-  if (shop.value) sold.textContent = `Sold to ${shop.dataset.name} at cost + ${+shop.dataset.rate} %: ${money(t * (1 + shop.dataset.rate / 100))}`;
-}
-function addLine() {
-  const tr = document.createElement('tr');
-  tr.innerHTML = `<td><input class="p" list="prodList" placeholder="Type a name or code" style="min-width:260px" aria-label="Product"></td>
-    <td class="num"><input class="q" type="number" min="1" step="1" value="1" style="width:70px" aria-label="Quantity"></td>
-    <td class="num"><input class="c" type="number" min="0" step="0.01" style="width:100px" aria-label="Cost each"></td>
-    <td class="num amt">₹0.00</td><td><button type="button" class="btn sm ghost" aria-label="Remove line">×</button></td>`;
-  const p = tr.querySelector('.p');
-  p.addEventListener('change', () => {          // the last price paid fills in
-    const hit = byLabel.get(p.value);
-    p.setCustomValidity(hit || !p.value ? '' : 'Pick a product from the list');
-    if (hit) { tr.dataset.id = hit.id; tr.querySelector('.c').value = hit.cost.toFixed(2); tr.querySelector('.q').focus(); tr.querySelector('.q').select(); }
-    total();
-  });
-  tr.querySelectorAll('.q,.c').forEach(i => i.addEventListener('input', total));
-  tr.querySelector('.q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addLine(); } });
-  tr.querySelector('button').addEventListener('click', () => { tr.remove(); total(); });
-  body.appendChild(tr); p.focus();
-}
-document.getElementById('addLine').addEventListener('click', addLine);
-document.getElementById('forShop').addEventListener('change', e => {
-  document.getElementById('forNote').textContent = e.target.value
-    ? 'It comes to head office, is checked, and is then sent to ' + e.target.selectedOptions[0].dataset.name + '. The shop can follow it on its Stock Requests page.'
-    : 'Everything comes to head office first and is checked there.';
-  total();
-});
-document.getElementById('buyForm').addEventListener('submit', e => {
-  const out = [];
-  for (const tr of body.querySelectorAll('tr')) {
-    if (!tr.dataset.id) { if (tr.querySelector('.p').value) { e.preventDefault(); tr.querySelector('.p').reportValidity(); return; } continue; }
-    out.push({product_id: +tr.dataset.id, qty: +tr.querySelector('.q').value, unit_cost: +tr.querySelector('.c').value});
-  }
-  if (!out.length) { e.preventDefault(); alert('Add at least one product.'); return; }
-  document.getElementById('linesField').value = JSON.stringify(out);
-});
-addLine();
-</script>
 {% endblock %}

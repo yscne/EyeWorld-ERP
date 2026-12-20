@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import auth
 from ..db import get_main_session
 from ..models import Product, Shop, StockCount, User
-from ..services import racks
+from ..services import racks, purchase_entry
 from ..services.barcodes import resolve
 from ..services.reservations import held
 from ..web import posted_shop_id, redirect, render, shop_context
@@ -36,11 +36,21 @@ def _url(shop_id: int, rack: str, **more) -> str:
 @router.get("/inventory/verify")
 def verify_page(request: Request, rack: str = "", user=Depends(_stock), db: Session = Depends(get_main_session)):
     shop, ctx = _shop(request, db, user)
-    rack = racks.find(db, shop.id, rack)
-    sheet = racks.lines(db, shop, rack) if rack else []
+    orders = purchase_entry.available(db, shop.id)
+    code = request.query_params.get("po", "").strip().upper()
+    po = next((p for p in orders if p.number == code), None)
+    if code and not po:
+        return redirect(_url(shop.id, "", error="Purchase order not found in this shop."))
+    rack = racks.clean(rack) if po else racks.find(db, shop.id, rack)
+    saved_racks = {}
+    if po:
+        sheet, saved_racks = racks.incoming(db, shop, po, rack)
+    else:
+        sheet = racks.lines(db, shop, rack) if rack else []
     return render(request, "stock_verify.html", {
         "user": user, **ctx, "shop": shop, "rack": rack, "sheet": sheet, "racks": racks.summary(db, shop.id),
-        "no_rack": racks.NO_RACK, "open": racks.open_count(db, shop.id, rack) if rack else None,
+        "orders": orders, "po": po, "saved_racks": saved_racks,
+        "no_rack": racks.NO_RACK, "open": racks.open_count(db, shop.id, rack) if rack and not po else None,
         "saved": request.query_params.get("saved") == "1", "recheck": sum(1 for x in sheet if x["recheck"]),
         "error": request.query_params.get("error", "")[:200], "page_title": "Verify Stock"})
 
@@ -66,15 +76,30 @@ async def verify_save(request: Request, user=Depends(_stock), db: Session = Depe
     if not rack:
         raise HTTPException(400, "Type the rack number first.")
     try:
+        data = json.loads(form.get("lines") or "[]")
         counted = {int(x["id"]): {"qty": x.get("qty"), "shown": x.get("shown")}
-                   for x in json.loads(form.get("lines") or "[]")}
+                   for x in data}
     except (ValueError, TypeError, KeyError, AttributeError):
         raise HTTPException(400, "The counted quantities could not be read. Reload the page and try again.")
+    code = (form.get("po") or "").strip().upper()
     try:
+        if code:
+            po = next((p for p in purchase_entry.available(db, shop.id) if p.number == code), None)
+            if not po or rack == racks.NO_RACK:
+                raise HTTPException(400, "Choose a valid order and rack.")
+            racks.save_incoming(db, po, rack, counted, user.id)
+            db.commit()
+            return redirect(_url(shop.id, rack, po=code, saved=1))
+        moves = [int(x["id"]) for x in data if x.get("move") and x.get("qty") is not None]
+        if moves and rack != racks.NO_RACK:
+            current = racks.racks_of(db, shop.id)
+            if any(current.get(int(x["id"]), "") != x.get("from_rack", "") for x in data if x.get("move")):
+                raise ValueError("A product changed racks. Check the rack again.")
+            racks.set_rack(db, shop.id, moves, rack, user_id=user.id)
         sc, recheck = racks.save(db, shop, rack, counted, finish=form.get("finish") == "1", user_id=user.id)
     except ValueError as e:
         db.rollback()
-        return redirect(_url(shop.id, rack, error=str(e)))
+        return redirect(_url(shop.id, rack, po=code, error=str(e)))
     db.commit()
     if sc.status == "posted":
         return redirect(f"/counts/{sc.id}?posted=1")

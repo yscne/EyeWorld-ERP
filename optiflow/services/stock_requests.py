@@ -393,7 +393,7 @@ def order_from_supplier(session: Session, req: StockRequest, *, supplier_id: int
 def order_together(session: Session, reqs: list[StockRequest], *, supplier_id: int,
                    user_id: int | None, costs: dict | None = None,
                    expected: datetime | None = None, reply: str = "",
-                   tracking: str = "") -> PurchaseOrder:
+                   tracking: str = "", prefix=None, details=None) -> PurchaseOrder:
     """Buy the requests of one or several shops in on ONE purchase order to
     one supplier, delivered to the head office warehouse. Each PO line points
     back at its request line (and the sales order line behind it). Their
@@ -448,7 +448,8 @@ def order_together(session: Session, reqs: list[StockRequest], *, supplier_id: i
         po = draft
     else:
         po = create_po(session, shop_id=ho.id, supplier_id=sup.id, user_id=user_id or 0,
-                   lines=[{"product_id": ln.product_id, "qty": ln.qty, "unit_cost": cost_of(ln),
+                   prefix=prefix, lines=[{**(details or {}).get(ln.id, {}),
+                           "product_id": ln.product_id, "qty": ln.qty, "unit_cost": cost_of(ln),
                            "source_so_line_id": ln.so_line_id, "request_line_id": ln.id}
                           for _, ln in rows],
                    note=("Stock requests " if len(reqs) > 1 else "Stock request ")

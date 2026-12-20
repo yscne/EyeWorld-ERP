@@ -714,6 +714,7 @@ class POLine(Base):
     qty: Mapped[float] = mapped_column(Float, default=0.0)
     received_qty: Mapped[float] = mapped_column(Float, default=0.0)
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    details: Mapped[str] = mapped_column(Text, default="")
     # back-to-back procurement: sales_order_line this purchase fulfils
     source_so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     request_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # shop request it buys for
@@ -1652,6 +1653,19 @@ class StaffLoan(Base):
 
 
 # ------------------------------------------------------- inventory (7J)
+class PurchaseRackCount(Base):
+    """Physical units in one incoming group. Independent of shelf balances."""
+    __tablename__ = "purchase_rack_counts"
+    __table_args__ = (UniqueConstraint("po_id", "rack"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    po_id: Mapped[int] = mapped_column(Integer, index=True)
+    rack: Mapped[str] = mapped_column(String(20))
+    quantities: Mapped[dict] = mapped_column(JSON)
+    updated_by: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
 class StockCount(Base):
     """Cycle count header with variance adjustment posting."""
     __tablename__ = "stock_counts"

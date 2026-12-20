@@ -16,7 +16,7 @@
     <td>{{ shops[g.shop_id].name if g.shop_id in shops else g.shop_id }}</td>
     <td class="num">{{ g.total|money }}</td>
     <td class="num">{{ g.landed_cost|money }}</td>
-    <td class="muted">{% if g.po_id %}<a href="/purchasing/{{ g.po_id }}">{{ g.po_id }}</a>{% else %}—{% endif %}</td>
+    <td class="muted">{% if g.po_id %}<a href="/purchasing/{{ g.po_id }}">{{ po_numbers.get(g.po_id, g.po_id) }}</a>{% else %}—{% endif %}</td>
     <td><a class="btn sm secondary" href="/inventory/labels?shop={{ g.shop_id }}&source=grn&grn={{ g.id }}">🏷 Labels</a></td></tr>
 {% else %}<tr><td colspan="8" class="empty">No goods receipts yet.</td></tr>{% endfor %}
 </tbody></table>

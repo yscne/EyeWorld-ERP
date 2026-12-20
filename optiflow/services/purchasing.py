@@ -1,6 +1,7 @@
 """Purchasing: PO -> GRN -> stock + AP + accounting."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 from sqlalchemy import select
@@ -9,20 +10,20 @@ from sqlalchemy.orm import Session
 from ..models import (GRN, GRNLine, POLine, PurchaseOrder, Payable,
                       Product, Serial, StockMove, TaxRate,
                       PurchaseInvoice, PurchaseInvoiceLine)
-from . import accounting
+from . import accounting, purchase_entry, tax_categories
 from .common import next_number, stock_map
 from .numbering import next_reference
 from .sync_capture import capture, txn
 
 
 def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
-              lines: list[dict], note: str = "", expected=None,
+              lines: list[dict], note: str = "", expected=None, prefix=None,
               status: str = "submitted", sales_order_id: int | None = None) -> PurchaseOrder:
     """status "draft" with supplier_id 0: a back order waiting for head office
     to pick the supplier and send it."""
     with txn() as t:
         po = PurchaseOrder(
-            number=next_number(session, PurchaseOrder, "PO"),
+            number=purchase_entry.number(session, PurchaseOrder, prefix),
             supplier_id=supplier_id, shop_id=shop_id,
             expected_date=expected, note=note, created_by=user_id,
         )
@@ -35,6 +36,9 @@ def create_po(session: Session, *, shop_id: int, supplier_id: int, user_id: int,
             pl = POLine(
                 po_id=po.id, product_id=ln["product_id"],
                 qty=float(ln["qty"]), unit_cost=float(ln.get("unit_cost", p.cost if p else 0)),
+                details=json.dumps({k: ln[k] for k in ("rx_eye", "rx_sph", "rx_cyl", "rx_axis", "rx_add",
+                    "model", "colour", "size", "brand", "barcode", "hsn_code", "sales_rate")
+                    if ln.get(k) not in (None, "")}),
                 source_so_line_id=ln.get("source_so_line_id"),
                 request_line_id=ln.get("request_line_id"),
             )
@@ -283,7 +287,7 @@ def create_purchase_invoice(
     lines: list[dict], supplier_inv_no: str = "", supplier_inv_date=None,
     due_date=None, po_id: int | None = None, grn_id: int | None = None,
     discount: float = 0.0, charges: float = 0.0, note: str = "",
-    purchase_mode: str = "credit",
+    purchase_mode: str = "credit", prefix=None,
     when: datetime | None = None,
 ) -> PurchaseInvoice:
     """Record the supplier's invoice. Duplicate (supplier, invoice-no) blocked.
@@ -319,7 +323,7 @@ def create_purchase_invoice(
             g = session.get(GRN, grn_id)
             po_id = g.po_id if g else None
         inv = PurchaseInvoice(
-            number=next_number(session, PurchaseInvoice, "PI"),
+            number=purchase_entry.number(session, PurchaseInvoice, prefix),
             supplier_id=supplier_id, shop_id=shop_id,
             po_id=po_id, grn_id=grn_id,
             purchase_mode=purchase_mode if purchase_mode in ("cash", "credit") else "credit",
@@ -330,6 +334,7 @@ def create_purchase_invoice(
             created_by=user_id, created_at=when,
         )
         goods_total = tax_total = 0.0
+        look = tax_categories.Lookup(session)
         ilines: list[PurchaseInvoiceLine] = []
         for ln in lines:
             p = session.get(Product, ln["product_id"])
@@ -337,12 +342,17 @@ def create_purchase_invoice(
             cost = float(ln.get("unit_cost", 0.0))
             disc = float(ln.get("discount", 0.0))
             rate = float(ln.get("tax_rate", 0.0))
-            hsn = ln.get("hsn_code", "") or (p.hsn_code if p else "")
+            if ln.get("cost_includes_tax") is True:
+                # Keep full precision until line totals, including for bulk purchases.
+                cost /= 1 + rate / 100
+            hsn = ln.get("hsn_code", "") or look.hsn(p)
             gross = qty * cost
             net = gross * (1 - disc / 100.0)
             tax_amt = net * rate / 100.0
             line_total = round(net + tax_amt, 2)
             _f = lambda k: float(ln.get(k) or 0)  # noqa: E731
+            def power(k):
+                return None if ln.get(k) in (None, "") else float(ln[k])
             row = PurchaseInvoiceLine(
                 invoice_id=0,
                 product_id=ln["product_id"], qty=qty, unit_cost=cost,
@@ -354,8 +364,8 @@ def create_purchase_invoice(
                 size=str(ln.get("size", "") or "")[:20],
                 barcode=str(ln.get("barcode", "") or "")[:40],
                 rx_eye=str(ln.get("rx_eye", "") or "")[:4],
-                rx_sph=_f("rx_sph") or None, rx_cyl=_f("rx_cyl") or None,
-                rx_axis=_f("rx_axis") or None, rx_add=_f("rx_add") or None,
+                rx_sph=power("rx_sph"), rx_cyl=power("rx_cyl"),
+                rx_axis=power("rx_axis"), rx_add=power("rx_add"),
                 discount=disc, tax_rate=rate, hsn_code=hsn,
                 line_total=line_total,
             )
