@@ -174,6 +174,38 @@ def test_pairing_gives_a_new_computer_its_key_and_a_copy():
         db.commit()
 
 
+def test_a_computer_paired_again_from_scratch_has_its_first_changes_taken():
+    """A wiped shop computer counts its changes from 1 again: the main computer must not
+    take them for ones it already has."""
+    from optiflow.routers.sync_api import new_pair_code
+    client = TestClient(app)
+
+    def send(seq, rid, name):
+        row = {"id": rid, "uuid": f"again{rid}", "name": name, "phone": "9000070044", "active": True,
+               "loyalty_points": 0}
+        r = client.post("/sync/push", headers={"X-Shop-Token": token}, json={"changes": [
+            {"seq": seq, "txn": "t", "entity": "customers", "op": "insert", "row_uuid": row["uuid"],
+             "payload": json.dumps(row)}]})
+        assert r.status_code == 200
+        return r.json()["applied"]
+
+    with _db() as db:
+        shop = db.execute(select(Shop).where(Shop.code == "SH02")).scalar_one()
+        token, was = shop.token, shop.own_computer
+    first, second = 2 * replicate.SPAN + 881, 2 * replicate.SPAN + 882
+    assert send(500, first, "Before the wipe") == 1
+    with _db() as db:
+        code = new_pair_code(db, db.execute(select(Shop).where(Shop.code == "SH02")).scalar_one())
+        db.commit()
+    assert client.post("/sync/pair", json={"code": code}).status_code == 200
+    assert send(1, second, "After the wipe") == 1
+    assert send(1, second, "After the wipe") == 0      # sent twice is still applied once
+    _drop((Customer, first), (Customer, second))
+    with _db() as db, replicate.local_upkeep():
+        db.execute(select(Shop).where(Shop.code == "SH02")).scalar_one().own_computer = was
+        db.commit()
+
+
 def test_old_change_log_rows_are_trimmed_once_every_shop_has_them():
     from datetime import datetime, timedelta
     TestClient(app)

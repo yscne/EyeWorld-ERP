@@ -134,6 +134,11 @@ async def pair(request: Request, db: Session = Depends(get_main_session)):
         raise HTTPException(403, "That pairing code is wrong or has run out. Make a new one on the main computer.")
     login_limiter.reset(gate)
     db.delete(row)
+    # the new computer numbers its changes from 1: forget how far the one before it got,
+    # or its first changes would be taken for ones already applied
+    done = db.get(SyncState, f"applied_seq:{shop.code}")
+    if done is not None:
+        db.delete(done)
     shop.own_computer = True
     # every shop's order numbers start with its own letters, fixed before any copy is made
     from ..services import numbering
