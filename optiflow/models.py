@@ -1670,6 +1670,7 @@ class PurchaseRackCount(Base):
     po_id: Mapped[int] = mapped_column(Integer, index=True)
     rack: Mapped[str] = mapped_column(String(20))
     quantities: Mapped[dict] = mapped_column(JSON)
+    count_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # the day it was counted
     updated_by: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 

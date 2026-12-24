@@ -98,6 +98,10 @@ def test_rack_reconciliation_and_label_copies_are_scoped_to_the_order():
     assert "error=" in save("A", -1).headers["location"]
     for rack, qty in [("A", 45), ("B", 50), ("A", 50)]:
         assert "saved=1" in save(rack, qty).headers["location"]
+    c.post("/inventory/verify", data=dict(shop_id=1, po=po.number, rack="A", count_date="2026-01-05",
+           lines=json.dumps([dict(id=pid, qty=50)])))
+    assert 'name="count_date" form="saveForm" value="2026-01-05"' in c.get(url).text      # each rack keeps its day
+    assert 'value="2026-01-05"' not in c.get(url.replace("rack=A", "rack=B")).text
     page = c.get(url).text
     line = json.loads(re.search(r"^(\[.*\])\.forEach\(add\)", page, re.M).group(1))[0]
     assert (line["system_qty"], line["other"], line["counted_qty"]) == (100, 50, 50)

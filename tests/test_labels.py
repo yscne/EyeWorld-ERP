@@ -137,7 +137,9 @@ def _left(html, side):
 def test_a_tag_prints_front_and_back_on_one_page_the_size_of_the_sticker():
     tag, s = _tag()
     html = tags.print_html([(tag, 3)], s, auto_print=True)
-    assert "@page{size:85mm 12.2mm;margin:0}" in html and "window.print" in html
+    # no size: a page wider than tall makes the browser print it sideways, along the roll
+    assert "@page{size:auto;margin:0}" in html and "85mm 12.2mm" not in html and "window.print" in html
+    assert ".page{height:min(12.2mm,100vh)}" in html
     assert html.count("<div class='tag'>") == html.count("half front") == html.count("half back") == 3
     # the tail is left blank, the front is the left half, the back the right one
     assert (_left(html, "front"), _left(html, "back")) == (0.0, 27.0)
@@ -148,7 +150,7 @@ def test_a_tag_prints_front_and_back_on_one_page_the_size_of_the_sticker():
 
 def test_a_tag_can_be_turned_for_printers_that_turn_the_page():
     for turn, size, css in (("90", "12.2mm 85mm", "rotate(90deg)"), ("270", "12.2mm 85mm", "rotate(-90deg)"),
-                            ("180", "85mm 12.2mm", "rotate(180deg)"), ("45", "85mm 12.2mm", "transform:none")):
+                            ("180", "auto", "rotate(180deg)"), ("45", "auto", "transform:none")):
         tag, s = _tag({"tag_turn": turn})
         html = tags.print_html([(tag, 2)], s)
         assert "@page{size:" + size + ";margin:0}" in html and css in html

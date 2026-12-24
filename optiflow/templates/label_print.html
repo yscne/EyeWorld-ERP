@@ -153,12 +153,12 @@
     <div class="lp-info" id="lpTagInfo" hidden>
       <button class="btn sm secondary" type="button" id="lpOne" disabled>🖨 Print only this tag (test)</button><br>
       One sticker per item: front and back print together, then fold on the dotted line.<br>
-      In the print window choose your label printer, paper <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b>, margins <b>None</b>, scale <b>100%</b>.<br>
+      In the print window choose your label printer, paper <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b>, layout <b>Portrait</b>, margins <b>None</b>, scale <b>100%</b>.<br>
       <details style="margin:6px 0"><summary><b>Prints sideways or across several stickers?</b></summary>
-        The printer is set to a bigger paper, often 4 × 6 inch. On the computer with the printer:
+        Layout must be <b>Portrait</b>: Landscape runs the tag along the roll. If blank stickers come out between tags, the printer is set to a bigger paper, often 4 × 6 inch. On the computer with the printer:
         <ol style="margin:6px 0 6px 18px;padding:0">
           <li>Windows Settings → Printers → your label printer → Printing preferences.</li>
-          <li>Page Setup (or Stock): make a new size, width <b>{{ '%g' % s.tag_w }} mm</b>, height <b>{{ '%g' % s.tag_h }} mm</b>, labels with gaps, gap as measured on the roll (about 3 mm). Save it.</li>
+          <li>Page Setup (or Stock): make a new size, width <b>{{ '%g' % s.tag_w }} mm</b>, height <b>{{ '%g' % s.tag_h }} mm</b>, orientation <b>Portrait</b>, labels with gaps, gap as measured on the roll (about 3 mm). Save it.</li>
           <li>Run the printer's gap calibration once.</li>
           <li>Print one test tag and pick the new size under Paper size in the print window.</li>
         </ol>

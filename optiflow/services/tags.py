@@ -229,9 +229,9 @@ def _css(s: dict) -> str:
 
 
 def _turned(s: dict) -> tuple[float, float, str]:
-    """Page width and height, and the CSS that turns the sticker on it. Some
-    printer drivers turn a page that is wider than tall: turning it here first
-    cancels that out. The preview always shows the sticker the right way."""
+    """Page width and height, and the CSS that turns the sticker on it, for a
+    driver that still turns the page itself. The preview always shows the
+    sticker the right way."""
     w, h = s["tag_w"], s["tag_h"]
     if s["tag_turn"] == 90:
         return h, w, f"translate({h:g}mm,0) rotate(90deg)"
@@ -243,13 +243,21 @@ def _turned(s: dict) -> tuple[float, float, str]:
 
 
 def print_html(items: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
-    """One page the size of the sticker for every tag. items: [(tag, copies)]"""
+    """One page for every tag. items: [(tag, copies)]
+
+    A page size that is wider than tall makes Chrome and Edge print landscape:
+    the driver then turns every tag a quarter and runs it along the roll, over
+    several stickers. So a wide tag names no size: the page is the paper chosen
+    for the printer, unturned, and the tag starts at its top left corner."""
     page_w, page_h, turn = _turned(s)
+    paper = "auto" if page_w > page_h else f"{page_w:g}mm {page_h:g}mm"
     out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>",
-           f"@page{{size:{page_w:g}mm {page_h:g}mm;margin:0}}", _css(s),
+           f"@page{{size:{paper};margin:0}}", _css(s),
            f".page{{width:{page_w:g}mm;height:{page_h:g}mm;overflow:hidden;break-after:page;break-inside:avoid}}"
            f".page .tag{{transform-origin:0 0;transform:{turn}}}"
            ".page:last-of-type{break-after:auto}"
+           # a paper a hair shorter than the tag must not push out an empty sticker
+           f"@media print{{.page{{height:min({page_h:g}mm,100vh)}}}}"
            "@media screen{body{background:#e9e6e0;padding:6mm}.page{background:#fff;margin:0 auto 3mm}}"
            "</style></head><body>"]
     for tag, copies in items:

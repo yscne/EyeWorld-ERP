@@ -2,7 +2,7 @@
 {% block content %}
 <h1 class="page-title">{{ 'Products without a rack' if sc.rack == no_rack else 'Rack ' ~ sc.rack }} <span class="sub">{{ shop.name if shop }} · {{ sc.number }}</span></h1>
 {% if done %}<div class="alert ok">Finished. {{ 'Stock now matches what you counted.' if t.short_lines or t.extra_lines else 'Everything counted matched, so no stock was changed.' }}</div>{% endif %}
-<p class="muted">Verified {{ (sc.posted_at or sc.count_date)|dmy }}{% if by %} by {{ by }}{% endif %}. {{ t.counted }} of {{ t.lines }} products counted: {{ t.match }} correct, {{ t.short_lines }} short ({{ '%g'|format(t.short) }} pcs), {{ t.extra_lines }} extra ({{ '%g'|format(t.extra) }} pcs). Difference at cost: <b class="{{ 'danger' if sc.variance_value < 0 }}">{{ sc.variance_value|money }}</b></p>
+<p class="muted">Counted on {{ sc.count_date|dmy }}{% if by %} by {{ by }}{% endif %}. {{ t.counted }} of {{ t.lines }} products counted: {{ t.match }} correct, {{ t.short_lines }} short ({{ '%g'|format(t.short) }} pcs), {{ t.extra_lines }} extra ({{ '%g'|format(t.extra) }} pcs). Difference at cost: <b class="{{ 'danger' if sc.variance_value < 0 }}">{{ sc.variance_value|money }}</b></p>
 <div class="actions no-print" style="margin-bottom:14px">
   <a class="btn primary" href="/inventory/verify?shop={{ sc.shop_id }}">Verify another rack</a>
   <button type="button" class="btn secondary" onclick="window.print()">Print</button>

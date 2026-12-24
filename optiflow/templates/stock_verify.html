@@ -45,6 +45,8 @@
       {% if po %}<span>This rack <b id="sRack"></b></span>{% endif %}
       <span>{{ 'All racks' if po else 'Physical' }} <b id="sPhy"></b></span>
       <span class="vs-short">Short <b id="sShort"></b></span><span class="vs-extra">Extra <b id="sExtra"></b></span></div></div>
+  <div class="field vs-date"><label for="countDate">Count date</label>
+    <input type="date" id="countDate" name="count_date" form="saveForm" value="{{ count_date }}" max="{{ max_date }}" required></div>
   <div class="vs-tools no-print">
     <div class="field"><label for="scanMode">Counting mode</label>
       <select id="scanMode"><option value="auto">Automatic · 1 per scan</option><option value="manual">Manual · enter quantity</option></select>
@@ -80,7 +82,7 @@
 {% include "_verify_css.html" %}
 <style>
 .vs-open, .vs-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-.vs-open .field, .vs-tools .field { margin: 0; } .vs-tools { margin: 12px 0; }
+.vs-date { margin: 12px 0 0; max-width: 190px; } .vs-open .field, .vs-tools .field { margin: 0; } .vs-tools { margin: 12px 0; }
 #rackBox { font-size: 18px; font-weight: 700; width: 170px; text-transform: uppercase; }
 #scanBox { width: 330px; max-width: 100%; }
 .vs-head { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; align-items: center; } .vs-head h3 { margin: 0; }
@@ -157,6 +159,7 @@ function filter() {
   $('noRows').textContent = lines.length ? (how === 'left' ? 'Everything is counted.' : 'No differences so far.') : 'No products are kept here. Scan one to put it in this rack, or use "Set rack numbers".';
 }
 $('showSel').addEventListener('change', filter);
+$('countDate').addEventListener('change', () => { dirty = true; });
 function fill(same) { for (const ln of lines) if (value(ln) == null) { ln.inp.value = same ? num(Math.max(0, ln.x.system_qty - (ln.x.other || 0))) : '0'; dirty = true; } total(); filter(); }
 $('fillSame').onclick = () => fill(true); $('fillZero').onclick = () => fill(false);
 
@@ -229,6 +232,7 @@ $('resetBtn').onclick = async () => {
   if (dirty && !await OF.confirm('Discard all unsaved scans, rack moves and edits?', {title:'Reset this rack?'})) return;
   lines.length = 0; body.replaceChildren(); dirty = false;
   $('scanBox').value = ''; $('showSel').value = 'all'; msg.hidden = true;
+  $('countDate').value = $('countDate').defaultValue;
   original.forEach(add); total(); filter(); $('scanBox').focus();
 };
 form.addEventListener('submit', e => {

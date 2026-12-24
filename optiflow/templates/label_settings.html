@@ -128,7 +128,7 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
         <select name="tag_turn" id="tag_turn">
           {% for v, name in ((0, 'No turn (normal)'), (90, 'Quarter turn right'), (270, 'Quarter turn left'), (180, 'Upside down')) %}<option value="{{ v }}"{% if s.tag_turn == v %} selected{% endif %}>{{ name }}</option>{% endfor %}
         </select>
-        <p class="muted small" style="margin:6px 0 0">First set the paper size in the printer to {{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm. Change this only if the print is still sideways or upside down after that. The preview does not turn.</p></div>
+        <p class="muted small" style="margin:6px 0 0">First set the paper size in the printer to {{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm and the layout in the print window to Portrait. Change this only if the print is still sideways or upside down after that. The preview does not turn.</p></div>
       <div class="lb-sides">
         {% for side, title in (('tag_front', 'Front (with the barcode)'), ('tag_back', 'Back')) %}
         <div><h4>{{ title }}</h4>

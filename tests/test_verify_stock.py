@@ -157,3 +157,29 @@ def test_only_stock_roles_and_only_the_own_shop():
         assert _put(c, "VS-H4", a, shop=3).status_code == 403
         assert _save(c, "VS-H3", {a: (0, 5)}, shop=3).status_code == 403
     assert _have(a, 3) == 5
+
+
+def test_a_count_keeps_the_day_it_was_counted():
+    from datetime import date, timedelta
+    c = _admin()
+    a = _product("VS-DAY", 5)
+    _put(c, "VS-DAY", a)
+    today, day = date.today(), date.today() - timedelta(days=3)
+
+    def post(on, finish="0"):
+        return c.post("/inventory/verify", data={"shop_id": 1, "rack": "VS-DAY", "finish": finish, "count_date": str(on),
+                      "lines": json.dumps([{"id": a, "qty": 4, "shown": 5}])}, follow_redirects=False)
+    page = "/inventory/verify?shop=1&rack=VS-DAY"
+    assert f'value="{today}" max="{today}"' in c.get(page).text           # today unless changed
+    for wrong in (today + timedelta(days=1), "31-31-2026"):
+        assert "error=" in post(wrong).headers["location"]
+    with _db() as db:
+        assert not racks.open_count(db, 1, "VS-DAY")
+    post(day)
+    assert f'value="{day}" max="{today}"' in c.get(page).text             # the draft keeps its day
+    done = post(day, "1").headers["location"]
+    assert f"Counted on {day:%d/%m/%Y}" in c.get(done).text and f"{day:%d/%m/%Y}" in c.get("/counts").text
+    assert _have(a) == 4
+    with _db() as db:                                                     # the correction itself is dated now
+        move = db.execute(select(StockMove).where(StockMove.product_id == a, StockMove.reason == "adjust")).scalar_one()
+        assert move.moved_at.date() > day
