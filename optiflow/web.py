@@ -122,6 +122,9 @@ templates.env.filters["age"] = _calc_age
 templates.env.filters["dmy"] = _fmt_dmy
 templates.env.filters["dmy_hm"] = lambda v: v.strftime("%d/%m/%Y %H:%M") if hasattr(v, "strftime") else "—"
 templates.env.filters["money"] = lambda v: f"{(v or 0):,.2f}"
+from .services.common import eye_label as _eye_label  # noqa: E402
+templates.env.filters["eye"] = _eye_label                 # od -> RE, os -> LE, ou -> BE
+templates.env.filters["qty"] = lambda v: "" if v is None else f"{float(v):.2f}".rstrip("0").rstrip(".")  # 2.0 -> 2, 1.5 -> 1.5
 templates.env.filters["inr"] = lambda v: __import__(
     "optiflow.services.india", fromlist=["india"]).money(v or 0)
 templates.env.filters["inr_plain"] = lambda v: __import__(

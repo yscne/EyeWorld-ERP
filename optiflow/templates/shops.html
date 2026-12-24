@@ -6,7 +6,7 @@
 
 <div class="card">
   <h3>Shops ({{ rows|length }})</h3>
-  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Code</th><th title="Barcodes printed in this shop start with it">Barcode</th><th>Shop</th><th>Type</th>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Code</th><th title="Custom lens codes made in this shop start with it, e.g. 0200001">Lens code no.</th><th>Shop</th><th>Type</th>
     {% if may_manage %}<th class="num" title="Added to the cost of stock head office sells the shop">Rate</th><th class="num" title="Stock from head office that reached the shop, at its rate, less what was credited">Stock bought</th><th class="num" title="Of that, what was added to the cost">Margin</th>{% endif %}
     <th class="num">Sales</th><th class="num">Revenue</th><th>Staff</th>{% if user.role == 'admin' %}<th>Sync token</th>{% endif %}{% if may_manage %}<th></th>{% endif %}</tr></thead><tbody>
   {% for s in rows %}

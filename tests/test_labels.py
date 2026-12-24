@@ -146,6 +146,15 @@ def test_a_tag_prints_front_and_back_on_one_page_the_size_of_the_sticker():
     assert (_left(html, "front"), _left(html, "back")) == (31.0, 58.0)
 
 
+def test_a_tag_can_be_turned_for_printers_that_turn_the_page():
+    for turn, size, css in (("90", "12.2mm 85mm", "rotate(90deg)"), ("270", "12.2mm 85mm", "rotate(-90deg)"),
+                            ("180", "85mm 12.2mm", "rotate(180deg)"), ("45", "85mm 12.2mm", "transform:none")):
+        tag, s = _tag({"tag_turn": turn})
+        html = tags.print_html([(tag, 2)], s)
+        assert "@page{size:" + size + ";margin:0}" in html and css in html
+        assert "rotate(" not in tags.preview_html([(tag, 1)], s)
+
+
 def test_tag_bars_are_whole_printer_dots_and_fit_the_front():
     for value in ("01000002", "FRA-101"):
         tag, s = _tag(value=value)

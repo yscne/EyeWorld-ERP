@@ -124,6 +124,11 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
           <select name="tag_dpi" id="tag_dpi"><option value="203"{% if s.tag_dpi == 203 %} selected{% endif %}>203 dpi (most label printers)</option><option value="300"{% if s.tag_dpi == 300 %} selected{% endif %}>300 dpi</option></select></div>
         <div class="field"><label for="tag_text">Text size (pt)</label><input type="number" name="tag_text" id="tag_text" min="5" max="12" step="0.5" value="{{ s.tag_text }}"></div>
       </div>
+      <div class="field"><label for="tag_turn">Turn the print</label>
+        <select name="tag_turn" id="tag_turn">
+          {% for v, name in ((0, 'No turn (normal)'), (90, 'Quarter turn right'), (270, 'Quarter turn left'), (180, 'Upside down')) %}<option value="{{ v }}"{% if s.tag_turn == v %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <p class="muted small" style="margin:6px 0 0">First set the paper size in the printer to {{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm. Change this only if the print is still sideways or upside down after that. The preview does not turn.</p></div>
       <div class="lb-sides">
         {% for side, title in (('tag_front', 'Front (with the barcode)'), ('tag_back', 'Back')) %}
         <div><h4>{{ title }}</h4>

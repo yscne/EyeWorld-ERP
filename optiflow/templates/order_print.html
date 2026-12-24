@@ -1,55 +1,77 @@
 {% extends "base.html" %}
 {% block content %}
-{% set print_title = "SALES ORDER" %}
-{% include "_print_header.html" with context %}
-<div class="card doc-sheet">
-  <div class="doc-head">
-    <div>
-      <h2 class="mb0">{{ order.number or ('Order #' ~ order.id) }}</h2>
-      <div class="muted">Status: {{ order.status }}{% if order.expected_date %} · expected {{ order.expected_date.strftime('%d/%m/%Y') }}{% endif %}</div>
-    </div>
-    <table class="tbl mono" style="max-width:340px">
-      <tr><td>Customer</td><td>{% if cust %}#{{ cust.id }} — {{ cust.name }}{% if cust.phone %} ({{ cust.phone }}){% endif %}{% else %}Walk-in{% endif %}</td></tr>
-      {% if patient %}<tr><td>Patient</td><td>{{ patient.name }}{% if patient.mrd_no %} — {{ patient.mrd_no }}{% endif %}</td></tr>{% endif %}
-      {% if seller %}<tr><td>Salesman</td><td>{{ seller.name }}</td></tr>{% endif %}
-      {% if consultant %}<tr><td>Lens consultant</td><td>{{ consultant.name }}</td></tr>{% endif %}
-      {% if shop %}<tr><td>Shop</td><td>{{ shop.name }}</td></tr>{% endif %}
-      <tr><td>Date</td><td>{{ order.order_date.strftime('%d/%m/%Y') if order.order_date else order.created_at.strftime('%d/%m/%Y') }}</td></tr>
-    </table>
-  </div>
-  <table class="tbl mt">
-    <thead><tr><th>#</th><th>Item</th><th>HSN</th><th class="num">Qty</th><th class="num">Unit price</th>
-      <th class="num">Tax %</th><th class="num">Line total</th></tr></thead>
-    <tbody>
-      {% for l in lines %}
-      <tr><td>{{ loop.index }}</td><td>{{ l.description }}{% if l.rx_eye or l.rx_sph is not none %}<div class="muted small">{{ {'od': 'Right', 'os': 'Left', 'ou': 'Both'}.get(l.rx_eye, l.rx_eye) }}{% if l.rx_sph is not none %} · SPH {{ l.rx_sph }}{% endif %}{% if l.rx_cyl is not none %} · CYL {{ l.rx_cyl }}{% endif %}{% if l.rx_axis is not none %} · AX {{ '%g'|format(l.rx_axis) }}{% endif %}{% if l.rx_add is not none %} · ADD {{ l.rx_add }}{% endif %}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>{% endif %}</td><td class="mono">{{ l.hsn_code }}</td>
-        <td class="num">{{ "%.0f"|format(l.qty) }}</td>
-        <td class="num">{{ "%.2f"|format(l.unit_price) }}</td>
-        <td class="num">{{ '%g'|format((l.tax_rate or 0) * 100) }}</td>
-        <td class="num">{{ "%.2f"|format(l.line_total) }}</td></tr>
-      {% endfor %}
-      {% if order.is_customer_own_frame %}
-      <tr><td></td><td><b>Customer's own frame</b> (not supplied by us){% if order.cof_details %}<div class="muted small">{{ order.cof_details }}</div>{% endif %}</td><td></td>
-        <td class="num">1</td><td class="num">—</td><td class="num">—</td><td class="num">0.00</td></tr>
-      {% endif %}
-    </tbody>
-    <tfoot>
-      <tr><td colspan="6" class="num">Taxable value</td><td class="num">{{ "%.2f"|format(order.subtotal or 0) }}</td></tr>
-      <tr><td colspan="6" class="num">GST</td><td class="num">{{ "%.2f"|format(order.tax or 0) }}</td></tr>
-      <tr class="grand"><td colspan="6" class="num"><b>TOTAL</b></td><td class="num"><b>{{ order.total|inr }}</b></td></tr>
-    </tfoot>
-  </table>
-  {% if lines|selectattr("incl_tax")|list %}<p class="muted small">Rates are MRP and include GST.</p>{% endif %}
-  {% if order.note %}<p class="muted">Note: {{ order.note }}</p>{% endif %}
-  <div class="mt" style="display:flex;gap:120px;padding-top:40px">
-    <div class="muted small">Customer signature</div>
-    <div class="muted small">For {{ identity.name }}</div>
-  </div>
-</div>
-<div class="actions mt no-print">
-  <button class="btn primary" onclick="window.print()">🖨 Print</button>
+<div class="actions no-print wo-tools">
+  <button class="btn primary" type="button" data-copy="">🖨 Print both copies</button>
+  <button class="btn secondary" type="button" data-copy="customer">Customer copy only</button>
+  <button class="btn secondary" type="button" data-copy="work">Work order only</button>
   <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
   <a class="btn ghost" href="/orders/{{ order.id }}">← Back to order</a>
 </div>
-{% include "_print_footer.html" %}
+{% for copy, bill_title in (('customer', 'WORK ORDER CUSTOMER'), ('work', 'WORK ORDER')) %}
+<section class="wo-sheet" data-sheet="{{ copy }}">
+  {% include "_bill_head.html" %}
+  <div class="wo-cust">
+    <table>
+      <tr><th>Customer Name :</th><td class="wo-strong">{{ cust.name if cust else 'Walk-in' }}</td></tr>
+      {% if patient and (not cust or patient.name != cust.name) %}<tr><th>Patient :</th><td>{{ patient.name }}{% if patient.mrd_no %} ({{ patient.mrd_no }}){% endif %}</td></tr>{% endif %}
+      <tr><th>Place :</th><td>{{ cust.place if cust else '' }}</td></tr>
+      <tr><th>Mobile :</th><td>{{ cust.phone if cust else '' }}</td></tr>
+    </table>
+    <table>
+      <tr><th>Order No :</th><td class="wo-strong wo-no">{{ order.number or order.id }}</td></tr>
+      <tr><th>Date :</th><td>{{ (order.order_date or order.created_at) | dmy }}</td></tr>
+      <tr><th>Del. Date :</th><td>{{ order.expected_date | dmy if order.expected_date else '' }}</td></tr>
+      {% if order.status == 'cancelled' %}<tr><th>Status :</th><td class="wo-strong">CANCELLED</td></tr>{% endif %}
+    </table>
+  </div>
+  <table class="wo-items">
+    <thead><tr><th class="l">Particulars</th><th>Quantity</th><th>Unit Price</th><th>GST %</th><th>Amount</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr><td class="l"><div class="wo-item"><span class="wo-code">{{ r.l.barcode }}</span><span>{{ r.short if copy == 'customer' else r.full }}
+          {%- if copy == 'work' and r.details %}<small>{{ r.details }}</small>{% endif %}
+          {%- if r.l.discount %}<small>Discount {{ '%.2f'|format(r.l.discount) }}</small>{% endif %}</span></div></td>
+        <td class="c">{{ r.l.qty | qty }}</td><td class="n">{{ '%.2f'|format(r.l.unit_price) }}</td>
+        <td class="c">{{ '%g'|format(r.gst) }}</td><td class="n">{{ '%.2f'|format(r.amount) }}</td></tr>
+      {% endfor %}
+      {% if order.is_customer_own_frame %}
+      <tr><td class="l"><div class="wo-item"><span class="wo-code"></span><span>Customer's own frame{% if order.cof_details %}<small>{{ order.cof_details }}</small>{% endif %}</span></div></td>
+        <td class="c">1</td><td class="n"></td><td></td><td class="n"></td></tr>
+      {% endif %}
+      <tr class="wo-fill" aria-hidden="true"><td></td><td></td><td></td><td></td><td></td></tr>
+    </tbody>
+  </table>
+  <div class="wo-sum">
+    <table>
+      <tr><th>Prescription No. :</th><td>{{ rx.number or rx.id if rx else '' }}</td></tr>
+      <tr><th>PD :</th><td>{{ pd }}</td></tr>
+      <tr><th>Advance :</th><td class="wo-strong">{{ '%.2f'|format(money.paid) }}</td></tr>
+      <tr><th>Balance :</th><td class="wo-strong">{{ '%.2f'|format(money.due) }}</td></tr>
+      {% if incl %}<tr><td colspan="2" class="wo-small">Rates include GST.</td></tr>{% endif %}
+    </table>
+    <table class="wo-money">
+      <tr><th>Total :</th><td>{{ '%.2f'|format(gross) }}</td></tr>
+      <tr><th>Discount :</th><td>{{ '%.2f'|format(disc) }}</td></tr>
+      <tr class="wo-gst"><th>Taxable value :</th><td>{{ '%.2f'|format(order.subtotal or 0) }}</td></tr>
+      {% if gst.intra %}<tr class="wo-gst"><th>CGST :</th><td>{{ '%.2f'|format(gst.cgst) }}</td></tr>
+      <tr class="wo-gst"><th>SGST :</th><td>{{ '%.2f'|format(gst.sgst) }}</td></tr>
+      {% else %}<tr class="wo-gst"><th>IGST :</th><td>{{ '%.2f'|format(gst.igst) }}</td></tr>{% endif %}
+      <tr class="wo-grand"><th>Grand Total :</th><td>{{ '%.2f'|format(order.total or 0) }}</td></tr>
+    </table>
+  </div>
+  {% include "_rx_box.html" %}
+  <table class="wo-foot">
+    <tr><th>Salesman :</th><td>{{ seller }}</td><th>Billed by :</th><td>{{ order.billed_by }}</td></tr>
+    {% if consultant %}<tr><th>Lens consultant :</th><td colspan="3">{{ consultant.name }}</td></tr>{% endif %}
+    <tr><th>Remarks :</th><td colspan="3" class="wo-remarks">{{ order.remarks }}{% if order.note %}{% if order.remarks %} · {% endif %}{{ order.note }}{% endif %}</td></tr>
+  </table>
+</section>
+{% endfor %}
+<script>
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
+  const only = b.dataset.copy;
+  document.querySelectorAll('[data-sheet]').forEach(s => s.classList.toggle('no-print', !!only && s.dataset.sheet !== only));
+  window.print();
+}));
+</script>
 {% endblock %}

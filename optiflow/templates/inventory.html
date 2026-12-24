@@ -1,20 +1,71 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="page-title">{{ page_title }} <span class="sub">Total stock value: {{ total_value|money }}</span></h1>
+<div class="page-head">
+  <div>
+    <h1 class="mb0">{{ page_title }}{% if shop %} · {{ shop.name }}{% elif not shop_id %} · all shops{% endif %}</h1>
+    <p class="muted">{{ rows|length }} items · {{ total_qty|qty }} pieces · stock value {{ total_value|money }}
+      {% if shop_id %}<br><span class="small">Free to sell = in the shop less what is held for customers' orders: the stock the POS and the sales order show.</span>{% endif %}</p>
+  </div>
+</div>
+<form class="card stock-filter" method="get" action="/inventory" id="stockFilter">
+  <label class="shop-pick">Shop
+    <select id="shopSel" name="shop" autocomplete="off" onchange="pickShop(this)">
+      {% for s in shops %}<option value="{{ s.id }}"{% if s.id == shop_id %} selected{% endif %}>{{ s.code }} · {{ s.name }}</option>{% endfor %}
+      {% if may_all %}<option value="all"{% if not shop_id %} selected{% endif %}>All shops</option>{% endif %}
+    </select></label>
+  <input type="search" name="q" value="{{ q }}" placeholder="Barcode, name, brand, model, colour" aria-label="Search stock" style="flex:1 1 260px">
+  <label class="check"><input type="checkbox" name="every" value="1"{% if every %} checked{% endif %} onchange="this.form.submit()"> Show items with no stock</label>
+  <button class="btn">Search</button>
+</form>
+<script>
+function pickShop(sel) {
+  // the top bar follows; "All shops" is only this page's view
+  if (sel.value !== 'all') document.cookie = 'of_shop=' + sel.value + '; path=/; max-age=31536000; samesite=lax';
+  sel.form.submit();
+}
+</script>
 <div class="card">
-<table class="tbl"><thead><tr><th>SKU</th><th>Product</th><th>Kind</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">Price</th><th class="num">Value</th><th>Status</th></tr></thead><tbody>
+{% if shop_id %}
+<table class="tbl"><thead><tr><th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th>
+  <th class="num">In shop</th><th class="num" title="Held for customers' sales orders">Held</th><th class="num">Free to sell</th>
+  <th class="num" title="In parcels sent to this shop, not received yet">On the way</th>
+  <th class="num">Cost</th><th class="num">MRP</th><th class="num">Value</th><th>Status</th></tr></thead><tbody>
 {% for r in rows %}
 <tr>
-  <td class="mono">{{ r.product.sku }}</td>
-  <td>{{ r.product.name }}</td>
-  <td><span class="badge muted">{{ r.product.kind }}</span></td>
-  <td class="num">{{ r.qty }}</td>
+  <td class="mono">{{ r.product.item_no or r.product.barcode or r.product.sku }}</td>
+  <td>{{ r.product.name }}{% if r.product.model or r.product.colour %}<div class="muted small">{{ [r.product.model, r.product.colour, r.product.size]|select|join(' · ') }}</div>{% endif %}</td>
+  <td>{{ r.product.brand.name if r.product.brand else '' }}</td>
+  <td><span class="badge muted">{{ r.cat.name if r.cat else r.product.kind }}</span></td>
+  <td class="num">{{ r.qty|qty }}</td>
+  <td class="num">{{ r.held|qty if r.held else '' }}</td>
+  <td class="num"><b>{{ r.free|qty }}</b></td>
+  <td class="num">{{ r.coming|qty if r.coming else '' }}</td>
   <td class="num">{{ r.product.cost|money }}</td>
   <td class="num">{{ r.product.price|money }}</td>
   <td class="num">{{ r.value|money }}</td>
-  <td><span class="badge {{ 'bad' if r.qty <= 0 else ('warn' if r.low else 'ok') }}">{{ 'out' if r.qty <= 0 else ('low' if r.low else 'ok') }}</span></td>
+  <td><span class="badge {{ 'bad' if r.state == 'out' else ('warn' if r.state == 'low' else 'ok') }}">{{ r.state }}</span></td>
 </tr>
+{% else %}<tr><td colspan="12" class="muted">No stock{{ ' matching "' ~ q ~ '"' if q }} in {{ shop.name if shop else 'this shop' }}.</td></tr>
 {% endfor %}
 </tbody></table>
+{% else %}
+<table class="tbl"><thead><tr><th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th>
+  {% for s in shops %}<th class="num" title="{{ s.code }}">{{ s.name }}</th>{% endfor %}
+  <th class="num">Total</th><th class="num">Value</th><th>Status</th></tr></thead><tbody>
+{% for r in rows %}
+<tr>
+  <td class="mono">{{ r.product.item_no or r.product.barcode or r.product.sku }}</td>
+  <td>{{ r.product.name }}</td>
+  <td>{{ r.product.brand.name if r.product.brand else '' }}</td>
+  <td><span class="badge muted">{{ r.cat.name if r.cat else r.product.kind }}</span></td>
+  {% for s in shops %}<td class="num">{{ r.per[s.id]|qty if r.per[s.id] else '' }}</td>{% endfor %}
+  <td class="num"><b>{{ r.qty|qty }}</b></td>
+  <td class="num">{{ r.value|money }}</td>
+  <td><span class="badge {{ 'bad' if r.state == 'out' else ('warn' if r.state == 'low' else 'ok') }}">{{ r.state }}</span></td>
+</tr>
+{% else %}<tr><td colspan="{{ 7 + shops|length }}" class="muted">No stock{{ ' matching "' ~ q ~ '"' if q }}.</td></tr>
+{% endfor %}
+</tbody></table>
+{% endif %}
 </div>
 {% endblock %}

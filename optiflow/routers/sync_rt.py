@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import auth, config
@@ -426,8 +426,16 @@ def product_edit(pid: int, request: Request, user=Depends(auth.require_perm("inv
     brands = db.execute(select(Brand).where(Brand.active == True).order_by(Brand.name)).scalars().all()  # noqa: E712
     cats = db.execute(select(Category).where(Category.active == True).order_by(Category.name)).scalars().all()  # noqa: E712
     look = tax_categories.Lookup(db)
+    # every purchase order brings its own barcode: the same item bought again is a product of its own
+    from ..models import PurchaseOrder
+    root = p.lot_of_id or p.id
+    lots = db.execute(select(Product).where(or_(Product.id == root, Product.lot_of_id == root))
+                      .order_by(Product.id)).scalars().all()
+    po_no = dict(db.execute(select(PurchaseOrder.id, PurchaseOrder.number).where(
+        PurchaseOrder.id.in_([x.lot_po_id for x in lots if x.lot_po_id]))).all())
     return render(request, "product_edit.html", {
         "user": user, "p": p, "brands": brands, "cats": cats,
+        "lots": [{"p": x, "po": po_no.get(x.lot_po_id, "")} for x in lots] if len(lots) > 1 else [],
         "cat_tax": {c.id: look.tax(c) for c in cats}, "cat_hsn": {c.id: c.hsn_code for c in cats},
         "page_title": f"Edit {p.sku}"})
 

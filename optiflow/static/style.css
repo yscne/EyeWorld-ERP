@@ -1853,3 +1853,174 @@ form.inline { display: inline; }
 .net-bar[hidden] { display: none; }
 .is-saving { opacity: .6; }
 .draft-offer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+
+/* special order details, filled after billing (order page) */
+.so-special.todo { border-color: #e7b46a; background: #fffaf2; }
+.so-special-line { border-top: 1px solid var(--line); padding: 8px 0; }
+.so-special-line:first-of-type { border-top: 0; }
+.so-special-line > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.so-special-form { margin-top: 10px; }
+.stock-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.stock-filter .check { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.stock-filter .check input { width: auto; }
+
+/* ======================================================================
+   SALES ORDER AS A BILL — numbered one-line rows, the search line under
+   the last row, totals and payment at the foot (order_new.html)
+   ====================================================================== */
+.bill-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 28px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.bill-head b { font-size: 20px; color: var(--ink); margin-left: 6px; letter-spacing: .02em; }
+.pos-bill-head { margin: -4px 0 14px; }
+.bill .bill-cust { padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.bill .so-grid { gap: 10px 14px; }
+.bill .so-cof { margin-top: 8px; }
+.bill .so-lab { margin: 0; padding: 0; border: 0; min-height: 0; display: inline-flex; }
+.bill-wrap { overflow-x: auto; margin-top: 10px; }
+.bill-tbl { width: 100%; min-width: 1060px; border-collapse: collapse; font-size: 13px; }
+.bill-tbl thead th { text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+  padding: 6px 5px; border-top: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); white-space: nowrap; }
+.bill-tbl thead th.num { text-align: right; }
+.bill-tbl td { padding: 5px 5px; border-bottom: 1px dashed var(--line); vertical-align: middle; }
+.bill-tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.bill-tbl .b-no { width: 28px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.bill-tbl .b-code { width: 86px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.bill-tbl .b-prod { min-width: 180px; }
+.bill-tbl .b-name { font-weight: 600; }
+.bill-tbl .b-sub { margin-top: 2px; color: var(--muted); }
+.bill-tbl .b-sub .stock-pill { font-size: 10.5px; padding: 1px 7px; }
+.bill-tbl .b-brand { width: 110px; min-width: 98px; }
+.bill-tbl .b-eye { width: 52px; min-width: 52px; }
+.bill-tbl .b-rx { width: 59px; min-width: 59px; }
+.bill-tbl .b-qty { width: 46px; }
+.bill-tbl .b-pct { width: 56px; }
+.bill-tbl .b-money { width: 80px; min-width: 76px; }
+.bill-tbl .b-amt { font-weight: 700; }
+.bill-tbl .b-act { width: 52px; white-space: nowrap; text-align: right; }
+.b-btn { border: 0; background: none; padding: 3px 5px; border-radius: 6px; cursor: pointer; color: var(--muted); font-size: 13px; line-height: 1; }
+.b-btn:hover { background: var(--brand-soft); color: var(--ink); }
+.b-btn.ok { color: var(--ok); font-weight: 700; }
+#billBody:focus { outline: none; }
+#billBody:focus-within tr.sel:not(.editing) td, #billBody:focus tr.sel td { background: #eef3fb; }
+tr.bill-line { cursor: default; }
+tr.bill-line:hover td { background: #faf8f4; }
+tr.bill-line.sel td { background: #f3f1ec; }
+tr.bill-line.sel td.b-no { box-shadow: inset 3px 0 0 var(--brand); }
+tr.bill-line.editing td { background: #fffaf2; border-bottom: 1px solid #e7b46a; }
+tr.bill-line.bad td.b-no, tr.bill-line.bad .b-name { color: var(--danger); }
+tr.bill-line.flash td { animation: billFlash .9s ease-out; }
+@keyframes billFlash { from { background: #e8f5ec; } to { background: transparent; } }
+tr.bill-line.editing input, tr.bill-line.editing select { width: 100%; min-width: 0; padding: 4px 6px; font-size: 13px; height: 30px; box-sizing: border-box; }
+tr.bill-line.editing .b-prod select { margin-bottom: 4px; }
+tr.bill-line.editing input[type="number"] { text-align: right; appearance: textfield; -moz-appearance: textfield; }
+tr.bill-line.editing input[type="number"]::-webkit-inner-spin-button { display: none; }
+tr.bill-line.editing .b-rx input { padding: 4px 5px; text-align: right; }
+tr.bill-line.editing .b-eye select { padding: 4px 2px; text-align: center; appearance: none; -webkit-appearance: none; background-image: none; }
+.b-force { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-weight: 500; }
+tr.bill-line.editing .b-force input { width: auto; height: auto; }
+.bill-entry td { border-bottom: 1.5px solid var(--line-strong); padding-top: 8px; padding-bottom: 8px; vertical-align: top; }
+.bill-search { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+.bill-find { flex: 1 1 420px; flex-wrap: wrap; margin: 0; }
+.bill-find input { font-size: 15px; }
+/* in the flow under the entry line: the bill's scroll box would cut off a list that floats */
+.bill-list { position: static; flex: 1 1 100%; margin-top: 0; max-height: 46vh; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.bill-hit.active { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(35, 34, 32, .12); background: var(--brand-soft); }
+.bill-custom { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bill-custom select { width: auto; height: 32px; padding: 0 30px 0 12px; line-height: 30px; font-size: 13px; }
+.bill-keys { margin: 8px 0 0; }
+.bill-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 24px; align-items: end; margin-top: 14px; padding-top: 14px; border-top: 1.5px solid var(--line-strong); }
+.bill-pay { max-width: 420px; }
+.bill-pay .pay-methods { grid-template-columns: repeat(4, 1fr); }
+.bill-pay #payOne { margin-top: 10px; }
+.bill-pay .pay-split-row[hidden] { display: none; }
+.bill-balance { display: flex; justify-content: space-between; margin-top: 10px; font-size: 14px; }
+.bill-balance.owing b { color: #b45309; }
+.bill-totals { width: auto; margin: 0; }
+.bill-totals .grand { font-size: 26px; }
+@media (max-width: 900px) {
+  .bill-foot { grid-template-columns: minmax(0, 1fr); }
+  .bill-pay { max-width: none; }
+}
+
+/* ======================================================================
+   PRINTED BILLS — the shops' work order: logo and address, customer box,
+   ruled item table, totals, RE / LE powers (order_print, sale_invoice_print)
+   ====================================================================== */
+.wo-tools { margin-bottom: 14px; }
+.wo-sheet { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: 800px; min-height: 1080px; margin: 0 auto 22px;
+  padding: 26px 28px; background: #fff; color: #000; font: 13.5px/1.35 Arial, "Liberation Sans", sans-serif; box-shadow: 0 1px 6px rgba(0,0,0,.12); }
+.wo-sheet table { border-collapse: collapse; }
+.wo-sheet th { font-weight: 700; color: #000; }
+.wo-head { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-bottom: 12px; }
+.wo-brand { display: flex; align-items: center; gap: 12px; }
+.wo-brand img { height: 62px; display: block; }
+.wo-co { font-size: 23px; font-weight: 700; letter-spacing: .02em; line-height: 1.1; }
+.wo-tag { font-size: 10.5px; margin-top: 3px; }
+.wo-shop { max-width: 46%; text-align: right; font-weight: 700; font-size: 14px; }
+.wo-title { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 5px 0; text-align: center; font-weight: 700; font-size: 15px; }
+.wo-cust { display: flex; justify-content: space-between; gap: 20px; padding: 7px 0; }
+.wo-cust th, .wo-foot th, .wo-sum th { text-align: left; white-space: nowrap; padding: 3px 10px 3px 2px; vertical-align: top; }
+.wo-cust td, .wo-foot td, .wo-sum td { padding: 3px 2px; vertical-align: top; }
+.wo-strong { font-weight: 700; }
+.wo-no { font-size: 17px; line-height: 1.1; }
+.wo-items { flex: 1 1 auto; width: 100%; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+.wo-items th { border-bottom: 1.5px solid #000; padding: 7px 6px; text-align: center; white-space: nowrap; }
+.wo-items td { padding: 6px; vertical-align: top; }
+.wo-items th + th, .wo-items td + td { border-left: 1.5px solid #000; }
+.wo-items .l { text-align: left; padding-left: 2px; }
+.wo-items .c { text-align: center; }
+.wo-items .n { text-align: right; white-space: nowrap; }
+.wo-items th:not(.l) { width: 82px; }
+.wo-items tr:not(.wo-fill) td { height: 1px; }
+.wo-fill td { height: 100%; padding: 0; }
+.wo-item { display: flex; gap: 12px; }
+.wo-item small { display: block; font-size: 11.5px; }
+.wo-code { flex: 0 0 74px; }
+.wo-sum { display: flex; justify-content: space-between; border-bottom: 1.5px solid #000; break-inside: avoid; }
+.wo-money { width: 300px; border-left: 1.5px solid #000; }
+.wo-money th { padding-left: 8px; }
+.wo-money td { text-align: right; font-weight: 700; }
+.wo-money .wo-gst th, .wo-money .wo-gst td { font-weight: 400; font-size: 12.5px; }
+.wo-money .wo-grand th, .wo-money .wo-grand td { font-size: 15.5px; }
+.wo-small { font-size: 11.5px; }
+.wo-rx { display: flex; justify-content: space-between; gap: 40px; padding: 6px 0 8px; border-bottom: 1.5px solid #000; break-inside: avoid; }
+.wo-eye { flex: 0 1 42%; }
+.wo-eye-name { text-align: center; font-weight: 700; padding-bottom: 5px; }
+.wo-eye-name small { font-weight: 400; }
+.wo-eye table { width: 100%; table-layout: fixed; }
+.wo-eye th, .wo-eye td { border: 1.5px solid #000; height: 29px; padding: 2px; text-align: center; }
+.wo-foot { margin-top: 6px; break-inside: avoid; }
+.wo-foot td { padding-right: 34px; }
+.wo-remarks { white-space: pre-line; }
+.wo-inv .wo-items th:not(.l) { width: 62px; }
+.wo-inv .wo-items .wo-w { width: 78px; }
+@media print {
+  .wo-sheet { max-width: none; min-height: 258mm; margin: 0; padding: 0; box-shadow: none; font-size: 12.5px; break-after: page; }
+  .wo-sheet:last-of-type { break-after: auto; }
+  .wo-items thead { display: table-header-group; }
+  body:has(.wo-sheet) main { padding: 0 !important; margin: 0 !important; }
+}
+.wo-hsn { width: 100%; margin: 8px 0; font-size: 11.5px; break-inside: avoid; }
+.wo-hsn th, .wo-hsn td { border: 1px solid #000; padding: 3px 6px; text-align: right; }
+.wo-hsn th:first-child, .wo-hsn td:first-child { text-align: left; }
+.wo-inv .wo-rx { border-top: 1.5px solid #000; }
+.wo-end { display: flex; justify-content: space-between; gap: 30px; break-inside: avoid; }
+.wo-sign { flex: 0 0 auto; margin-top: 9px; text-align: right; font-size: 12px; break-inside: avoid; }
+
+/* sales order: GST cell, note and names under the lines, custom lens check */
+.bill-tbl .b-gst { width: 66px; min-width: 66px; }
+tr.bill-line.editing .b-gst select { padding: 4px 2px 4px 6px; background-position: right 2px center; }
+tr.bill-line.editing input[type="number"] { padding: 4px 5px; }
+.bill-meta { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 12px; align-items: start; }
+.bill-meta textarea { width: 100%; min-height: 62px; resize: vertical; box-sizing: border-box; }
+.lens-check { margin-top: 12px; padding: 10px 12px; border: 1px solid #e7b46a; border-radius: 10px; background: #fffaf2; overflow-x: auto; }
+.lens-check h4 { margin: 0 0 6px; font-size: 13.5px; }
+.lens-check table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 13px; }
+.lens-check th { text-align: left; font-size: 11px; color: var(--muted); padding: 3px 8px; }
+.lens-check td { padding: 5px 8px; border-top: 1px solid #f0dcbc; }
+.lens-check .num { text-align: right; font-variant-numeric: tabular-nums; }
+.lens-check tbody tr { cursor: pointer; }
+.lens-check tbody tr:hover td { background: #fff3df; }
+.lens-check .lc-pow { font-weight: 700; font-size: 14px; }
+.lens-check .lc-miss { color: var(--danger); font-weight: 600; }
+.lens-check button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+@media (max-width: 900px) { .bill-meta { grid-template-columns: minmax(0, 1fr); } }

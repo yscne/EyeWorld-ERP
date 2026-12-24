@@ -65,7 +65,8 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
     if not lines:
         raise HTTPException(400, "no lines — add at least one product")
     try:
-        purchase_entry.resolve_lines(db, lines)
+        made = purchase_entry.resolve_lines(db, lines)
+        brought = purchase_entry.assign_lots(db, lines, made)
         code = purchase_entry.prefix(db, PurchaseOrder, form.get("prefix"))
     except (TypeError, ValueError, OverflowError) as exc:
         db.rollback()
@@ -77,6 +78,7 @@ async def po_create(request: Request, user=Depends(auth.require_user), db: Sessi
         db, shop_id=posted_shop_id(request, db, user, form.get("shop_id"), stock=True), supplier_id=int(raw_sup),
         user_id=user.id, lines=lines, prefix=code, note=form.get("note", ""),
     )
+    purchase_entry.set_lot_po(db, brought, po)
     from ..services import notices
     notices.po_sent(db, po, None, user.id)
     db.commit()

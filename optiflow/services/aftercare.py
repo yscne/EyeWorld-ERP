@@ -299,7 +299,8 @@ def approve_cancel(session: Session, order: SalesOrder, *, fee: float, method: s
             a.applied = round(a.applied + keep, 2)
             accounting.post(session, f"Cancel {order.number}: " + (f"fee {keep:.2f}, " if keep else "")
                             + f"refund {back:.2f}", lines, source="order_cancel", ref_type="customer_advance",
-                            ref_id=a.id, ref_uuid=a.uuid, shop_id=a.shop_id, date=when, user_id=user_id or 0)
+                            ref_id=a.id, ref_uuid=a.uuid, shop_id=a.shop_id, date=when, user_id=user_id or 0,
+                            needs_shift=False)
             capture(session, a, "update", t)
             refunded = round(refunded + back, 2)
         if left_fee > 0.009:

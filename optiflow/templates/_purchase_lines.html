@@ -28,7 +28,7 @@
     {% for k,title,size in [('brand','Brand',60),('barcode','Barcode',40),('model','Model',60),('colour','Colour',40),('size','Size',20)] %}
     <label class="buy-wide" data-detail>{{ title }}<input data-k="{{ k }}" maxlength="{{ size }}"></label>
     {% endfor %}
-    <label data-rx class="buy-small">Eye<select data-k="rx_eye"><option></option><option>R</option><option>L</option><option>Both</option></select></label>
+    <label data-rx class="buy-small">Eye<select data-k="rx_eye"><option></option><option value="R">RE</option><option value="L">LE</option><option value="Both">BE</option></select></label>
     {% for k,title in [('sph','SPH'),('cyl','CYL'),('axis','Axis'),('add','ADD')] %}
     <label data-rx>{{ title }}<input data-k="rx_{{ k }}" type="number" {% if k == 'axis' %}min="0" max="180"{% else %}step="0.25"{% endif %}></label>
     {% endfor %}

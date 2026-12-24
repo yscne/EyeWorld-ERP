@@ -8,6 +8,15 @@ from sqlalchemy.orm import Session
 
 from ..models import StockMove
 
+# how an eye reads on every bill, form and request: right, left, both
+EYES = {"od": "RE", "os": "LE", "ou": "BE"}
+
+
+def eye_label(raw) -> str:
+    """RE, LE or BE for a stored eye (od/os/ou on orders, R/L/Both on purchases)."""
+    key = str(raw or "").strip().lower()
+    return EYES.get({"r": "od", "l": "os", "both": "ou"}.get(key, key), str(raw or "").strip())
+
 
 def next_number(session: Session, table, prefix: str, field: str = "number",
                 sep: str = "-", width: int = 6, tag: bool = True, start: int = 1) -> str:
@@ -42,6 +51,19 @@ def stock_map(session: Session, shop_id: int | None = None) -> dict[int, float]:
     if shop_id is not None:
         q = q.where(StockMove.shop_id == shop_id)
     return {pid: qty or 0.0 for pid, qty in session.execute(q).all()}
+
+
+def free_stock(session: Session, shop_id: int | None, except_order: int | None = None) -> dict[int, float]:
+    """What a shop can sell now: its stock less what is held for customers'
+    orders (an order being edited keeps what it holds). The POS, the sales
+    order form and Stock Levels all show this number. No shop: every shop's
+    stock, nothing held taken off."""
+    qty = stock_map(session, shop_id)
+    if shop_id:
+        from .reservations import held
+        for pid, h in held(session, shop_id, except_order=except_order).items():
+            qty[pid] = qty.get(pid, 0.0) - h
+    return qty
 
 
 def stock_by_shop(session: Session, shop_ids: list[int]) -> dict[int, dict[int, float]]:

@@ -20,17 +20,66 @@ router = APIRouter()
 
 
 @router.get("/inventory")
-def levels(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+def levels(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session),
+           shop: str = "", q: str = "", every: int = 0):
+    """Stock in one shop (the one picked in the top bar, head office too), or
+    in every shop side by side. Free to sell = in the shop less what is held
+    for customers' orders: the number the POS and the sales order show."""
     if not auth.has_perm(user, "inventory") and user.role not in ("admin", "manager", "cashier"):
         raise HTTPException(403)
-    qty = stock_map(db)
-    products = db.execute(select(Product).where(Product.active == True).order_by(Product.name)).scalars().all()  # noqa: E712
-    rows = [{"product": p, "qty": qty.get(p.id, 0.0),
-             "value": round(qty.get(p.id, 0.0) * p.cost, 2),
-             "low": qty.get(p.id, 0.0) <= p.min_level} for p in products]
-    total_value = sum(r["value"] for r in rows)
+    from sqlalchemy import func, or_
+    from ..models import Brand, Transfer, TransferLine
+    from ..services import node
+    from ..services.common import free_stock
+    from ..services.reservations import held
+    from ..services.tax_categories import Lookup
+    shops = stock_shops(db, user)
+    may_all = not user.shop_id and not node.is_shop() and len(shops) > 1
+    if shop == "all" and may_all:
+        shop_id = 0
+    elif shop.isdigit() and int(shop) in {s.id for s in shops}:
+        shop_id = int(shop)
+    else:
+        shop_id = current_shop_id(request, shops)
+    stmt = select(Product).where(Product.active == True, Product.kind != "service")  # noqa: E712
+    for word in q.split()[:6]:
+        like = f"%{word}%"
+        stmt = stmt.where(or_(Product.name.ilike(like), Product.item_no.ilike(like), Product.sku.ilike(like),
+                              Product.barcode.ilike(like), Product.model.ilike(like), Product.colour.ilike(like),
+                              Product.brand_id.in_(select(Brand.id).where(Brand.name.ilike(like)))))
+    products = db.execute(stmt.order_by(Product.name)).scalars().all()
+    look = Lookup(db)
+    rows = []
+    if shop_id:
+        here = stock_map(db, shop_id)
+        holds = held(db, shop_id)
+        coming = dict(db.execute(select(TransferLine.product_id, func.sum(TransferLine.qty))
+                                 .join(Transfer, Transfer.id == TransferLine.transfer_id)
+                                 .where(Transfer.to_shop == shop_id, Transfer.status == "in_transit")
+                                 .group_by(TransferLine.product_id)).all())
+        for p in products:
+            qty, h, way = here.get(p.id, 0.0), holds.get(p.id, 0.0), float(coming.get(p.id) or 0.0)
+            if not every and abs(qty) < 1e-9 and not way:
+                continue
+            free = round(qty - h, 2)
+            rows.append({"product": p, "cat": look.category(p), "qty": round(qty, 2), "held": round(h, 2),
+                         "free": free, "coming": round(way, 2), "value": round(qty * (p.cost or 0), 2),
+                         "state": "out" if free <= 0 else ("low" if free <= (p.min_level or 0) else "ok")})
+    else:
+        by_shop = stock_by_shop(db, [s.id for s in shops])
+        for p in products:
+            per = {s.id: by_shop[s.id].get(p.id, 0.0) for s in shops}
+            total = round(sum(per.values()), 2)
+            if not every and abs(total) < 1e-9:
+                continue
+            rows.append({"product": p, "cat": look.category(p), "per": per, "qty": total,
+                         "value": round(total * (p.cost or 0), 2),
+                         "state": "out" if total <= 0 else ("low" if total <= (p.min_level or 0) else "ok")})
     return render(request, "inventory.html", {
-        "user": user, "rows": rows, "total_value": round(total_value, 2),
+        "user": user, "rows": rows, "shops": shops, "shop_id": shop_id, "may_all": may_all,
+        "shop": next((s for s in shops if s.id == shop_id), None), "q": q, "every": every,
+        "total_qty": round(sum(r["qty"] for r in rows), 2),
+        "total_value": round(sum(r["value"] for r in rows), 2),
         "page_title": "Stock Levels",
     })
 
@@ -103,8 +152,11 @@ def barcodes_page(request: Request, user=Depends(auth.require_user),
     rows = db.execute(select(Product).order_by(Product.item_no, Product.sku)).scalars().all()
     missing = sum(1 for p in rows if not p.item_no)
     shops = db.execute(select(Shop).where(Shop.barcode_no != "").order_by(Shop.barcode_no)).scalars().all()
+    from ..models import PurchaseOrder
+    lot_po = dict(db.execute(select(PurchaseOrder.id, PurchaseOrder.number).where(
+        PurchaseOrder.id.in_(select(Product.lot_po_id).where(Product.lot_po_id.is_not(None))))).all())
     return render(request, "barcodes.html", {
-        "user": user, "rows": rows, "missing": missing, "shops": shops,
+        "user": user, "rows": rows, "missing": missing, "shops": shops, "lot_po": lot_po,
         "page_title": "Barcode Management"})
 
 

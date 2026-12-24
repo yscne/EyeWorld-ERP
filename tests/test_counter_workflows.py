@@ -7,14 +7,14 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from test_security_hardening import _login, app  # sets the isolated test env first
 
 from optiflow import auth
 from optiflow.db import get_engine, get_sessionmaker
-from optiflow.models import (GRN, Backorder, Brand, Customer, CustomerAdvance,
+from optiflow.models import (GRN, Backorder, Brand, Customer, CustomerAdvance, LensCode,
                              Damage, JournalEntry, POLine, Product, PurchaseInvoice,
                              PurchaseOrder, Quotation, Sale, SalesOrder,
                              SalesOrderLine, Shift, Shop, StockMove, SyncState, User)
@@ -40,7 +40,7 @@ def _post_order(client, **form):
 def _order(resp) -> SalesOrder:
     assert resp.status_code == 303, resp.text
     with get_sessionmaker("main")() as db:
-        return db.get(SalesOrder, int(resp.headers["location"].rsplit("/", 1)[1]))
+        return db.get(SalesOrder, int(resp.headers["location"].split("?")[0].rsplit("/", 1)[1]))
 
 
 def test_day_book_and_cash_book_open_without_dates():
@@ -103,25 +103,34 @@ def test_order_line_takes_product_details_and_lens_values():
     assert o.expected_date == datetime(2026, 12, 24)
     with get_sessionmaker("main")() as db:
         ln = db.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == o.id)).scalar_one()
-        assert (ln.brand, ln.barcode, ln.rx_eye, ln.rx_sph, ln.rx_cyl, ln.rx_axis, ln.rx_add) == \
-               (brand, code, "od", -1.25, None, 90, 1.5)
+        assert (ln.brand, ln.rx_eye, ln.rx_sph, ln.rx_cyl, ln.rx_axis, ln.rx_add) == \
+               (brand, "od", -1.25, None, 90, 1.5)
+        # the 2 lenses are made for this customer: each has its own code on the bill
+        codes = [c.code for c in db.execute(select(LensCode).where(LensCode.so_line_id == ln.id)
+                                            .order_by(LensCode.unit)).scalars()]
+        assert len(codes) == 2 and ln.barcode == ", ".join(codes) != code
 
 
 def test_order_form_markup():
     r = _admin().get("/orders/new")
     assert 'type="date" name="expected_date" value="20' in r.text
     assert "HSN" not in r.text[r.text.index('id="orderForm"'):]
-    # the lines are a grid in the paper invoice's column order
-    head = r.text[r.text.index('id="linesTable"'):r.text.index('</thead>')]
-    cols = ["Del", "Barcode", "Category", "Brand", "Particulars", "Left/Right", "Sph", "Cyl", "Axis",
-            "+Add", "Pd", "Qty", "Rate (MRP)", "Gross Value", "Disc%", "Disc. Value", "Net Value"]
+    # a bill: numbered one-line rows in the paper bill's column order
+    bill = r.text[r.text.index('id="billTbl"'):]
+    head = bill[:bill.index('</thead>')]
+    cols = ["#", "Barcode", "Particulars", "Brand", "Eye", "SPH", "CYL", "AXIS", "ADD",
+            "Qty", "Rate", "Disc %", "Disc", "GST %", "Amount"]
     import re
     assert re.findall(r"<th[^>]*>([^<]+)</th>", head) == cols
-    tpl = r.text[r.text.index('id="lineTpl"'):]
-    order = [tpl.index(f'data-f="{k}"') for k in
-             ("barcode", "type", "product", "eye", "sph", "cyl", "axis", "add", "pd", "qty", "price", "pct", "disc")]
-    assert order == sorted(order)
-    assert 'data-f="brand"' not in tpl and "so-ord" in tpl
+    # the search line under the bill, items without a barcode, and the payment with split
+    for bit in ('id="entry"', 'id="entryList"', "Lens without barcode", "Contact lens without barcode",
+                'id="otherType"', 'id="splitBtn"', 'name="payments"', 'id="tTotal"'):
+        assert bit in r.text, bit
+    # no special order form on the bill: its details are filled after saving
+    form = r.text[r.text.index('id="orderForm"'):r.text.index("</form>", r.text.index('id="orderForm"'))]
+    assert "/special" not in form and 'name="ipd"' not in form
+    # the catalogue is not sent with the page: the search box finds the items
+    assert "const PRODS = {}" in r.text
 
 
 def test_camera_is_allowed_only_on_the_order_screen():
@@ -440,6 +449,13 @@ def test_data_reset_sits_under_others():
     assert "Data Reset" in _admin().get("/reports/training").text
 
 
+def test_sync_console_is_under_admin_and_trial_balance_is_shown():
+    from optiflow.templates_ctx import SIDEBAR
+    where = {i["path"]: (g["title"], bool(i.get("secondary"))) for g in SIDEBAR["admin"] for i in g["items"]}
+    assert where["/sync"] == ("Admin", False)
+    assert where["/accounting/trial-balance"] == ("Accounting", False)
+
+
 def test_sample_catalogue_removal(tmp_path):
     src = sqlite3.connect(get_engine("main").url.database)
     dst = sqlite3.connect(tmp_path / "node.db")
@@ -523,7 +539,7 @@ def test_order_with_prescription_makes_a_lab_job_that_follows_the_order():
     rx_id = _rx_for(cid, right_sphere=-2.0, right_cylinder=-0.5, right_axis=175,
                     left_sphere=-1.75, right_add=1.0, pd=63)
     listed = client.get(f"/api/customers/{cid}/prescriptions").json()
-    assert listed[0]["id"] == rx_id and listed[0]["summary"] == "R -2.00 / -0.50 x 175  L -1.75  ADD +1.00  PD 63"
+    assert listed[0]["id"] == rx_id and listed[0]["summary"] == "RE -2.00 / -0.50 x 175  LE -1.75  ADD +1.00  PD 63"
     assert listed[0]["od"]["axis"] == 175
     # the customer page links each prescription to a new order made to it
     assert f"/orders/new?customer_id={cid}&amp;prescription_id={rx_id}" in client.get(f"/customers/{cid}").text
@@ -536,9 +552,9 @@ def test_order_with_prescription_makes_a_lab_job_that_follows_the_order():
         job = db.execute(select(LabJob).where(LabJob.order_id == order.id)).scalar_one()
         assert (job.customer_id, job.shop_id, job.prescription_id, job.lab_name, job.status) == \
             (cid, order.shop_id, rx_id, "Zeiss Lab", "ordered")
-        assert job.rx_summary.startswith("R -2.00") and job.promised_on == order.expected_date
+        assert job.rx_summary.startswith("RE -2.00") and job.promised_on == order.expected_date
     page = client.get(f"/orders/{order.id}").text
-    assert job.number in page and "R -2.00 / -0.50 x 175" in page and "Mark surfaced" in page
+    assert job.number in page and "RE -2.00 / -0.50 x 175" in page and "Mark surfaced" in page
     assert order.number in client.get("/lab/jobs").text
 
     assert client.post(f"/orders/{order.id}/lab-status", data={"status": "ready"},
@@ -575,7 +591,7 @@ def test_lab_job_rules_on_orders():
                            follow_redirects=False).status_code == 303
     with get_sessionmaker("main")() as db:
         jobs = db.execute(select(LabJob).where(LabJob.order_id == order.id)).scalars().all()
-        assert len(jobs) == 1 and jobs[0].lab_name == "in-store" and jobs[0].rx_summary == "L -1.25"
+        assert len(jobs) == 1 and jobs[0].lab_name == "in-store" and jobs[0].rx_summary == "LE -1.25"
     client.post(f"/orders/{order.id}/cancel")
     with get_sessionmaker("main")() as db:
         assert db.get(LabJob, jobs[0].id).status == "cancelled"
@@ -621,9 +637,9 @@ def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
         db.commit()
         item = p.item_no
         shop = db.execute(select(Shop).where(Shop.barcode_no == "01")).scalars().first()
-    # the maker's code on the box finds it; the cart shows the shop's own barcode
+    # the maker's code on the box finds it; the cart shows the item's own barcode
     hit = client.get("/api/products/search", params={"q": "8900001112223", "shop_id": shop.id}).json()
-    assert len(hit) == 1 and (hit[0]["barcode"], hit[0]["brand"]) == ("01" + item, "Splitvue")
+    assert len(hit) == 1 and (hit[0]["barcode"], hit[0]["brand"]) == (item, "Splitvue")
     page = client.get("/pos").text
     assert "<th>Barcode</th><th>Item</th><th>Brand</th><th>Qty</th>" in page
     assert 'data-m="wallet"' in page and 'data-m="transfer"' not in page and 'data-m="credit"' not in page
@@ -632,52 +648,18 @@ def test_pos_cart_shows_barcode_and_brand_and_no_seller_rates():
     assert not re.search(r"\d%\)", seller_box)
 
 
-def test_pos_sale_is_listed_as_a_delivered_sales_order():
+def test_pos_sale_makes_no_sales_order():
     client = _admin()
+    count = select(func.count(SalesOrder.id))
+    before = _rows_one(count)
     pid = _stocked_product("POS-SO", 1, 5)
     sale = _sale(_sell(client, pid, qty=2, discount=10))
-    assert sale.order_id
-    with get_sessionmaker("main")() as db:
-        order = db.get(SalesOrder, sale.order_id)
-        lines = db.execute(select(SalesOrderLine).where(SalesOrderLine.order_id == order.id)).scalars().all()
-        assert (order.status, order.delivery_status) == ("completed", "delivered")
-        assert order.note == f"POS sale {sale.number}" and order.shop_id == sale.shop_id
-        assert order.total == order.amount_paid == sale.total
-        # subtotal is the taxable value: 190 paid, 15% GST inside it
-        assert (order.discount, order.subtotal, order.total) == (10, 165.22, 190)
-        assert [(l.product_id, l.qty, l.delivered_qty) for l in lines] == [(pid, 2, 2)]
-        # the order books nothing: one stock move and one journal entry, both the sale's
-        assert len(db.execute(select(StockMove).where(StockMove.product_id == pid,
-                                                      StockMove.reason == "sale")).all()) == 1
-        assert stock_on_hand(db, pid, 1) == 3
-        assert len(db.execute(select(JournalEntry).where(
-            JournalEntry.ref_type == "sale", JournalEntry.ref_id == sale.id)).all()) == 1
-    listed = client.get("/orders", params={"q": order.number}).text
-    assert order.number in listed and ">POS</span>" in listed
-    page = client.get(f"/orders/{order.id}").text
-    assert sale.number in page and "Deliver Now" not in page
-
-
-def test_earlier_pos_sales_get_their_order_once():
-    from optiflow.services import orders as order_svc
-    from optiflow.services import sales as sales_svc
-    pid = _stocked_product("POS-OLD", 1, 5)
-    with get_sessionmaker("main")() as db:
-        shift = Shift(shop_id=1, opening_float=0, status="closed")
-        db.add(shift)
-        db.flush()
-        till = sales_svc.create_sale(db, shop_id=1, cashier_id=1, payments=[{"method": "cash", "amount": 100}],
-                                     items=[{"product_id": pid, "qty": 1, "unit_price": 100}])
-        till.shift_id = shift.id
-        other = sales_svc.create_sale(db, shop_id=1, cashier_id=1, payments=[{"method": "cash", "amount": 100}],
-                                      items=[{"product_id": pid, "qty": 1, "unit_price": 100}])
-        db.commit()
-        assert order_svc.backfill_pos_orders(db) >= 1
-        db.commit()
-        assert db.get(Sale, till.id).order_id and db.get(Sale, other.id).order_id is None
-        made = db.get(SalesOrder, db.get(Sale, till.id).order_id)
-        assert (made.status, made.total) == ("completed", db.get(Sale, till.id).total)
-        assert order_svc.backfill_pos_orders(db) == 0
+    assert sale.order_id is None and _rows_one(count) == before
+    # the bill is in Sales History, and the POS shows a bill number but no order ID
+    assert sale.number in client.get("/sales").text
+    page = client.get("/pos").text
+    assert "Bill no." in page and "Order ID" not in page
+    assert client.get(f"/pos/invoice/{sale.id}").status_code == 200
 
 
 def _paid_order(client, phone: str, price: float = 100, qty: int = 1, sku: str = ""):
@@ -768,8 +750,9 @@ def test_part_delivered_order_cannot_be_cancelled_from_its_page():
 
 def test_shift_close_counts_cash_taken_on_orders_and_refunds():
     client = _admin()
+    # with no shift open the money is taken, but it is in no shift's count
     before, _ = _paid_order(client, "9000055510")
-    assert client.post(f"/orders/{before.id}/collect", data={"amount": "11"}).status_code == 409
+    assert client.post(f"/orders/{before.id}/collect", data={"amount": "11"}, follow_redirects=False).status_code == 303
     client.post("/pos/shift/open", data={"float": "50", "shop_id": "1"})
     order, line = _paid_order(client, "9000055511")
     url = f"/orders/{order.id}"
@@ -782,9 +765,7 @@ def test_shift_close_counts_cash_taken_on_orders_and_refunds():
     adv = _rows_one(select(CustomerAdvance.id).where(CustomerAdvance.order_id == other.id))
     client.post(f"/advances/{adv}/refund", data={"method": "cash"})
     far = _order(_post_order(client, shop_id="2", customer_name="Far", customer_phone="9000055513"))
-    assert client.post(f"/orders/{far.id}/collect", data={"amount": "5"}).status_code == 409
-    with _till_open(2):
-        assert client.post(f"/orders/{far.id}/collect", data={"amount": "5"}, follow_redirects=False).status_code == 303
+    assert client.post(f"/orders/{far.id}/collect", data={"amount": "5"}, follow_redirects=False).status_code == 303
     pid = _stocked_product("DRAWER", 1, 5)
     with get_sessionmaker("main")() as db:
         db.get(Product, pid).tax_rate = 0

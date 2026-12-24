@@ -12,7 +12,7 @@
   <div class="tbl-wrap"><table class="tbl qc-rx">
     <thead><tr><th>Eye</th><th></th><th class="num">SPH</th><th class="num">CYL</th><th class="num">AXIS</th><th class="num">ADD</th></tr></thead>
     <tbody>
-    {% for eye, name in (('od', 'Right'), ('os', 'Left')) %}{% set w = target[eye] or {} %}
+    {% for eye, name in (('od', 'RE'), ('os', 'LE')) %}{% set w = target[eye] or {} %}
     <tr class="qc-want"><td rowspan="2"><b>{{ name }}</b></td><td class="muted small">Ordered</td>
       {% for k in ('sph', 'cyl', 'axis', 'add') %}<td class="num mono">{{ rx_cell(w.get(k), k) }}</td>{% endfor %}</tr>
     <tr><td class="muted small">Measured</td>

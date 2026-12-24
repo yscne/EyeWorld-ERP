@@ -28,7 +28,7 @@
     {% if show_stock %}{% for s in live %}<th class="num" title="{{ s.name }} — free to send">{{ s.code }}</th>{% endfor %}{% endif %}
   </tr></thead><tbody>
   {% for l in x.lines %}
-  <tr><td>{{ l.product.name if l.product else l.line.product_id }} <span class="muted small mono">{{ l.product.sku if l.product }}</span>
+  <tr><td>{{ l.product.name if l.product else l.line.product_id }} <span class="muted small mono">{{ l.code if l.code is defined else (l.product.sku if l.product) }}</span>
         {% if l.lens %}<div class="req-lens mono">{{ l.lens }}</div>{% endif %}</td>
       <td class="num"><b>{{ '%g' % l.line.qty }}</b></td>
       {% if show_cost %}<td class="num"><input class="req-cost" type="number" min="0" step="0.01" value="{{ '%.2f' % (l.cost or 0) }}" data-cost-line="{{ l.line.id }}" aria-label="Cost each for {{ l.product.name if l.product }}"></td>{% endif %}

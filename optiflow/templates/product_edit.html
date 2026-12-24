@@ -6,10 +6,14 @@
   <p class="muted small">SKU is unique across the whole network. Tax rate is a fraction
   (0.15 = 15% GST). Minimum level drives the low-stock alert. Unchecking "active" hides the
   item from POS and purchase flows without deleting its history.</p>
+  {% if lots %}
+  <div class="alert info small">Bought on more than one purchase order, so each purchase has its own barcode:
+    {% for x in lots %}{% if x.p.id == p.id %}<b class="mono">{{ x.p.item_no or x.p.sku }}</b>{% else %}<a class="mono" href="/products/{{ x.p.id }}/edit">{{ x.p.item_no or x.p.sku }}</a>{% endif %}{% if x.po %} ({{ x.po }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}.</div>
+  {% endif %}
   <form method="post" action="/products/{{ p.id }}/edit">
     <div class="form-row">
       <div class="field"><label>SKU *</label><input name="sku" value="{{ p.sku }}" required></div>
-      <div class="field"><label>Item number</label><input value="{{ p.item_no }}" class="mono" readonly title="Fixed: every shop's barcode for this product ends with it"></div>
+      <div class="field"><label>Barcode</label><input value="{{ p.item_no }}" class="mono" readonly title="Fixed: the product's 7-digit barcode, the same in every shop"></div>
       <div class="field"><label>Maker's barcode</label><input name="barcode" value="{{ p.barcode }}" placeholder="code on the box"></div>
     </div>
     <div class="field"><label for="pName">Product name *</label><input id="pName" name="product_name" value="{{ p.name }}" maxlength="160" autocomplete="off" required></div>

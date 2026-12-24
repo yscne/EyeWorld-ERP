@@ -132,7 +132,7 @@ def test_glasses_out_of_tolerance_are_remade_then_dispatched_and_received():
     # out of tolerance cannot pass
     bad = {**GOOD, "od_sph": "-2.25"}
     r = ho.post(f"/lab/jobs/{job.id}/check", data={"result": "pass", "tick": ALL_TICKS, **bad})
-    assert r.status_code == 409 and "Right SPH" in r.text
+    assert r.status_code == 409 and "RE SPH" in r.text
     # it fails: back to the lab for new lenses, spoilt ones written off and ordered again
     r = ho.post(f"/lab/jobs/{job.id}/check", follow_redirects=False,
                 data={"result": "fail", "remake": "lenses", "wasted": "1", "tick": ALL_TICKS, **bad})
@@ -141,7 +141,7 @@ def test_glasses_out_of_tolerance_are_remade_then_dispatched_and_received():
         j = db.get(LabJob, job.id)
         assert (j.status, j.remake_count) == ("ordered", 1)
         qc = db.execute(select(QualityCheck).where(QualityCheck.lab_job_id == job.id)).scalars().one()
-        assert not qc.passed and "Right SPH -2.25, ordered -2.00" in qc.failure_reason
+        assert not qc.passed and "RE SPH -2.25, ordered -2.00" in qc.failure_reason
         ho_id = req_svc.head_office_shop(db).id
         assert stock_on_hand(db, lens, ho_id) == 0           # written off
         again = [r for r in req_svc.for_order(db, o.id) if r.status == "pending"]
@@ -269,7 +269,7 @@ def test_tolerances():
     bad = {"od": {"sph": -2.0, "cyl": -0.5, "axis": 100, "add": None},
            "os": {"sph": 1.25, "cyl": None, "axis": None, "add": None}, "pd": 65}
     out = quality.variances(want, bad)
-    assert any("Right AXIS" in b for b in out) and any("Left SPH" in b for b in out) and any("PD" in b for b in out)
+    assert any("RE AXIS" in b for b in out) and any("LE SPH" in b for b in out) and any("PD" in b for b in out)
     assert quality.axis_tolerance(0.25) > quality.axis_tolerance(2.0)
 
 

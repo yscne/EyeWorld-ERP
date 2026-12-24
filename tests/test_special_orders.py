@@ -1,7 +1,7 @@
 """Special orders through the real cashier, purchasing and replication services."""
 import json
 
-from test_counter_workflows import _admin, _order, _post_order
+from test_counter_workflows import _admin, _order, _post_order, _till_open
 from test_sync_nodes import _db, shop_computer
 from optiflow.models import Category, ChangeLog, Product, SalesOrderLine, StockRequest, StockRequestLine
 from optiflow.services import replicate, special_orders
@@ -45,11 +45,96 @@ def test_special_lens_order_and_revision():
 
 def test_incomplete_special_never_silently_drops_from_mixed_order():
     client = _admin()
-    for key in ("lfh", "index", "name", "coating", "rx_sph", "unit_price"):
+    # what billing needs: the particulars, the power of a lens, the rate
+    for key in ("name", "rx_sph", "unit_price"):
         row = _custom()
         (row if key in row else row["special"]).pop(key)
         response = _post_order(client, shop_id="1", lines=json.dumps([_custom("service"), row]))
         assert response.status_code == 409, key
+    # the rest can follow after billing: the bill is saved and opens on the details
+    row = _custom()
+    for key in ("lfh", "index", "coating"):
+        row["special"].pop(key)
+    response = _post_order(client, shop_id="1", lines=json.dumps([_custom("service"), row]))
+    assert response.status_code == 303 and response.headers["location"].endswith("?details=1#special")
+
+
+def _bill_lens(client, **extra):
+    """A custom lens billed with only its brand, particulars and power."""
+    with _db() as db:
+        cat = db.query(Category).filter_by(kind="lens", active=True).first()
+    row = dict(special=dict(category=cat.id, name="Varilux 1.6 progressive"), brand="Essilor",
+               qty=1, unit_price=4500, rx_eye="od", rx_sph=-1.25, rx_add=2, **extra)
+    r = _post_order(client, shop_id="1", lines=json.dumps([row]))
+    assert r.status_code == 303, r.text
+    assert r.headers["location"].endswith("?details=1#special")
+    return _order(r)
+
+
+def test_lens_billed_now_details_after_and_head_office_waits_for_them():
+    from sqlalchemy import select
+    from test_barcodes import _supplier
+    from test_head_office import _head_office, _requests
+    from optiflow.models import LensCode, PurchaseOrder, StockRequestLine
+    client = _admin()
+    order = _bill_lens(client)
+    with _db() as db:
+        line = db.query(SalesOrderLine).filter_by(order_id=order.id).one()
+        assert line.brand == "Essilor" and special_orders.incomplete(line.special_details)
+        code = db.execute(select(LensCode.code).where(LensCode.so_line_id == line.id)).scalar()
+        assert line.barcode == code and code.startswith("01")
+    page = client.get(f"/orders/{order.id}?details=1").text
+    assert "Special order details needed" in page and f"/orders/{order.id}/lines/{line.id}/special" in page
+    assert "details to fill" in client.get("/orders").text
+    # head office sees it is waiting and cannot send it to a supplier yet
+    ho = _head_office()
+    (req,) = _requests(order.id)
+    assert "details to come" in ho.get("/head-office").text
+    with _db() as db:
+        rls = db.query(StockRequestLine).filter_by(request_id=req.id).all()
+    send = {"supplier_id": str(_supplier()), **{f"cost_{ln.id}": "900" for ln in rls}}
+    r = ho.post(f"/head-office/requests/{req.id}/order", data=send, follow_redirects=False)
+    assert r.status_code == 409 and "still to be filled" in r.text
+    # the shop fills them: every field is needed now
+    url = f"/orders/{order.id}/lines/{line.id}/special"
+    full = dict(brand="Essilor", index="1.60", coating="Crizal", frame="Metal",
+                a="52", b="40", dbl="18", ipd="63", rpd="31", lpd="32", rfh="22", lfh="21")
+    assert client.post(url, data={**full, "coating": ""}).status_code == 409
+    assert client.post(url, data={**full, "a": "-1"}).status_code == 409
+    r = client.post(url, data=full, follow_redirects=False)
+    assert r.status_code == 303 and "details=1" not in r.headers["location"]
+    with _db() as db:
+        line = db.get(SalesOrderLine, line.id)
+        assert not special_orders.incomplete(line.special_details) and line.rx_pd == "63"
+    assert "details to fill" not in client.get("/orders").text.split(order.number, 1)[1].split("</tr>")[0]
+    assert "Crizal" in ho.get("/head-office").text
+    assert ho.post(f"/head-office/requests/{req.id}/order", data=send, follow_redirects=False).status_code == 303
+    with _db() as db:
+        po = db.get(PurchaseOrder, db.get(StockRequest, req.id).po_id)
+        assert po.status == "submitted"
+    # ordered: the details are fixed
+    assert client.post(url, data={**full, "coating": "Other"}).status_code == 409
+    assert "can no longer change" in client.get(f"/orders/{order.id}").text
+    assert code in client.get(f"/purchasing/{po.id}").text
+
+
+@_till_open(1)
+def test_split_payment_on_the_bill_books_each_method():
+    from optiflow.models import CustomerAdvance
+    client = _admin()
+    pays = [{"method": "cash", "amount": 1000}, {"method": "upi", "amount": 500}]
+    r = _post_order(client, shop_id="1", customer_name="Split Payer", customer_phone="9000044411",
+                    lines=json.dumps([_custom("service")]), payments=json.dumps(pays))
+    order = _order(r)
+    with _db() as db:
+        got = sorted((a.method, a.amount) for a in db.query(CustomerAdvance).filter_by(order_id=order.id))
+    assert got == [("cash", 1000), ("upi", 500)]
+    # more than the bill, or with no customer, is refused and nothing is saved
+    too_much = json.dumps([{"method": "cash", "amount": 999999}])
+    assert _post_order(client, shop_id="1", customer_name="Over Payer", customer_phone="9000044412",
+                       lines=json.dumps([_custom("service")]), payments=too_much).status_code == 409
+    assert _post_order(client, shop_id="1", lines=json.dumps([_custom("service")]),
+                       payments=json.dumps(pays)).status_code == 409
 
 
 def test_distinct_items_and_non_stock_service():

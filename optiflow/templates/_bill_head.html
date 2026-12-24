@@ -1,0 +1,7 @@
+{# Top of a printed bill: logo and name left, the shop right, the ruled title. Expects: shop, bill_title, show_gstin (optional). #}
+<div class="wo-head">
+  <div class="wo-brand">{% if identity.logo %}<img src="{{ identity.logo }}" alt="">{% endif %}
+    <div><div class="wo-co">{{ identity.name }}</div>{% if identity.tagline %}<div class="wo-tag">{{ identity.tagline }}</div>{% endif %}</div></div>
+  <div class="wo-shop">{% if shop %}{{ shop.name }}{% if shop.address %}<br>{{ shop.address }}{% endif %}{% if shop.phone %}<br>Ph : {{ shop.phone }}{% endif %}{% if show_gstin and shop.gstin %}<br>GSTIN : {{ shop.gstin }}{% endif %}{% endif %}</div>
+</div>
+<div class="wo-title">{{ bill_title }}</div>

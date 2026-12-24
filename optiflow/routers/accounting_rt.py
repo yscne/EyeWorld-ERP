@@ -264,7 +264,30 @@ def payables(request: Request, user=Depends(auth.require_user), db: Session = De
     return render(request, "payables.html", {"user": user, "rows": rows, "sups": sups,
                                              "all_shops": {s.id: s for s in _shop_list(db)},
                                              "shop_of": {p.id: _payable_shop(db, p) for p in rows},
+                                             "to_ho": _owed_to_ho(db, user),
+                                             "may_record": auth.has_perm(user, "transfers") and not user.shop_id,
                                              "page_title": "Payables (AP)"})
+
+
+def _owed_to_ho(db: Session, user) -> list[dict]:
+    """What each shop owes head office for the stock it received (account
+    2160): charged, paid, still owed, and the latest parcels. A shop login
+    sees its own shop only."""
+    from ..services import node, shop_supply
+    bal = shop_supply.balances(db)
+    stmt = select(Shop).where(Shop.is_head_office == False).order_by(Shop.code)  # noqa: E712
+    if user.shop_id:
+        stmt = stmt.where(Shop.id == user.shop_id)
+    elif node.is_shop():
+        stmt = stmt.where(Shop.id == node.node_number())
+    out = []
+    for s in db.execute(stmt).scalars():
+        b = bal.get(s.id)
+        if not b:
+            continue
+        st = shop_supply.statement(db, s.id)
+        out.append({"shop": s, "b": b, "recent": st["rows"][:8], "more": max(len(st["rows"]) - 8, 0) + st["hidden"]})
+    return out
 
 
 @router.post("/accounting/payables/{pid}/pay")
@@ -309,10 +332,13 @@ async def pay_receivable(rid: int, request: Request, user=Depends(auth.require_u
     if amount > 0:
         rec.paid = round(rec.paid + amount, 2)
         rec.status = "paid" if rec.paid >= rec.amount - 1e-6 else "partial"
+        from ..models import Sale
+        sale = db.get(Sale, rec.sale_id) if rec.sale_id else None
         accounting.post(db, f"Customer receipt {rec.number}",
                         [("1100", amount, 0), ("1200", 0, amount)],
                         source="payment", ref_type="receivable", ref_id=rec.id,
-                        shop_id=shop_id, user_id=user.id)
+                        shop_id=shop_id, user_id=user.id,
+                        needs_shift=not (sale and sale.order_id))
         db.commit()
     return redirect("/accounting/receivables")
 

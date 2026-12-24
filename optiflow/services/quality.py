@@ -267,7 +267,7 @@ def target(session: Session, job: LabJob) -> dict:
 def variances(want: dict, got: dict) -> list[str]:
     """Readings outside tolerance, in words."""
     bad = []
-    for eye, name in (("od", "Right"), ("os", "Left")):
+    for eye, name in (("od", "RE"), ("os", "LE")):
         w, g = want.get(eye) or {}, got.get(eye) or {}
         for k, tol in (("sph", TOL_POWER), ("cyl", TOL_POWER), ("add", TOL_ADD)):
             if w.get(k) is None and g.get(k) in (None, 0):

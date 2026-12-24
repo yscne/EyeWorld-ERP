@@ -228,15 +228,32 @@ def _css(s: dict) -> str:
         ".n{white-space:nowrap}")
 
 
+def _turned(s: dict) -> tuple[float, float, str]:
+    """Page width and height, and the CSS that turns the sticker on it. Some
+    printer drivers turn a page that is wider than tall: turning it here first
+    cancels that out. The preview always shows the sticker the right way."""
+    w, h = s["tag_w"], s["tag_h"]
+    if s["tag_turn"] == 90:
+        return h, w, f"translate({h:g}mm,0) rotate(90deg)"
+    if s["tag_turn"] == 270:
+        return h, w, f"translate(0,{w:g}mm) rotate(-90deg)"
+    if s["tag_turn"] == 180:
+        return w, h, f"translate({w:g}mm,{h:g}mm) rotate(180deg)"
+    return w, h, "none"
+
+
 def print_html(items: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
     """One page the size of the sticker for every tag. items: [(tag, copies)]"""
+    page_w, page_h, turn = _turned(s)
     out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>",
-           f"@page{{size:{s['tag_w']:g}mm {s['tag_h']:g}mm;margin:0}}", _css(s),
-           ".tag{break-after:page;break-inside:avoid}.tag:last-child{break-after:auto}"
-           "@media screen{body{background:#e9e6e0;padding:6mm}.tag{background:#fff;margin:0 auto 3mm}}"
+           f"@page{{size:{page_w:g}mm {page_h:g}mm;margin:0}}", _css(s),
+           f".page{{width:{page_w:g}mm;height:{page_h:g}mm;overflow:hidden;break-after:page;break-inside:avoid}}"
+           f".page .tag{{transform-origin:0 0;transform:{turn}}}"
+           ".page:last-of-type{break-after:auto}"
+           "@media screen{body{background:#e9e6e0;padding:6mm}.page{background:#fff;margin:0 auto 3mm}}"
            "</style></head><body>"]
     for tag, copies in items:
-        out += [f"<div class='tag'>{_printed(tag, s)}</div>"] * max(0, int(copies))
+        out += [f"<div class='page'><div class='tag'>{_printed(tag, s)}</div></div>"] * max(0, int(copies))
     out.append(_FIT)
     if auto_print:
         out.append("<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300))</script>")

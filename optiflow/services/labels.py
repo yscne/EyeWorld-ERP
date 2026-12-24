@@ -142,7 +142,7 @@ PRESETS = {  # standard A4 label sheets
 
 # the sticker of a label printer (services/tags.py): the shops' 85 x 12.2 mm optical roll
 TAG_DEFAULTS = {
-    "tag_w": 85.0, "tag_h": 12.2, "tag_tail": 31.0, "tag_text": 7.0, "tag_side": "right", "tag_dpi": 203,
+    "tag_w": 85.0, "tag_h": 12.2, "tag_tail": 31.0, "tag_text": 7.0, "tag_side": "right", "tag_dpi": 203, "tag_turn": 0,
     "tag_front": ["shop_name", "product_type", "vendor", "price"],
     "tag_back": ["brand", "product_code", "subcategory", "model", "colour", "product_name"],
 }
@@ -191,6 +191,7 @@ def clean(raw: dict) -> dict:
     out["tag_tail"] = min(out["tag_tail"], out["tag_w"] - 30)      # leave two halves to print on
     out["tag_side"] = "left" if get("tag_side") == "left" else "right"
     out["tag_dpi"] = 300 if str(get("tag_dpi")) == "300" else 203
+    out["tag_turn"] = int(get("tag_turn")) if str(get("tag_turn")) in ("90", "180", "270") else 0
     for side in ("tag_front", "tag_back"):
         picked = get(side, TAG_DEFAULTS[side])
         picked = [picked] if isinstance(picked, str) else (picked or [])
