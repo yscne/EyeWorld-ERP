@@ -6,8 +6,10 @@ can be opened to the internet while the ERP itself stays private.
 from __future__ import annotations
 
 import base64
+import json
 import os
 import re
+import secrets
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -102,11 +104,8 @@ def app_page_bare():
 
 @router.get("/app/manifest.json")
 def app_manifest(db: Session = Depends(get_main_session)):
-    name = app_svc.settings(db)["name"]
-    icons = [{"src": f"static/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": "any"} for n in (192, 512)]
-    icons.append({"src": "static/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"})
-    return JSONResponse({"name": name, "short_name": name[:20], "start_url": "./", "scope": "./", "display": "standalone",
-                         "background_color": "#FFFFFF", "theme_color": "#FFFFFF", "icons": icons})
+    text = (FILES / "manifest.json").read_text(encoding="utf-8")
+    return Response(text.replace("{{name}}", json.dumps(app_svc.settings(db)["name"])[1:-1]), media_type="application/manifest+json")
 
 
 @router.get("/app/sw.js")
@@ -363,6 +362,18 @@ async def staff_settings(request: Request, user=Depends(auth.require_user), db: 
                           hidden_shops=[x.id for x in all_shops if str(x.id) not in shown])
     db.commit()
     return redirect("/customer-app?saved=1#settings")
+
+
+@router.post("/customer-app/key")
+def staff_key(user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    """A new key for the web app's host: the one before stops working."""
+    if user.role != "admin" or user.shop_id:
+        raise HTTPException(403, "Only an administrator can change the customer app.")
+    if node.is_shop():
+        raise HTTPException(409, "Open the main computer to change the customer app.")
+    app_svc.save_settings(db, host_key=secrets.token_urlsafe(32))
+    db.commit()
+    return redirect("/customer-app#hostkey")
 
 
 @router.post("/customers/{cid}/app-code")

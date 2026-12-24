@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import base64
 import itertools
+import json
+import os
+import shutil
+import subprocess
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -327,3 +332,61 @@ def test_only_so_many_orders_wait_at_once():
     with _db() as db:
         assert db.execute(select(func.count(SalesOrderLine.id)).where(SalesOrderLine.product_id == pid)).scalar() == svc.MOST_WAITING
         assert db.execute(select(func.count(Appointment.id)).where(Appointment.app_account_id == 0)).scalar() == 0
+
+
+def test_the_web_app_on_vercel_reaches_the_erp_with_its_key():
+    admin = _admin()
+    page = admin.get("/customer-app").text
+    assert admin.post("/customer-app/key", follow_redirects=False).status_code == 303
+    with _db() as db:
+        key = svc.settings(db)["host_key"]
+    assert len(key) >= 32 and key not in page and key in admin.get("/customer-app").text
+    _, r = _signup()
+    login = {"phone": r.json()["phone"], "password": "secret1"}
+    browser = {"origin": "https://silvan.example.app", "sec-fetch-site": "same-origin"}
+    c = TestClient(app)
+    # another website cannot use the app, and neither can a guessed key
+    assert c.post("/app/api/login", json=login, headers=browser).status_code == 403
+    assert c.post("/app/api/login", json=login, headers={**browser, "x-app-key": "guess"}).status_code == 403
+    hosted = {**browser, "x-app-key": key, "x-real-ip": "203.0.113.9"}
+    assert c.post("/app/api/login", json=login, headers={**hosted, "sec-fetch-site": "cross-site"}).status_code == 403
+    r = c.post("/app/api/login", json=login, headers=hosted)
+    assert r.status_code == 200 and "no-store" in r.headers["cache-control"]
+    # the key opens the app only
+    assert c.post("/login", data={}, headers=hosted).status_code == 403
+    admin.post("/customer-app/key")
+    assert c.post("/app/api/login", json=login, headers=hosted).status_code == 403
+
+
+def test_limits_count_the_customer_and_not_the_host():
+    from starlette.requests import Request
+    from optiflow.security import client_ip
+    scope = {"type": "http", "headers": [(b"x-real-ip", b"203.0.113.9")], "client": ("100.64.0.1", 1)}
+    assert client_ip(Request(dict(scope))) == "100.64.0.1"          # anyone can send that header
+    assert client_ip(Request({**scope, "of_visitor": "203.0.113.9"})) == "203.0.113.9"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js, as Vercel has")
+def test_the_vercel_build_is_the_same_app(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    for part in ("scripts/build_vercel.mjs", "vercel.json"):
+        (tmp_path / part).parent.mkdir(exist_ok=True)
+        shutil.copy(root / part, tmp_path / part)
+    shutil.copytree(root / "optiflow/static/customer", tmp_path / "optiflow/static/customer")
+    conf = json.loads((tmp_path / "vercel.json").read_text())
+
+    def build(**env):
+        return subprocess.run(conf["buildCommand"].split(), cwd=tmp_path, capture_output=True, text=True,
+                              env={"PATH": os.environ["PATH"], **env})
+    r = build(ERP_URL="https://pc.example.ts.net:8443/login")
+    assert r.returncode == 1 and "ERP_URL" in r.stderr and "ERP_KEY" in r.stderr
+    r = build(ERP_URL="https://pc.example.ts.net:8443/app", ERP_KEY="k" * 43)
+    assert r.returncode == 0, r.stderr
+    out = tmp_path / conf["outputDirectory"] / "app"
+    made = {str(f.relative_to(out)) for f in out.rglob("*") if f.is_file()}
+    assert {"index.html", "manifest.json", "sw.js", "static/app.js", "static/app.css"} <= made
+    assert not any(b"{{" in (out / f).read_bytes() for f in ("index.html", "manifest.json", "sw.js"))
+    assert "k" * 43 not in "".join((out / f).read_text() for f in ("index.html", "sw.js", "static/app.js"))
+    c = TestClient(app)
+    assert c.get("/app/manifest.json").json() == json.loads((out / "manifest.json").read_text())
+    assert c.get("/app/static/app.js").content == (out / "static/app.js").read_bytes()

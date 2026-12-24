@@ -169,7 +169,14 @@ if os.environ.get("OPTIFLOW_TEST_MODE") == "1":  # pragma: no cover
     app_limiter = RateLimiter(window_seconds=3600, max_events=100000)
 
 
+def _visitor(request) -> str:
+    """The customer's address as named by the app's own host, once that proved itself (main.py)."""
+    return getattr(request, "scope", {}).get("of_visitor", "")
+
+
 def client_ip(request) -> str:
+    if _visitor(request):
+        return _visitor(request)
     peer = request.client.host if request.client else "?"
     if peer in ("127.0.0.1", "::1") or os.environ.get("OPTIFLOW_TRUST_PROXY") == "1":
         cf_ip = request.headers.get("cf-connecting-ip", "").strip()
@@ -267,6 +274,9 @@ def origin_ok(request) -> bool:
     default/absent ports may match the bare host."""
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return True
+    if _visitor(request):
+        # the customer app's host has another name than this computer, so the browser says if it is one site
+        return request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
     origin = request.headers.get("origin")
     if not origin:
         return True  # same-origin form posts / non-browser clients

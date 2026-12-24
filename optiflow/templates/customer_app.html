@@ -55,6 +55,12 @@
       {% for x in shops.values() if x.active and not x.is_head_office %}<label class="row"><input type="checkbox" name="shop" value="{{ x.id }}" {{ 'checked' if x.id not in s.hidden_shops }} style="width:auto"> {{ x.name }}</label>{% endfor %}</div>
     <button class="btn">Save</button>
   </form>
+  <form class="card" method="post" action="/customer-app/key" id="hostkey"{% if s.host_key %} onsubmit="return confirm('The app on Vercel stops working until its ERP_KEY is changed too. Make a new key?')"{% endif %}>
+    <h3>Web app on Vercel</h3>
+    <p class="muted small">Vercel needs this key as ERP_KEY, to pass on what customers do. Keep it private.</p>
+    {% if s.host_key %}<div class="field"><label for="caKey">Key</label><input id="caKey" class="mono" value="{{ s.host_key }}" readonly onclick="this.select()"></div>{% endif %}
+    <button class="btn secondary">{{ 'Make a new key' if s.host_key else 'Make a key' }}</button>
+  </form>
   <div class="card ph-card">
     <h3>Open the app</h3>
     {% for link in ([s.url] if s.url else here) %}

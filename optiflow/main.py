@@ -139,6 +139,15 @@ def create_app() -> FastAPI:
         in_app = request.url.path == "/app" or request.url.path.startswith("/app/")
         if not in_app and from_internet(request):
             return HTMLResponse("<h1>404 Not Found</h1>", status_code=404)
+        if in_app and request.headers.get("x-app-key"):
+            from .db import get_main_session as _gms
+            from .services.customer_app import from_host
+            _db = next(_gms())
+            try:
+                if from_host(_db, request.headers["x-app-key"]):
+                    request.scope["of_visitor"] = request.headers.get("x-real-ip", "").strip() or client_ip(request)
+            finally:
+                _db.close()
         if in_app and request.method == "POST":
             size = request.headers.get("content-length", "")
             if not size.isdigit() or int(size) > customer_app_rt.MAX_BODY:
@@ -212,6 +221,8 @@ def create_app() -> FastAPI:
             if actor_tok is not None:
                 from .services.sync_capture import reset_actor
                 reset_actor(actor_tok)
+        if request.url.path.startswith("/app/api/"):
+            resp.headers["cache-control"] = "private, no-store"     # one customer's records, on a shared host
         for k, v in SECURITY_HEADERS:
             if k == b"permissions-policy" and request.url.path.endswith("/orders/new"):
                 v = v.replace(b"camera=()", b"camera=(self)")  # barcode scanning

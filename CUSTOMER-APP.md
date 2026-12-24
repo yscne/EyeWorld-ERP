@@ -3,8 +3,8 @@
 Customers sign up, see what a shop has in stock, order frames and lenses, and book eye tests from
 their own phone. Everything they do is in the ERP at once, under **Customer App**.
 
-It is part of this repository. The app's pages are in `optiflow/static/customer`, the main computer
-serves them at `/app/`, and an update of the ERP updates the app too.
+It is part of this repository. The app's pages are in `optiflow/static/customer`. The main computer
+serves them at `/app/`, and Vercel can serve the same pages under a better address (step 4).
 
 | Phone | What the customer uses |
 |---|---|
@@ -62,8 +62,8 @@ To take the app off the internet:
 tailscale funnel --https=8443 --set-path=/app off
 ```
 
-Last, put the address, ending in `/app/`, in **Customer App**, Settings. The code on that page now
-opens it: print it for the counter.
+Go on with step 4 to put the app on Vercel. Without Vercel, put this address, ending in `/app/`, in
+**Customer App**, Settings. The code on that page now opens it: print it for the counter.
 
 **With another service** (your own domain, a tunnel): send only `/app` to the main computer, and name
 the address in `config.yaml`, so the ERP refuses everything else that arrives by it. Do not do this
@@ -74,9 +74,47 @@ customer_app:
   public_host: app.example.com
 ```
 
-The main computer must be on and online for the app to work.
+The main computer must be on and online for the app to work, with Vercel too.
 
-## 4. Daily work
+## 4. Put the web app on Vercel
+
+Vercel gives customers a short address (or your own domain) and serves the app's pages. The ERP and
+its data stay on the main computer: Vercel passes sign-ups, orders and photos on to it. So step 3
+comes first.
+
+You need:
+
+- **The owner of the GitHub repository**, signed in to Vercel with GitHub. Vercel does not let a
+  collaborator connect a repository that belongs to someone's personal account.
+- **A paid Vercel plan (Pro).** The free Hobby plan is for personal, non-commercial use only.
+
+Then:
+
+1. In the ERP, open **Customer App**, Settings. Under **Web app on Vercel** press **Make a key** and
+   copy it.
+2. In Vercel, press **Add New**, **Project**, and import this repository. Change none of the build
+   settings: `vercel.json` has them.
+3. Under **Environment Variables**, for **Production** only, add:
+
+   | Name | Value |
+   |---|---|
+   | `ERP_URL` | The address from step 3, ending in `/app` with no slash after it: `https://main-pc.tail1234.ts.net:8443/app` |
+   | `ERP_KEY` | The key from the ERP. Mark it **Sensitive** |
+
+4. Press **Deploy**. If a value is missing or wrong, the build stops and says which.
+5. Open the address Vercel gives, sign up, and place an order with a photo of a prescription. Look for
+   it in the ERP, then cancel it.
+6. Put Vercel's address, ending in `/app`, in **Customer App**, Settings. For your own domain, add it
+   in Vercel under **Domains** first.
+
+After this, each change merged to `main` goes live on Vercel by itself. Other branches are not
+published, because they would work on the shops' real records.
+
+**If the key gets out:** press **Make a new key**, change `ERP_KEY` in Vercel, then redeploy there.
+
+**The app and the ERP are updated separately.** When both change, update the main computer first.
+
+## 5. Daily work
 
 - **A new order** shows as a notice on the shop's dashboard. The goods are held for the customer.
   Open it, check the power, press **Confirm order**. If the customer sent a photo of the prescription
@@ -87,7 +125,7 @@ The main computer must be on and online for the app to work.
   code from you: open the customer, **Customer app**, make a code. Check who they are first.
 - **A forgotten password** is reset with the same kind of code.
 
-## 5. The Android app
+## 6. The Android app
 
 Needs the Android SDK and Java 17 or later. In `mobile/android`:
 
@@ -96,7 +134,7 @@ Needs the Android SDK and Java 17 or later. In `mobile/android`:
 ```
 
 The address is built into the app. If it changes, build and give out the app again, so settle the
-address first.
+address first. With Vercel, use Vercel's address (or your own domain), ending in `/app/`.
 
 **The signing key.** Android only installs signed apps, and every later version needs the same key.
 Make it once, and keep a copy of the file and its password somewhere safe:

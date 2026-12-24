@@ -76,7 +76,7 @@ def settings(db: Session) -> dict:
         saved = json.loads(row.value) if row else {}
     except ValueError:
         saved = {}
-    return {"enabled": True, "name": "Silvan Eye Optics", "url": "", "hidden_shops": [], **saved}
+    return {"enabled": True, "name": "Silvan Eye Optics", "url": "", "hidden_shops": [], "host_key": "", **saved}
 
 
 def save_settings(db: Session, **values) -> None:
@@ -85,6 +85,12 @@ def save_settings(db: Session, **values) -> None:
         row = SyncState(key=SETTINGS_KEY, value="{}")
         db.add(row)
     row.value = json.dumps({**settings(db), **values})
+
+
+def from_host(db: Session, key: str) -> bool:
+    """The request was passed on by the web app's own host (Vercel), which holds the key from the settings."""
+    ours = settings(db)["host_key"]
+    return bool(ours) and secrets.compare_digest(ours.encode(), key.encode())
 
 
 def shops(db: Session) -> list[Shop]:
