@@ -5,13 +5,13 @@ import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, config
 from .db import get_main_session, get_engine
 from .models import Base
-from .routers import (accounting_rt, assets_rt, backorders_rt, clinical_rt, head_office_rt,
+from .routers import (accounting_rt, assets_rt, backorders_rt, clinical_rt, customer_app_rt, head_office_rt,
                       crm_rt, dashboard, finance_rt, hr_rt,
                       inventory_rt, labels_rt, orders_rt, phase7_rt, phase8_rt, pos_rt, racks_rt,
                       purchasing_rt, reports_rt, returns_rt, settings_rt, shop_rt,
@@ -19,6 +19,7 @@ from .routers import (accounting_rt, assets_rt, backorders_rt, clinical_rt, head
 from .routers import setup_rt
 from .services import merge
 from .services.sync_capture import register_sync_models
+from .security import from_internet
 from .web import templates
 
 
@@ -133,17 +134,29 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def harden(request: Request, call_next):
-        from .security import SECURITY_HEADERS, origin_ok, client_ip, api_limiter
+        from .security import SECURITY_HEADERS, origin_ok, client_ip, api_limiter, app_limiter
+        # the customer app is the only part customers reach (routers/customer_app_rt.py)
+        in_app = request.url.path == "/app" or request.url.path.startswith("/app/")
+        if not in_app and from_internet(request):
+            return HTMLResponse("<h1>404 Not Found</h1>", status_code=404)
+        if in_app and request.method == "POST":
+            size = request.headers.get("content-length", "")
+            if not size.isdigit() or int(size) > customer_app_rt.MAX_BODY:
+                return JSONResponse({"detail": "That is too large to send. Use a smaller photo."}, status_code=413)
         if not origin_ok(request):
             return HTMLResponse("<h1>403 Forbidden</h1>", status_code=403)
         ip = client_ip(request)
         # a whole shop shares one address, so only pages and saves are counted
-        if not request.url.path.startswith("/static/") and not api_limiter.allow(ip):
+        if in_app:
+            # many customers share one address on a mobile network; pictures are not counted
+            if not request.url.path.startswith(("/app/static/", "/app/photo/")) and not app_limiter.allow(ip):
+                return JSONResponse({"detail": "Too many requests. Wait a minute and try again."}, status_code=429)
+        elif not request.url.path.startswith("/static/") and not api_limiter.allow(ip):
             return HTMLResponse("<h1>429 Too Many Requests</h1>", status_code=429)
         # ---- access matrix enforcement (page screens, non-admin roles)
         actor_tok = None
         once = None
-        if request.method in ("GET", "POST") and not request.url.path.startswith(
+        if not in_app and request.method in ("GET", "POST") and not request.url.path.startswith(
                 # /sync/... is what the shop computers and the status bar call; the Sync page itself is checked
                 ("/static", "/sync/", "/api", "/healthz")):
             from .db import get_main_session as _gms
@@ -210,7 +223,7 @@ def create_app() -> FastAPI:
     # a readable error page, never raw JSON. API paths keep JSON responses.
     def _wants_html(request: Request) -> bool:
         path = request.url.path
-        if path.startswith("/api") or path.startswith("/sync") or path == "/healthz":
+        if path.startswith(("/api", "/sync", "/app/")) or path == "/healthz":
             return False
         accept = request.headers.get("accept", "")
         return "text/html" in accept
@@ -262,12 +275,13 @@ def create_app() -> FastAPI:
 
     from starlette.exceptions import HTTPException as StarletteHTTPException
     from fastapi.exceptions import RequestValidationError
-    from fastapi.responses import JSONResponse
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception(request: Request, exc: StarletteHTTPException):
         detail = exc.detail if exc.detail else f"HTTP {exc.status_code}"
+        more = {}
         if isinstance(detail, dict):
+            more = {k: v for k, v in detail.items() if k != "detail"}
             detail = detail.get("detail") or str(detail)
         headers = dict(exc.headers) if exc.headers else None
         if _wants_html(request):
@@ -279,7 +293,7 @@ def create_app() -> FastAPI:
                     headers["Location"].startswith("/") else f"/{headers['Location']}",
                     status_code=exc.status_code, headers=headers)
             return _error_page(request, exc.status_code, str(detail))
-        return JSONResponse({"detail": detail}, status_code=exc.status_code,
+        return JSONResponse({"detail": detail, **more}, status_code=exc.status_code,
                             headers=headers)
 
     @app.exception_handler(RequestValidationError)
@@ -290,6 +304,8 @@ def create_app() -> FastAPI:
                 loc = ".".join(str(x) for x in err.get("loc", []) if x != "body")
                 parts.append(f"{loc}: {err.get('msg')}" if loc else str(err.get("msg")))
             return _error_page(request, 400, "; ".join(parts) or "invalid input")
+        if request.url.path.startswith("/app/"):    # shown to a customer
+            return JSONResponse({"detail": "Something in that request was not right. Reload the app and try again."}, status_code=400)
         return JSONResponse({"detail": exc.errors()}, status_code=400)
 
     from .services.accounting import ShiftRequired
@@ -481,7 +497,7 @@ def create_app() -> FastAPI:
                assets_rt.router, hr_rt.router, reports_rt.router,
                phase7_rt.router, phase8_rt.router, sync_api.router,
                sync_rt.router, setup_rt.router, users_rt.router, shop_rt.router,
-               settings_rt.router, tax_rt.router):
+               settings_rt.router, tax_rt.router, customer_app_rt.router):
         app.include_router(rt)
 
     return app

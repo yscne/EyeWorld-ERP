@@ -13,7 +13,7 @@
 {% for c in rows %}
 <tr><td>{% for p in people.get(c.id, []) %}<div class="pt-line"><b>{{ p.name }}</b>{% if p.relation != 'self' %} <span class="muted small">({{ p.relation }})</span>{% endif %}
       <span class="mono small muted">{{ p.mrd_no }}</span>{% if p.birth_date %} <span class="small">{{ p.birth_date|age }}</span>{% endif %}{% if p.gender %} <span class="small muted">{{ genders[p.gender] }}</span>{% endif %}</div>
-    {% else %}<b>{{ c.name }}</b>{% endfor %}</td>
+    {% else %}<b>{{ c.name }}</b>{% endfor %}{% if c.id in in_app %} <span class="badge muted">App</span>{% endif %}</td>
   <td class="mono nowrap">{{ c.phone or '—' }}</td><td>{{ c.place or '—' }}</td>
   <td class="nowrap">{{ last_test[c.id].strftime('%d/%m/%Y') if c.id in last_test else '—' }}</td>
   <td class="mono muted">{{ c.code or '—' }}</td>

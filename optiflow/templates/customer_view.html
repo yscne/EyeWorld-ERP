@@ -22,6 +22,16 @@
   </div>
   {% if cust.notes %}<p class="muted small mt">{{ cust.notes }}</p>{% endif %}
 </div>
+{% if app_acct and not is_doctor %}
+<div class="card" id="app">
+  <h3>Customer app</h3>
+  {% if app_acct.confirmed_at %}<p>Confirmed as this customer on {{ app_acct.confirmed_at.strftime('%d/%m/%Y') }}. Their prescriptions and orders show in the app.</p>
+  {% else %}<p>Signed up {{ app_acct.created_at.strftime('%d/%m/%Y') }}{% if app_acct.name and app_acct.name != cust.name %} as <b>{{ app_acct.name }}</b>{% endif %}, not confirmed yet. Prescriptions and orders from the shop stay hidden in the app until they type a code from you.</p>{% endif %}
+  {% if app_code %}<p>Code: <b class="mono" style="font-size:1.5em">{{ app_code }}</b> <span class="muted small">works once, for one day. Give it only to this customer.</span></p>
+  {% else %}<form method="post" action="/customers/{{ cust.id }}/app-code"><button class="btn secondary">{{ 'Make a code for a new password' if app_acct.confirmed_at else 'Make a code' }}</button>
+    <span class="muted small">Only when you are sure who is asking: it opens this customer's records in the app.</span></form>{% endif %}
+</div>
+{% endif %}
 {% set pnames = {} %}{% for pt in patients %}{% if pt.id %}{% set _ = pnames.update({pt.id: pt.name}) %}{% endif %}{% endfor %}
 <div class="card" id="patients">
   <h3>Patients on this account</h3>

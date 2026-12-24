@@ -192,6 +192,11 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     ("stock_counts", "rack", "VARCHAR(20)", "''"),
     ("stock_counts", "posted_at", "DATETIME", "NULL"),
     ("stock_counts", "posted_by", "INTEGER", "NULL"),
+    # the customer app
+    ("products", "in_app", "BOOLEAN", "1"),
+    ("sales_orders", "app_account_id", "INTEGER", "NULL"),
+    ("sales_orders", "app_confirmed_at", "DATETIME", "NULL"),
+    ("appointments", "app_account_id", "INTEGER", "NULL"),
 ]
 
 # one number, one patient: the database itself refuses a second one

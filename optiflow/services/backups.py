@@ -56,6 +56,9 @@ def make() -> Path:
             Path(extra).mkdir(parents=True, exist_ok=True)
             shutil.copy2(dst, Path(extra) / name)
             _last["extra"] = str(Path(extra) / name)
+            photos = config.DATA_DIR / "product_photos"
+            if photos.is_dir():        # the app's product photos are files, not in the database
+                shutil.copytree(photos, Path(extra) / "product_photos", dirs_exist_ok=True)
         except OSError as e:
             _last["error"] = f"could not copy to {extra}: {e}"
     return dst

@@ -151,7 +151,7 @@ _PERM_HINTS: list[tuple[str, str]] = [
     ("/products", "inventory"), ("/counts", "inventory"), ("/reorder", "inventory"), ("/purchasing", "purchasing"),
     ("/suppliers", "purchasing"), ("/procurement", "purchasing"),
     ("/transfers/new", "transfers"), ("/transfers", "inventory"), ("/head-office", "transfers"), ("/stock-requests", "pos"), ("/customers", "crm"), ("/visits", "crm"), ("/clinic", "clinic"), ("/prescriptions/new", "clinic"),
-    ("/exams", "crm"), ("/crm", "crm"), ("/accounting", "accounting"),
+    ("/exams", "crm"), ("/crm", "crm"), ("/customer-app", "crm"), ("/accounting", "accounting"),
     ("/expenses", "accounting"), ("/payroll", "hr"), ("/staff", "hr"),
     ("/hr", "hr"), ("/freelancers", "hr"), ("/assets", "assets"),
     ("/reports", "reports"), ("/audit", "reports"), ("/backup", "reports"),

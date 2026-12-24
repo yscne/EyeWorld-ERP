@@ -156,6 +156,7 @@ class RateLimiter:
 login_limiter = RateLimiter(window_seconds=60, max_events=20,
                             lockout_seconds=300, lockout_after=5)
 api_limiter = RateLimiter(window_seconds=60, max_events=240)
+app_limiter = RateLimiter(window_seconds=60, max_events=1200)     # the customer app
 
 # Test harness hook: hammering /login across many TestClients in one pytest run
 # trips the 20-events/60s window and makes fixtures flaky. OPTIFLOW_TEST_MODE
@@ -165,6 +166,7 @@ if os.environ.get("OPTIFLOW_TEST_MODE") == "1":  # pragma: no cover
                                 lockout_seconds=300, lockout_after=5)
     # the page-QA sweep alone issues ~250 requests in a few seconds
     api_limiter = RateLimiter(window_seconds=3600, max_events=100000)
+    app_limiter = RateLimiter(window_seconds=3600, max_events=100000)
 
 
 def client_ip(request) -> str:
@@ -177,6 +179,18 @@ def client_ip(request) -> str:
         if fwd:
             return fwd.split(",")[0].strip()
     return peer
+
+
+def from_internet(request) -> bool:
+    """The request came through the customer app's public address, which must
+    never open the ERP: Tailscale marks what its Funnel lets in, and any other
+    public address is named in config.yaml (customer_app.public_host)."""
+    if request.headers.get("tailscale-funnel-request"):
+        return True
+    from .config import load_config
+    host = str((load_config().get("customer_app") or {}).get("public_host") or "").strip().lower()
+    asked = {request.headers.get(h, "").split(",")[0].strip().lower().split(":")[0] for h in ("host", "x-forwarded-host")}
+    return bool(host) and host in asked
 
 
 # ------------------------------------------------------------------ headers

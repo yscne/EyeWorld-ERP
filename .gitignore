@@ -18,6 +18,7 @@ data/runtime-env.json
 data/config.yaml
 data/.secret_key
 data/backups/
+data/product_photos/
 
 # Build & release artifacts
 dist/

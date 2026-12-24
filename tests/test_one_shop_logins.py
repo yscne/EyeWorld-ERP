@@ -33,6 +33,8 @@ def _routes(rs=None):
 NOT_A_SHOP_RECORD = (
     "/accounting/export/", "/reports/stock/export", "/hub/", "/shop/", "/track/", "/users/", "/sync/", "/products/",
     "/inventory/barcodes/", "/taxes/", "/freelancers/", "/shops/",
+    # the customer's own app: it opens only what belongs to that customer (tests/test_customer_app.py)
+    "/app/",
     # head office only: refused to anyone tied to a shop
     "/head-office/")
 
