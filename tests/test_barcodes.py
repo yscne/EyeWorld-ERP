@@ -212,13 +212,22 @@ def test_scanning_a_lens_code_opens_its_order_and_its_labels_print():
     assert r.status_code == 303 and r.headers["location"].startswith(f"/orders/{o.id}")
     page = client.get(f"/orders/{o.id}").text
     assert f'id="lens-{code}"' in page and f"/inventory/labels/lens?order={o.id}" in page
-    sheet = client.get("/inventory/labels/lens", params={"order": o.id, "preview": "1"}).text
-    assert code in sheet and o.number in sheet
+    sheet = client.get("/inventory/labels/lens", params={"order": o.id}).text       # a page to print from, not a print
+    assert code in sheet and o.number in sheet and "window.print()" not in sheet
+    for out in ("preview", "print"):
+        drawn = client.get("/inventory/labels/lens", params={"order": o.id, "out": out}).text
+        assert ("window.print()" in drawn) == (out == "print")
+    job = client.get("/inventory/labels/lens", params={"order": o.id, "out": "tags", "dpi": "300"}).json()
+    assert job["dpi"] == 300 and len(job["tags"]) == len(_codes(o.id))
+    some = client.get("/inventory/labels/lens", params={"order": o.id, "out": "tags", "only": str(_codes(o.id)[0].id)}).json()
+    assert len(some["tags"]) == 1 and some["tags"][0] in client.get(
+        "/inventory/labels/lens", params={"order": o.id, "out": "tags"}).json()["tags"]
     with _db() as db:
         po_id = db.execute(select(POLine.po_id).join(LensCode, LensCode.po_line_id == POLine.id)
                            .where(LensCode.code == code)).scalar()
     assert code in client.get(f"/purchasing/{po_id}").text
-    assert code in client.get("/inventory/labels/lens", params={"po": po_id, "preview": "1"}).text
+    page = client.get("/inventory/labels/lens", params={"po": po_id}).text
+    assert code in page and f'href="/purchasing/{po_id}"' in page
 
 
 def test_receiving_at_head_office_offers_the_lens_labels():

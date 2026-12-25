@@ -111,18 +111,24 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
     </div>
     <div class="lb-tagonly">
       <input type="hidden" name="has_tag" value="1">
-      <p class="muted small" style="margin:12px 0 10px">One sticker per item. Starts with the sizes of your earlier tag design: 85 × 12.2 mm, 54 mm to print on and a 31 mm tail. Fits 4-inch label printers (TSC, Zebra and similar).</p>
+      <p class="muted small" style="margin:12px 0 10px">One sticker per item, folded into a front and a back. The standard sizes are measured on your roll: change them only for another roll.
+        If tags print a little beside the stickers, leave the sizes as they are and move the print on <a href="/inventory/labels{% if shop_id %}?shop={{ shop_id }}{% endif %}">Print Labels</a>, in the box <b>Label printer</b>.</p>
       <div class="form-row">
-        <div class="field"><label for="tag_w">Full length with tail (mm)</label><input type="number" name="tag_w" id="tag_w" min="40" max="110" step="0.5" value="{{ s.tag_w }}"></div>
-        <div class="field"><label for="tag_h">Height (mm)</label><input type="number" name="tag_h" id="tag_h" min="8" max="50" step="0.5" value="{{ s.tag_h }}"></div>
-        <div class="field"><label for="tag_tail">Tail length (mm)</label><input type="number" name="tag_tail" id="tag_tail" min="0" max="70" step="0.5" value="{{ s.tag_tail }}"></div>
+        <div class="field"><label for="tag_body">Part to print on, front + back (mm)</label><input type="number" name="tag_body" id="tag_body" min="30" max="110" step="0.1" value="{{ s.tag_body }}"></div>
+        <div class="field"><label for="tag_h">Sticker height (mm)</label><input type="number" name="tag_h" id="tag_h" min="8" max="50" step="0.1" value="{{ s.tag_h }}"></div>
+        <div class="field"><label for="tag_tail">Tail length (mm)</label><input type="number" name="tag_tail" id="tag_tail" min="0" max="80" step="0.1" value="{{ s.tag_tail }}"></div>
       </div>
       <div class="form-row">
+        <div class="field"><label for="tag_w" title="The paper the stickers sit on, from edge to edge.">Width of the backing paper (mm) ⓘ</label><input type="number" name="tag_w" id="tag_w" min="40" max="120" step="0.1" value="{{ s.tag_w }}"></div>
+        <div class="field"><label for="tag_left" title="From the edge of the paper to the start of the sticker, on the side without the tail.">Paper edge to sticker (mm) ⓘ</label><input type="number" name="tag_left" id="tag_left" min="0" max="60" step="0.1" value="{{ s.tag_left }}"></div>
         <div class="field"><label for="tag_side">Tail side, as it comes out of the printer</label>
           <select name="tag_side" id="tag_side"><option value="left"{% if s.tag_side == 'left' %} selected{% endif %}>Left</option><option value="right"{% if s.tag_side == 'right' %} selected{% endif %}>Right</option></select></div>
-        <div class="field"><label for="tag_dpi">Printer sharpness</label>
-          <select name="tag_dpi" id="tag_dpi"><option value="203"{% if s.tag_dpi == 203 %} selected{% endif %}>203 dpi (most label printers)</option><option value="300"{% if s.tag_dpi == 300 %} selected{% endif %}>300 dpi</option></select></div>
+      </div>
+      <button class="btn sm secondary" type="button" id="lbStandard" style="margin:-2px 0 16px" hidden>Use the standard sizes</button>
+      <div class="form-row">
         <div class="field"><label for="tag_text">Text size (pt)</label><input type="number" name="tag_text" id="tag_text" min="5" max="12" step="0.5" value="{{ s.tag_text }}"></div>
+        <div class="field"><label for="tag_dpi" title="The Silvan Eye World app asks the printer itself. This is for the preview and for printing from a web browser.">Printer sharpness ⓘ</label>
+          <select name="tag_dpi" id="tag_dpi"><option value="203"{% if s.tag_dpi == 203 %} selected{% endif %}>203 dpi (most label printers)</option><option value="300"{% if s.tag_dpi == 300 %} selected{% endif %}>300 dpi</option></select></div>
       </div>
       <div class="lb-sides">
         {% for side, title in (('tag_front', 'Front (with the barcode)'), ('tag_back', 'Back')) %}
@@ -155,17 +161,16 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
       <input name="extra_line" id="extra_line" maxlength="60" value="{{ s.extra_line }}" placeholder="e.g. Exchange within 7 days"></div>
   </div>
 
-  <div class="card">
-    <h3 class="lb-tagonly">Move the print</h3>
-    <h3 class="lb-sheetonly">Label sheet <span class="badge info" id="perSheet" style="margin-left:6px">{{ s.cols * s.rows }} per sheet</span></h3>
-    <div class="lb-seg lb-sheetonly" role="radiogroup" aria-label="Label sheet">
+  <div class="card lb-sheetonly">
+    <h3>Label sheet <span class="badge info" id="perSheet" style="margin-left:6px">{{ s.cols * s.rows }} per sheet</span></h3>
+    <div class="lb-seg" role="radiogroup" aria-label="Label sheet">
       {% for key, p in presets.items() %}
       <label><input type="radio" name="layout" value="{{ key }}"{% if s.layout == key %} checked{% endif %}>
         <span>{{ p.name }} ({{ p.label_w }}×{{ p.label_h }} mm)</span></label>
       {% endfor %}
       <label><input type="radio" name="layout" value="custom"{% if s.layout == 'custom' %} checked{% endif %}><span>Custom</span></label>
     </div>
-    <div class="lb-custom lb-sheetonly" id="lbCustom" style="margin-top:16px">
+    <div class="lb-custom" id="lbCustom" style="margin-top:16px">
       <div class="form-row">
         <div class="field"><label>Columns</label><input type="number" name="cols" min="1" max="10" step="1" value="{{ s.cols }}"></div>
         <div class="field"><label>Rows</label><input type="number" name="rows" min="1" max="40" step="1" value="{{ s.rows }}"></div>
@@ -175,7 +180,7 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
         <div class="field"><label>Gap down (mm)</label><input type="number" name="gap_y" min="0" max="20" step="0.1" value="{{ s.gap_y }}"></div>
       </div>
     </div>
-    <p class="muted small" style="margin:4px 0 10px"><span class="lb-sheetonly">Labels are centred on the A4 sheet.</span> If they print a little off, move them:</p>
+    <p class="muted small" style="margin:4px 0 10px">Labels are centred on the A4 sheet. If they print a little off, move them:</p>
     <div class="form-row">
       <div class="field" style="margin:0"><label>Move right (mm, minus = left)</label><input type="number" name="offset_x" min="-10" max="10" step="0.1" value="{{ s.offset_x }}"></div>
       <div class="field" style="margin:0"><label>Move down (mm, minus = up)</label><input type="number" name="offset_y" min="-10" max="10" step="0.1" value="{{ s.offset_y }}"></div>
@@ -212,6 +217,12 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
     location.href = '/inventory/labels/settings?shop=' + e.target.value;
   });
   const kind = document.getElementById('lbSheetKind');
+  const STICKER = {{ sticker | tojson }}, standard = document.getElementById('lbStandard');
+  function sizes() { standard.hidden = Object.keys(STICKER).every(k => $(k).value == STICKER[k]); }
+  standard.addEventListener('click', () => {
+    Object.keys(STICKER).forEach(k => { $(k).value = STICKER[k]; });
+    sizes(); refresh();
+  });
   const layoutKey = () => (form.querySelector('[name=layout]:checked') || {}).value;
   function layoutChanged(fill) {
     const key = layoutKey(), tag = key === 'tag';
@@ -274,7 +285,7 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
       notes.textContent = (d.adjusted ? 'That many labels do not fit on A4 at this size, so fewer are printed per sheet. ' : '') + d.notes.join('. ');
     }, 200);
   }
-  form.addEventListener('input', refresh);
+  form.addEventListener('input', () => { sizes(); refresh(); });
   form.addEventListener('change', e => {
     if (e.target === kind) form.querySelector('.lb-sheetonly [name=layout][value="3x10"]').checked = true;
     if (e.target.name === 'layout') layoutChanged(true);
@@ -286,6 +297,7 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
   document.getElementById('pvSample').addEventListener('input', refresh);
   window.addEventListener('resize', refresh);
   layoutChanged(false);
+  sizes();
   refresh();
 })();
 </script>

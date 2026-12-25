@@ -1,10 +1,15 @@
 """Barcode labels: the bars scan (checked against reportlab), settings per shop, and printing."""
 from __future__ import annotations
 
+import base64
 import json
 import re
+import zlib
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from reportlab.graphics.barcode.code128 import Code128
 from reportlab.graphics.barcode.eanbc import Ean13BarcodeWidget
 from sqlalchemy import select
@@ -13,7 +18,7 @@ from test_security_hardening import _login, app  # sets the isolated test env fi
 
 from optiflow.db import get_sessionmaker
 from optiflow.models import LabelSetting, Product, Shop, StockMove
-from optiflow.services import labels, tags
+from optiflow.services import dots, labels, tags
 
 
 def _client(user="admin", password="OptiFlow#Admin1") -> TestClient:
@@ -120,90 +125,199 @@ def test_a_cashier_can_neither_print_labels_nor_change_their_settings():
 
 
 # ------------------------------------------------------------ fold-over tags (label printer)
-def _tag(s=None, value="01000002", **kw):
+def _tag(s=None, value="01000002", dpi=203, vendor="", **kw):
     class P:
-        sku, name, kind, price, hsn_code = "FR-1", "TR Square", "frame", 2380.0, "9003"
-        size, colour, model, brand, category = "51-18-140", "Blue", "1560", None, None
+        sku, name, kind, price, hsn_code = "1000002", "Aviator Classic", "frame", 2599.0, "9003"
+        size, colour, model, brand, category = "58-14-135", "Black", "1560", None, None
     for k, v in kw.items():
         setattr(P, k, v)
-    s = labels.clean({"layout": "tag", "shop_name": "Stylo Optics", **(s or {})})
-    return tags.build(P(), s, company="Co", branch="B", value=value), s
+    s = labels.clean({"layout": "tag", "shop_name": "Stylo Optics", **(s or {})}) | {"tag_dpi": dpi}
+    return tags.build(P(), s, company="Co", branch="B", value=value, vendor=vendor), s
 
 
-def _left(html, side):
-    return float(re.search(rf"class='half {side}' style='left:([\d.]+)mm", html).group(1))
+def _texts(tag, side):
+    return [ln["text"] for ln in tag[side]["lines"]]
 
 
-def test_a_tag_prints_front_and_back_on_one_page_the_size_of_the_sticker():
-    tag, s = _tag()
-    html = tags.print_html([(tag, 3)], s, auto_print=True)
-    assert "@page{size:85mm 12.2mm;margin:0}" in html and "window.print" in html
-    assert html.count("<div class='tag'>") == html.count("half front") == html.count("half back") == 3
-    # the tail is left blank, the front is the left half, the back the right one
-    assert (_left(html, "front"), _left(html, "back")) == (0.0, 27.0)
-    left, s = _tag({"tag_side": "left"})
-    html = tags.print_html([(left, 1)], s)
-    assert (_left(html, "front"), _left(html, "back")) == (31.0, 58.0)
+def _unpack(job, n=0):
+    return Image.frombytes("1", (job["wide"], job["high"]), zlib.decompress(base64.b64decode(job["tags"][n]["dots"]), -15))
 
 
-def test_tag_bars_are_whole_printer_dots_and_fit_the_front():
-    for value in ("01000002", "FRA-101"):
-        tag, s = _tag(value=value)
-        width = float(re.search(r"width:([\d.]+)mm", tag["front"]["svg"]).group(1))
-        dots = width / len(labels.code128_modules(value)) / 0.125
-        assert width <= tags.half(s) and abs(dots - round(dots)) < 0.01
-    assert not _tag()[0]["notes"]
+@pytest.fixture(params=["this computer's", "reportlab's"])
+def font(request, monkeypatch):
+    """The build server has no Arial: everything must also fit with the font that comes along."""
+    if request.param == "reportlab's":
+        monkeypatch.setattr(dots, "_FONTS", dots._FONTS[-1:])
+        monkeypatch.setattr(dots, "_SPARE", ())
+    dots._faces.cache_clear(), dots._letter.cache_clear()
+    yield
+    dots._faces.cache_clear(), dots._letter.cache_clear()
+
+
+LONG = {"name": "An extra long product name that can never fit on two lines of such a small tag", "price": 1249999.5,
+        "model": "ABCDEFGHIJ-1234567890", "vendor": "SUPPLIER"}
+
+
+@pytest.mark.parametrize("dpi", [203, 300, 600])
+@pytest.mark.parametrize("side", ["right", "left"])
+@pytest.mark.parametrize("more", [{}, LONG], ids=["usual", "long"])
+def test_everything_prints_inside_the_two_halves_of_the_sticker(font, dpi, side, more):
+    tag, s = _tag({"tag_side": side}, dpi=dpi, **more)
+    im, d = tags.picture(tag, s), dots.per_mm(dpi)
+    assert im.size == (round(85 * d), round(11.8 * d))              # the paper across, one sticker down
+    start = 0.6 if side == "right" else 85 - 0.6 - 54
+    for left in (start, start + 27):                                # front, back: the roll may sit 1.4 mm off
+        x0, y0, x1, y1 = (v / d for v in im.crop((round(left * d), 0, round((left + 27) * d), im.height)).getbbox())
+        assert x0 >= 1.4 and x1 <= 27 - 1.4 and y0 >= 1.0 and y1 <= 11.2       # only the commas of a price hang so low
+    im.paste(0, (round(start * d), 0, round((start + 54) * d), im.height))
+    assert im.getbbox() is None                                     # nothing beside the sticker or on its tail
+
+
+@pytest.mark.parametrize("dpi", [203, 300, 600])
+def test_the_bars_on_the_tag_read_as_the_code(dpi):
+    for value in ("01000002", "FRA-101", "1234567"):
+        tag, s = _tag(value=value, dpi=dpi)
+        b, im = tag["front"]["bars"], tags.picture(tag, s)
+        x, d = round(tags.body_left(s) * dots.per_mm(dpi)), dots.per_mm(dpi)
+        assert b["h"] / d >= 2.9                                    # taller than the earlier software's 2.4 mm
+        assert b["dot"] / d >= 0.19 or not value.isdigit()          # every shop's barcode, and the old 7-digit codes
+        for y in (b["y"], b["y"] + b["h"] - 1):
+            row = "".join("1" if im.getpixel((n, y)) else "0" for n in range(x, x + round(27 * d))).strip("0")
+            runs = [m.group() for m in re.finditer("1+|0+", row)]
+            assert all(len(r) % b["dot"] == 0 for r in runs)
+            assert "".join(r[0] * (len(r) // b["dot"]) for r in runs) == labels.code128_modules(value).strip("0")
+    assert not _tag(dpi=dpi)[0]["notes"]
     assert any("too long" in n for n in _tag(value="ABCDEFGHIJKLMNOPQRSTUVWXYZ")[0]["notes"])
 
 
-def test_tag_shows_the_ticked_fields_and_never_cuts_the_price():
+def test_tag_shows_the_ticked_fields_and_never_cuts_the_price(font):
     tag, s = _tag({"tag_front": ["price"], "tag_back": ["model"]}, price=1249999.5)
-    assert tag["front"]["lines"] == [] and tag["front"]["price"][0] == "₹ 12,49,999.50"
-    assert [t for t, _ in tag["back"]["lines"]] == ["1560"]
-    tag, s = _tag(name="An extra long product name that can never fit on two lines of such a small tag")
-    assert any("cut" in n for n in tag["notes"])
-    room = tags.half(s) - 2 * tags.PAD_X
-    assert all(tags._width(t, pt) <= room + 0.01 for side in ("front", "back") for t, pt in tag[side]["lines"])
+    assert _texts(tag, "front") == ["01000002", "₹ 12,49,999.50"] and _texts(tag, "back") == ["1560"]
+    tag, _ = _tag(**LONG)
+    assert "₹ 12,49,999.50" in _texts(tag, "front") and any("cut" in n for n in tag["notes"])
+    assert _texts(tag, "front")[1].endswith("SUPPLIER")             # the long word gives way, the code stays whole
     empty = labels.clean({"layout": "tag", "tag_front": [], "tag_back": []})
     assert empty["tag_front"] == empty["tag_back"] == []
 
 
-def test_preview_pages_through_tags_and_sheets():
-    c = _client()
+def test_letters_the_font_lacks_and_strange_text_do_not_stop_a_tag(font):
+    tag, s = _tag(name="അവിയേറ്റർ 😀 \u0007 Ünï", colour="", model="")
+    assert tags.picture(tag, s).getbbox()
+
+
+def test_a_browser_prints_tags_only_on_paper_of_their_size():
+    tag, s = _tag()
+    html = tags.print_html([(tag, 3)], s, auto_print=True)
+    assert html.count("<div class='tag'>") == 3 and "window.print" in html
+    # a size of its own that is wider than high is turned on its side by the browser: 24 Dec 2026, a roll spoiled
+    assert re.findall(r"@page[^{]*\{([^}]*)\}", html) == ["margin:0"]
+    assert "Nothing was printed" in html and "85 × 11.8 mm" in html
+
+
+def test_the_app_gets_the_same_dots_as_the_preview():
+    tag, s = _tag()
+    im = tags.picture(tag, s)
+    job = tags.job([(im, 2), (im, 0)], s, "T")
+    assert (job["paper"], job["height"], job["dpi"], job["wide"], job["high"]) == (85.0, 11.8, 203, 680, 94)
+    assert [t["copies"] for t in job["tags"]] == [2] and _unpack(job).tobytes() == im.tobytes()
+
+
+def test_the_page_and_the_windows_app_speak_the_same_language():
+    root = Path(tags.__file__).parents[2]
+    page = (root / "optiflow/static/js/tag-print.js").read_text(encoding="utf-8")
+    app_ = (root / "windows/app/LabelPrinter.cs").read_text(encoding="utf-8")
+    asked = set(re.findall(r"ask\('(\w+)'", page))
+    assert asked == set(re.findall(r'case "(\w+)":', app_)) == {"printers", "choose", "move", "setup", "print", "stop"}
+    for name in tags.job([], labels.clean({}), ""):
+        assert f'"{name}"' in app_, name
+    assert "window.SilvanApp.tags" in page
+    assert "'SilvanApp', { value: Object.freeze({ tags: 1 }) }" in (root / "windows/app/PageScripts.cs").read_text(encoding="utf-8")
+
+
+def _two_products():
     with get_sessionmaker("main")() as db:
         sid = db.execute(select(Shop.id).order_by(Shop.id)).scalars().first()
-        a = Product(sku="TAG-A", name="First frame", price=100, tax_rate=0.05)
-        b = Product(sku="TAG-B", name="Second frame", price=200, tax_rate=0.05)
-        db.add_all([a, b])
-        db.commit()
-        items = json.dumps([{"id": a.id, "copies": 2}, {"id": b.id, "copies": 1}])
+        found = db.execute(select(Product).where(Product.sku.in_(["TAG-A", "TAG-B"])).order_by(Product.sku)).scalars().all()
+        if not found:
+            found = [Product(sku="TAG-A", name="First frame", price=100, tax_rate=0.05),
+                     Product(sku="TAG-B", name="Second frame", price=200, tax_rate=0.05)]
+            db.add_all(found)
+            db.commit()
+        return sid, json.dumps([{"id": found[0].id, "copies": 2}, {"id": found[1].id, "copies": 1}])
+
+
+def test_preview_pages_through_tags_and_sheets():
+    c = _client()
+    sid, items = _two_products()
 
     def page(n, layout="tag"):
         r = c.post("/inventory/labels/sheets", data={"shop_id": sid, "items": items, "layout": layout,
                                                      "preview": "1", "page": n, "start": "1"})
         assert r.status_code == 200 and "window.print" not in r.text
         return r.text
-    for n, shown, hidden in ((1, "First frame", "Second frame"), (3, "Second frame", "First frame")):
-        faces = page(n).split("<h4>Front</h4>")[1]
-        assert shown in faces and hidden not in faces
+    for n, shown, hidden in ((1, "FIRST FRAME", "SECOND FRAME"), (3, "SECOND FRAME", "FIRST FRAME")):
+        words = re.search(r"aria-label='([^']*)'", page(n)).group(1)
+        assert shown in words and hidden not in words
+    assert page(1).count("class='tag now'") == 1 and page(1).count("class='tag other'") == 1
     assert page(99)                                             # past the end: nothing breaks
     assert page(1, "3x10").count("<svg") == 3 and page(2, "3x10").count("class='sheet'") == 1
     r = c.post("/inventory/labels/sheets", data={"shop_id": sid, "items": items, "layout": "tag"})
     assert r.text.count("<div class='tag'>") == 3 and "window.print" in r.text
 
 
+def test_the_app_is_given_a_job_in_its_printers_dots():
+    c = _client()
+    sid, items = _two_products()
+    job = c.post("/inventory/labels/tags", data={"shop_id": sid, "items": items}).json()
+    assert [t["copies"] for t in job["tags"]] == [2, 1] and (job["dpi"], job["wide"], job["high"]) == (203, 680, 94)
+    assert _unpack(job, 0).tobytes() != _unpack(job, 1).tobytes()
+    fine = c.post("/inventory/labels/tags", data={"shop_id": sid, "items": items, "dpi": "300"}).json()
+    assert (fine["dpi"], fine["wide"], fine["high"]) == (300, 1004, 139)
+    # a printer that says something odd gets the usual dots, and the app stretches them
+    assert c.post("/inventory/labels/tags", data={"shop_id": sid, "items": items, "dpi": "2400"}).json()["dpi"] == 203
+    assert c.post("/inventory/labels/tags", data={"shop_id": sid, "items": "nonsense"}).status_code == 400
+    trial = c.get("/inventory/labels/trial", params={"shop": sid, "dpi": 203}).json()
+    x0, y0, x1, y1 = _unpack(trial).getbbox()
+    assert (x0, x1) == (round(1.6 * 8), round(53.6 * 8)) and (y0, y1) == (8, 86)      # 1 mm inside the sticker's edges
+    cashier = _client("cashier", "Counter#Sale7")
+    for r in (cashier.post("/inventory/labels/tags", data={"shop_id": sid, "items": items}, follow_redirects=False),
+              cashier.get("/inventory/labels/trial", follow_redirects=False)):
+        assert r.status_code in (303, 307, 403) and "dots" not in r.text
+
+
 def test_tag_settings_are_saved_from_the_form():
     c = _client()
-    r = c.post("/inventory/labels/settings", data={"shop": "0", "layout": "tag", "has_tag": "1", "tag_w": "90",
-                                                   "tag_side": "right", "tag_front": ["price"]}, follow_redirects=False)
+    r = c.post("/inventory/labels/settings", data={
+        "shop": "0", "layout": "tag", "has_tag": "1", "tag_w": "90", "tag_left": "2", "tag_body": "60", "tag_tail": "50",
+        "tag_h": "12", "tag_side": "left", "tag_front": ["price"]}, follow_redirects=False)
     assert r.status_code == 303
     with get_sessionmaker("main")() as db:
         s, _ = labels.load(db, None)
-        assert (s["layout"], s["tag_w"], s["tag_side"], s["tag_front"], s["tag_back"]) == ("tag", 90.0, "right", ["price"], [])
+        assert (s["layout"], s["tag_side"], s["tag_front"], s["tag_back"]) == ("tag", "left", ["price"], [])
+        # the tail cannot be longer than the paper beside the sticker
+        assert [s[k] for k in ("tag_w", "tag_left", "tag_body", "tag_tail", "tag_h")] == [90, 2, 60, 28, 12]
         db.query(LabelSetting).delete()
         db.commit()
     d = c.post("/inventory/labels/settings/preview", data={"shop": "0", "layout": "tag"}).json()
-    assert d["tag"] and "Out of the printer" in d["html"] and d["size"] == "85 × 12.2 mm"
+    assert d["tag"] and "Out of the printer" in d["html"] and d["size"] == "85 × 11.8 mm"
+    page = c.get("/inventory/labels/settings").text
+    assert all(f'name="{k}"' in page for k in labels.STICKER)
+
+
+def test_sizes_saved_before_the_sticker_was_measured_are_put_right():
+    """Until 2.24.1 they described the page, and staff tuned them in search of the sticker."""
+    old = {"layout": "tag", "tag_w": 104, "tag_h": 30, "tag_tail": 5, "tag_side": "left", "offset_x": 9.5, "offset_y": -2,
+           "tag_text": 8, "tag_front": ["price"], "shop_name": "Silvan"}
+    with get_sessionmaker("main")() as db:
+        db.add(LabelSetting(shop_id=None, data=json.dumps(old)))
+        db.flush()
+        s, _ = labels.load(db, None)
+        db.rollback()
+    assert {k: s[k] for k in labels.STICKER} == labels.STICKER
+    assert (s["tag_text"], s["tag_front"], s["shop_name"]) == (8.0, ["price"], "Silvan")
+    # moving A4 labels does not move tags: that is kept with the printer
+    tag, _ = _tag()
+    assert tags.picture(tag, s).tobytes() == tags.picture(tag, s | {"offset_x": 0.0, "offset_y": 0.0}).tobytes()
 
 
 def test_tag_carries_what_the_earlier_design_did():
@@ -231,7 +345,6 @@ def test_tag_carries_what_the_earlier_design_did():
         assert vendor == "BLUE"                     # the latest receipt
         tag = tags.build(p, labels.clean({}), company="Stylo Optics", branch="B", value="01005969", vendor=vendor)
         db.rollback()
-    assert [t for t, _ in tag["front"]["lines"]] == ["Stylo Optics", "Tag Frames · BLUE"]
-    assert (tag["front"]["number"][0], tag["front"]["price"][0]) == ("01005969", "₹ 2,380.00")
-    assert [t for t, _ in tag["back"]["lines"]] == ["F-5969 · TR SQR", "1560", "Black", "Square full rim"]
+    assert _texts(tag, "front") == ["STYLO OPTICS", "TAG FRAMES · BLUE", "01005969", "₹ 2,380.00"]
+    assert _texts(tag, "back") == ["F-5969 · TR SQR", "1560", "BLACK", "SQUARE FULL RIM"]
     assert not tag["notes"]

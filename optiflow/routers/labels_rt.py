@@ -99,6 +99,7 @@ def settings_page(request: Request, user=Depends(_require_stock), db: Session = 
     return render(request, "label_settings.html", {
         "user": user, "shops": shops, "shop_id": shop_id or 0, "s": s, "source": source,
         "can_edit": _may_edit(user, shop_id), "fields": labels.FIELDS, "tag_fields": tags.FIELDS, "presets": labels.PRESETS,
+        "sticker": labels.STICKER,
         "prefixes": labels.PRICE_PREFIXES, "sample_code": sample.sku if sample else "",
         "saved": request.query_params.get("saved") == "1",
         "page_title": "Barcode & Label Settings"})
@@ -215,9 +216,24 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
         "max_labels": MAX_LABELS, "page_title": "Generate Barcode Labels"})
 
 
-@router.post("/inventory/labels/sheets")
-async def sheets(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
-    form = await request.form()
+def _dpi(raw, s: dict) -> dict:
+    """The settings with the label printer's own sharpness, which the Windows app reads from its driver."""
+    try:
+        dpi = int(raw or 0)
+    except ValueError:
+        dpi = 0
+    return s | {"tag_dpi": dpi} if 150 <= dpi <= 1200 else s
+
+
+def _page(raw) -> int:
+    try:
+        return max(1, int(raw or 1))
+    except ValueError:
+        return 1
+
+
+def _chosen(form, user, db: Session, layout: str) -> tuple[list[tuple], dict, str]:
+    """(labels with their copies, settings, title) for the products picked on the label page."""
     shops = stock_shops(db, user)
     shop_id = _shop_arg(form.get("shop_id"), shops) or shops[0].id
     try:
@@ -228,13 +244,9 @@ async def sheets(request: Request, user=Depends(_require_stock), db: Session = D
     if sum(wanted.values()) > MAX_LABELS:
         raise HTTPException(400, f"Print at most {MAX_LABELS} labels at a time.")
     s, _ = labels.load(db, shop_id)
-    layout = form.get("layout") or "setting"
     if layout in labels.PRESETS or layout == "tag":
         s = labels.clean(s | {"layout": layout})
-    try:
-        start = max(1, min(int(form.get("start") or 1), labels.fit(s)["per_sheet"]))
-    except ValueError:
-        start = 1
+    s = _dpi(form.get("dpi"), s)
     shop = db.get(Shop, shop_id)
     company = _company()
     products = {p.id: p for p in db.execute(select(Product).where(Product.id.in_(list(wanted) or [0]))).scalars()}
@@ -252,16 +264,36 @@ async def sheets(request: Request, user=Depends(_require_stock), db: Session = D
                                    value=code_for(shop, products[pid])), n))
             except ValueError as e:
                 raise HTTPException(400, f"{products[pid].sku}: {e}")
-    title = f"Barcode labels — {shop.name if shop else ''}"
+    return items, s, f"Barcode labels — {shop.name if shop else ''}"
+
+
+@router.post("/inventory/labels/sheets")
+async def sheets(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    """The labels as a page: the preview, A4 label sheets, or tags printed from a web browser."""
+    form = await request.form()
+    items, s, title = _chosen(form, user, db, form.get("layout") or "setting")
     preview = form.get("preview") == "1"
-    try:
-        page = max(1, int(form.get("page") or 1)) if preview else 0
-    except ValueError:
-        page = 1
+    page = _page(form.get("page")) if preview else 0
     if s["layout"] == "tag":
         return HTMLResponse(tags.preview_html(items, s, page) if preview
                             else tags.print_html(items, s, auto_print=True, title=title))
+    start = min(_page(form.get("start")), labels.fit(s)["per_sheet"])
     return HTMLResponse(labels.sheets_html(items, s, start=start, auto_print=not preview, only_page=page, title=title))
+
+
+@router.post("/inventory/labels/tags")
+async def tag_job(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    """The same tags as dots. The Windows app puts them on the label printer (static/js/tag-print.js)."""
+    items, s, title = _chosen(await request.form(), user, db, "tag")
+    return tags.job([(tags.picture(tag, s), n) for tag, n in items], s, title)
+
+
+@router.get("/inventory/labels/trial")
+def trial_tag(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
+    """One sticker with a frame, to see where the label printer puts the print."""
+    shop_id = _shop_arg(request.query_params.get("shop"), stock_shops(db, user))
+    s = _dpi(request.query_params.get("dpi"), labels.load(db, shop_id)[0])
+    return tags.job([(tags.trial_picture(s), 1)], s, "Test sticker")
 
 
 # ------------------------------------------------------------ custom lenses
@@ -277,11 +309,15 @@ class _Lens:
 @router.get("/inventory/labels/lens")
 def lens_labels(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     """Labels for the packets of custom lenses: of one purchase order (as it
-    reaches head office) or one sales order (a reprint)."""
+    reaches head office) or one sales order (a reprint).
+
+    out: nothing = the page, preview = tag or sheet number `page`, tags = dots for
+    the Windows app, print = a page that a web browser prints."""
     from ..models import LensCode, POLine, PurchaseOrder, SalesOrder
     qp = request.query_params
     try:
         po_id, order_id = int(qp.get("po") or 0), int(qp.get("order") or 0)
+        only = {int(x) for x in (qp.get("only") or "").split(",") if x}
     except ValueError:
         raise HTTPException(400, "Open the labels from the purchase order or the sales order.")
     stmt = select(LensCode).where(LensCode.status == "active").order_by(LensCode.order_id, LensCode.id)
@@ -290,13 +326,13 @@ def lens_labels(request: Request, user=Depends(_require_stock), db: Session = De
         if po is None:
             raise HTTPException(404)
         stmt = stmt.where(LensCode.po_line_id.in_(select(POLine.id).where(POLine.po_id == po_id)))
-        shop_id, title = po.shop_id, f"Lens labels — {po.number}"
+        shop_id, of, back = po.shop_id, po.number, f"/purchasing/{po.id}"
     elif order_id:
         order = db.get(SalesOrder, order_id)
         if order is None:
             raise HTTPException(404)
         stmt = stmt.where(LensCode.order_id == order_id)
-        shop_id, title = order.shop_id, f"Lens labels — {order.number}"
+        shop_id, of, back = order.shop_id, order.number, f"/orders/{order.id}"
     else:
         raise HTTPException(400, "Open the labels from the purchase order or the sales order.")
     codes = list(db.execute(stmt).scalars())
@@ -306,12 +342,24 @@ def lens_labels(request: Request, user=Depends(_require_stock), db: Session = De
     # the code under the bars and the order number above them
     s = labels.clean(s | {"fields": ["product_code"], "show_number": True, "extra_line": "",
                           "tag_front": ["product_code"], "tag_back": ["shop_name", "product_code"]})
+    s = _dpi(qp.get("dpi"), s)
     numbers = {o.id: o.number for o in db.execute(select(SalesOrder).where(
         SalesOrder.id.in_({c.order_id for c in codes if c.order_id}))).scalars()}
+    out, title, tag = qp.get("out") or "", f"Lens labels — {of}", s["layout"] == "tag"
+    if not out:
+        names = dict(db.execute(select(Product.id, Product.name).where(Product.id.in_({c.product_id for c in codes}))).all())
+        return render(request, "label_lens.html", {
+            "user": user, "s": s, "shop_id": shop_id, "of": of, "back": back, "view_w": tags.VIEW_W,
+            "query": f"po={po_id}" if po_id else f"order={order_id}", "per": labels.fit(s)["per_sheet"],
+            "codes": [{"id": c.id, "code": c.code, "order": numbers.get(c.order_id, ""), "lens": names.get(c.product_id, "")} for c in codes],
+            "page_title": "Lens labels"})
     shop = db.get(Shop, shop_id)
-    draw = tags.build if s["layout"] == "tag" else labels.label
+    draw = tags.build if tag else labels.label
     items = [(draw(_Lens(numbers.get(c.order_id, "")), s, company=_company(),
-                   branch=shop.name if shop else "", value=c.code), 1) for c in codes]
-    if s["layout"] == "tag":
-        return HTMLResponse(tags.print_html(items, s, auto_print=qp.get("preview") != "1", title=title))
-    return HTMLResponse(labels.sheets_html(items, s, auto_print=qp.get("preview") != "1", title=title))
+                   branch=shop.name if shop else "", value=c.code), 1) for c in codes if not only or c.id in only]
+    if out == "tags":
+        return tags.job([(tags.picture(t, s), n) for t, n in items], s, title)
+    page = _page(qp.get("page")) if out == "preview" else 0
+    if tag:
+        return HTMLResponse(tags.preview_html(items, s, page) if page else tags.print_html(items, s, auto_print=True, title=title))
+    return HTMLResponse(labels.sheets_html(items, s, auto_print=not page, only_page=page, title=title))

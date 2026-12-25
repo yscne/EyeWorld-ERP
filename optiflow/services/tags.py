@@ -1,33 +1,39 @@
 """Fold-over tags for a label printer: one sticker per item, a front and a back.
 
-Sizes, fields and fonts follow the design the shops printed with before
-(BarcodePrintTag.repx): an 85 x 12.2 mm page, 54 mm to print on and a 31 mm
-tail on the right. The 54 mm part folds in the middle (glue inside) into a
-27 mm tag with the tail round the frame's temple. The sticker lies across the
-roll, so one item is one printed page and front and back print together:
+The sizes were measured on photos of the shops' roll. Its backing paper is 85 mm
+wide and carries a sticker of about 11.8 mm high every 14.4 mm, each with 54 mm to
+print on and a 27 mm tail. The 54 mm fold in the middle (glue inside) into a 27 mm
+tag, and the tail goes round the frame's temple:
 
-    tail on the left:   ----[ front | back ]
-    tail on the right:      [ front | back ]----
+    tail on the right:   [ front | back ]------
+    tail on the left:   ------[ front | back ]
 
-Both halves read the same way up and the front is always the left one. Folded,
-the front then has the tail on its left and the back has it on its right,
-whichever way the roll is wound.
+Both halves read the same way up and the front is always the left one.
 
-Print and preview use the same drawing (`_face`), so what is shown is what prints.
+A tag is laid out in the printer's own dots (services/dots.py) and drawn once, as a
+picture of the whole paper width and one sticker high. The preview shows that picture,
+and the Windows app puts the same dots on a page of exactly that size
+(windows/app/LabelPrinter.cs). A web browser cannot be trusted with it: it turns a page
+that is wider than high on its side, and takes whatever paper the printer is set to.
 """
 from __future__ import annotations
 
-import math
+import base64
+import zlib
 from html import escape
 
-from .labels import PT_MM, encode, svg, values_of
+from .dots import bars, blank, cap_height, cut, fit, per_mm, png, width, write
+from .labels import encode, values_of
 
-PAD_X, PAD_Y = 1.2, 0.4         # kept clear at the edges of each half, mm
-ROLL_GAP = 3.0                  # between two stickers on the roll, mm
-TAIL_H = 1.8
+PAD_X, PAD_Y = 1.6, 1.1         # kept clear at the edges of each half, mm: how far a roll may sit off and nothing is lost
+GAP, BAR_GAP = 0.36, 0.5        # between two lines, and above and below the bars, mm
 QUIET = 10                      # blank modules Code 128 wants on each side
+THIN = 0.19                     # bars narrower than this are hard to scan, mm
+BARS, BARS_MIN = 3.0, 2.4       # height of the bars, mm: wanted, and what still scans
 MIN_PT = 5.0
-VIEW_W = 92.0                  # the preview is drawn this wide, mm
+PITCH = 14.4                    # from one sticker on the roll to the next, mm
+TAIL_H = 2.0
+VIEW_W = 92.0                   # the preview is drawn this wide, mm
 
 FIELDS = [("shop_name", "Shop name"), ("branch_name", "Branch name"), ("brand", "Brand"),
           ("product_name", "Product name"), ("product_type", "Product type"), ("subcategory", "Subcategory"), ("vendor", "Supplier code"), ("model", "Model"),
@@ -37,52 +43,33 @@ KEYS = [k for k, _ in FIELDS]
 ROWS = [("shop_name",), ("branch_name",), ("brand",), ("product_type", "product_code", "subcategory", "vendor"),
         ("model",), ("colour", "size"), ("product_name",), ("hsn",)]       # what shares a line, top to bottom
 HEADS = ("shop_name", "branch_name", "brand")                              # in the larger type
-NARROW = 0.82                   # Arial Narrow against Arial
-LINE = 0.96                     # line height: the tag is all capitals and digits high
 BACK_ROWS = 5
+JOIN = " · "
 
 
-def _width(text: str, pt: float, bold: bool = True) -> float:
-    """mm the text takes in Arial Narrow."""
-    from reportlab.pdfbase.pdfmetrics import stringWidth
-    plain = "".join(c if ord(c) < 256 else "0" for c in text)      # the rupee sign is as wide as a digit
-    return stringWidth(plain, "Helvetica-Bold" if bold else "Helvetica", pt) * PT_MM * NARROW
+def _lines(fields, values: dict) -> list[tuple[str, list[str]]]:
+    """(first field, what stands on the line) from top to bottom."""
+    rows = [(row[0], [values[k] for k in row if k in fields and values[k]]) for row in ROWS]
+    return [(k, parts) for k, parts in rows if parts]
 
 
-def _cut(text: str, pt: float, room: float) -> str:
-    if _width(text, pt) <= room:
-        return text
-    while text and _width(text + "…", pt) > room:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
-def _line(text: str, pt: float, room: float) -> tuple[str, float]:
-    """The text, smaller if it has to be, cut only when that is not enough."""
-    w = _width(text, pt)
-    if w > room:
-        pt = max(min(pt, MIN_PT), math.floor(pt * room / w * 10) / 10)
-    return _cut(text, pt, room), pt
-
-
-def _two_lines(text: str, pt: float, room: float) -> list[str]:
-    """Break a long name between words, onto two lines at most."""
-    if _width(text, pt) <= room:
-        return [text]
-    words, first = text.split(), ""
-    while words and _width((first + " " + words[0]).strip(), pt) <= room:
-        first = (first + " " + words.pop(0)).strip()
-    return [first, " ".join(words)] if first and words else [text]
-
-
-def _lines(fields, values: dict) -> list[tuple[str, str]]:
-    joined = [(row[0], " · ".join(values[k] for k in row if k in fields and values[k])) for row in ROWS]
-    return [(k, t) for k, t in joined if t]
+def _fit(parts: list[str], cap: int, room: int, low: int) -> tuple[str, int]:
+    """One line of text, smaller if it has to be. If that is not enough its longest part is
+    cut, so a supplier's code beside a long product type still prints whole."""
+    parts, joined = list(parts), JOIN.join(parts)
+    while cap > low and width(joined, cap) > room:
+        cap -= 1
+    while len(parts) > 1 and width(JOIN.join(parts), cap) > room:
+        n = max(range(len(parts)), key=lambda i: width(parts[i], cap))
+        if len(parts[n]) < 5:
+            break
+        parts[n] = parts[n].rstrip("…")[:-1].rstrip() + "…"
+    return cut(JOIN.join(parts), cap, room), cap
 
 
 def _values(product, s: dict, company: str, branch: str, vendor: str) -> dict[str, str]:
-    """The label fields, the supplier's code, and a category under another one
-    as type + subcategory."""
+    """The label fields, the supplier's code, and a category under another one as type +
+    subcategory. In capitals: letters that hang below the line would touch the bars."""
     from sqlalchemy.orm import object_session
     v = values_of(product, s, company=company, branch=branch) | {"vendor": vendor, "subcategory": ""}
     cat = getattr(product, "category", None)
@@ -90,7 +77,7 @@ def _values(product, s: dict, company: str, branch: str, vendor: str) -> dict[st
     parent = db.get(type(cat), cat.parent_id) if db else None
     if parent:
         v.update(product_type=parent.name, subcategory=cat.name)
-    return v
+    return {k: t if k == "price" else " ".join(t.upper().split()) for k, t in v.items()}
 
 
 def vendor_codes(db, product_ids) -> dict[int, str]:
@@ -104,140 +91,214 @@ def vendor_codes(db, product_ids) -> dict[int, str]:
 
 
 def half(s: dict) -> float:
-    return (s["tag_w"] - s["tag_tail"]) / 2
+    return s["tag_body"] / 2
+
+
+def body_left(s: dict) -> float:
+    """Where the printable part starts on the paper, mm from its left edge."""
+    return s["tag_left"] if s["tag_side"] == "right" else s["tag_w"] - s["tag_left"] - s["tag_body"]
+
+
+def _two_lines(text: str, cap: int, room: int) -> list[str]:
+    """Break a long name between words, onto two lines at most."""
+    if width(text, cap) <= room:
+        return [text]
+    words, first = text.split(), ""
+    while words and width((first + " " + words[0]).strip(), cap) <= room:
+        first = (first + " " + words.pop(0)).strip()
+    return [first, " ".join(words)] if first and words else [text]
+
+
+def _place(rows: list[tuple[str, int]], y: int, gap: int, w: int) -> list[dict]:
+    """Lines one under the other from y on, each in the middle."""
+    out = []
+    for text, cap in rows:
+        y += cap
+        out.append({"text": text, "cap": cap, "x": max(0, (w - width(text, cap)) // 2), "line": y})
+        y += gap
+    return out
 
 
 def build(product, s: dict, *, company: str, branch: str, value: str, vendor: str = "") -> dict:
-    """The front and back of one item's tag."""
+    """The front and back of one item's tag, every position in dots from the top left of its half."""
     v = _values(product, s, company, branch, vendor)
     value = value.strip()
-    w, h, pt = half(s), s["tag_h"], s["tag_text"]
-    room, tall = w - 2 * PAD_X, h - 2 * PAD_Y
+    d = per_mm(s["tag_dpi"])
+    w, pad = round(half(s) * d), round(PAD_X * d)
+    room, top, tall = w - 2 * pad, round(PAD_Y * d), round((s["tag_h"] - 2 * PAD_Y) * d)
+    gap, bar_gap, low = max(1, round(GAP * d)), max(1, round(BAR_GAP * d)), cap_height(MIN_PT, d)
     notes = []
 
     # ---- front: lines, bars, then the number on the left and the price on the right
-    front_fields = [k for k in s["tag_front"] if not (k == "product_code" and v[k] == value)]
-    top = _lines(front_fields, v)
+    lines = _lines([k for k in s["tag_front"] if not (k == "product_code" and v[k] == value.upper())], v)
     price = v["price"] if "price" in s["tag_front"] else ""
+    number = value if s["show_number"] else ""
     modules, used = encode(value, "code128")
-    dot = 0.125 if s["tag_dpi"] == 203 else 25.4 / s["tag_dpi"]         # a 203 dpi printer has 8 dots/mm
     # bars a whole number of printer dots wide stay even, so they scan
-    widest = min(s["bar_width"], room / len(modules), w / (len(modules) + 2 * QUIET))
-    dots = max(1, int(widest / dot + 1e-6))
-    bar_w = dots * dot * len(modules)
-    if bar_w > room:
+    dot = int(min(s["bar_width"] * d, w / (len(modules) + 2 * QUIET)) + 1e-6)
+    if dot / d < THIN:              # a scanner misses hair-thin bars sooner than a little of the blank beside them
+        dot = max(1, int(min(s["bar_width"] * d, room / len(modules)) + 1e-6))
+    if dot * len(modules) > room:
         notes.append("the code is too long for this tag: use a shorter code or a wider tag")
-    elif dots * dot < 0.19:
+    elif dot / d < THIN:
         notes.append("bars this thin may not scan: use a shorter code or a wider tag")
 
-    def sized(k, size):
-        return size if k in HEADS else size - 2
+    def front(size):
+        """The lines, the foot, and the height left for the bars."""
+        rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1.5), d), room, low) for k, parts in lines]
+        foot = []
+        if price:           # never cut: the number gives way
+            foot.append(fit(price, cap_height(size + 0.5, d), int(room * (0.62 if number else 1)), 5))
+        if number:
+            left = room - (width(*foot[0]) + round(d) if price else 0)
+            foot.insert(0, fit(number, cap_height(size, d), left, low))
+        used_up = sum(c for _, c in rows) + gap * max(0, len(rows) - 1) + (bar_gap if rows else 0)
+        return rows, foot, tall - used_up - (max(c for _, c in foot) + bar_gap if foot else 0)
 
-    def need(size):     # the lines and the number + price line, as tall as they are drawn
-        return (sum(sized(k, size) for k, _ in top) + size + 0.5) * PT_MM * LINE + 0.4
-    fpt = pt
-    while fpt > MIN_PT and tall - need(fpt) < 4:
-        fpt = round(fpt - 0.25, 2)
-    bar_h = round(min(s["bar_height"], tall - need(fpt)), 2)
-    if bar_h < 4:
-        notes.append("too many lines on the front: the barcode is too short to scan")
-    front = {"lines": [_line(t, sized(k, fpt), room) for k, t in top],
-             "svg": svg(modules, bar_w, max(bar_h, 1.0)), "bar_w": bar_w, "pt": fpt}
-    if price:
-        # the price is never cut: the number gives way
-        front["price"] = _line(price, fpt + 0.5, room * (0.62 if s["show_number"] else 1))
-        left = room - _width(*front["price"]) - 1
-    else:
-        left = room
-    front["number"] = _line(value, fpt, left) if s["show_number"] else None
+    size = s["tag_text"]
+    while size > MIN_PT and front(size)[2] < BARS * d:
+        size = round(size - 0.25, 2)
+    while front(size)[2] < BARS_MIN * d and lines:
+        lines.pop()
+        if "some lines on the front are left out so that the barcode still scans" not in notes:
+            notes.append("some lines on the front are left out so that the barcode still scans")
+    rows, foot, bar_h = front(size)
+    if bar_h < BARS_MIN * d:
+        notes.append("the sticker is too low: the barcode is too short to scan")
+    spare = max(0, bar_h - round(s["bar_height"] * d))
+    bar_h = max(1, bar_h - spare)
+    y = top + spare // 2
+    placed = _place(rows, y, gap, w)
+    y = placed[-1]["line"] + bar_gap if placed else y
+    face = {"lines": placed, "number": number, "price": price,
+            "bars": {"x": max(0, (w - dot * len(modules)) // 2), "y": y, "h": bar_h, "dot": dot, "modules": modules}}
+    if foot:
+        line = y + bar_h + bar_gap + max(c for _, c in foot)
+        for n, (text, cap) in enumerate(foot):
+            wide = width(text, cap)
+            x = (w - wide) // 2 if len(foot) == 1 else pad if n == 0 else w - pad - wide
+            placed.append({"text": text, "cap": cap, "x": x, "line": line})
 
     # ---- back: what the item is
-    back_lines = _lines(s["tag_back"], v)
-    spare = BACK_ROWS - len(back_lines) - bool(s["extra_line"])
-    rows = []
-    for k, t in back_lines:
-        rows += [(k, x) for x in _two_lines(t, pt - 1, room)] if k == "product_name" and spare > 0 else [(k, t)]
+    texts = _lines(s["tag_back"], v)
+    more = BACK_ROWS - len(texts) - bool(s["extra_line"])
+    names = []
+    for k, parts in texts:
+        if k == "product_name" and more > 0:
+            names += [(k, [x]) for x in _two_lines(parts[0], cap_height(max(MIN_PT, s["tag_text"] - 1), d), room)]
+        else:
+            names.append((k, parts))
     if s["extra_line"]:
-        rows.append(("extra", s["extra_line"]))
+        names.append(("extra", [s["extra_line"].upper()]))
 
-    def back_h(size):
-        return sum(size if k in HEADS else size - 1 for k, _ in rows) * PT_MM * LINE * 1.04
-    bpt = pt
-    while bpt > MIN_PT and back_h(bpt) > tall:
-        bpt = round(bpt - 0.25, 2)
-    if back_h(bpt) > tall:
+    def back(size):
+        rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1), d), room, low) for k, parts in names]
+        return rows, sum(c for _, c in rows) + gap * max(0, len(rows) - 1)
+    size = s["tag_text"]
+    while size > MIN_PT and back(size)[1] > tall:
+        size = round(size - 0.25, 2)
+    if back(size)[1] > tall:
         notes.append("too many lines on the back: some are left out")
-        while back_h(bpt) > tall:
-            rows.pop()
-    back = {"lines": [_line(t, bpt if k in HEADS else bpt - 1, room) for k, t in rows], "pt": bpt}
-    if any(t.endswith("…") for t, _ in front["lines"] + back["lines"]):
+        while back(size)[1] > tall:
+            names.pop()
+    rows, high = back(size)
+    spread = gap + min(round(0.5 * d), (tall - high) // max(1, len(rows) - 1)) if len(rows) > 1 else gap
+    high += (spread - gap) * max(0, len(rows) - 1)
+    reverse = {"lines": _place(rows, top + (tall - high) // 2, spread, w)}
+    if any("…" in ln["text"] for ln in face["lines"] + reverse["lines"]):
         notes.append("a long line is cut to fit")
-    return {"value": value, "symbology": used, "front": front, "back": back, "notes": notes}
+    return {"value": value, "symbology": used, "front": face, "back": reverse, "notes": notes}
 
 
 # ------------------------------------------------------------------ drawing
-def _text(line: tuple[str, float], cls: str = "t") -> str:
-    return f"<div class='{cls}' style='font-size:{line[1]:.2f}pt'><span>{escape(line[0])}</span></div>"
+def _face(tag: dict, side: str, s: dict):
+    """One printed half. Drawn by itself, so nothing can run over the fold."""
+    d = per_mm(s["tag_dpi"])
+    im = blank(round(half(s) * d), round(s["tag_h"] * d))
+    for ln in tag[side]["lines"]:
+        write(im, ln["x"], ln["line"], ln["text"], ln["cap"])
+    b = tag[side].get("bars")
+    if b:
+        bars(im, b["x"], b["y"], b["modules"], b["dot"], b["h"])
+    return im
 
 
-# Sizes are worked out for Arial Narrow. A computer without it draws wider
-# letters: squeeze those lines to the width they were planned for.
-_FIT = ("<script>document.querySelectorAll('.half').forEach(h=>{const room=h.clientWidth*.92;"
-        "h.querySelectorAll('.t span').forEach(e=>{const k=room/e.offsetWidth;"
-        "if(k<1)e.style.transform='scaleX('+k+')'});"
-        "const f=h.querySelector('.foot');if(!f)return;const n=[...f.querySelectorAll('span')];"
-        "const k=(room-4)/n.reduce((a,e)=>a+e.offsetWidth,0);"
-        "if(k<1)n.forEach(e=>{const w=e.offsetWidth;e.parentNode.style.width=w*k+'px';"
-        "e.style.transformOrigin='0 50%';e.style.transform='scaleX('+k+')'})})</script>")
+def _paper(front, back, s: dict):
+    """Both halves in their place on the paper: its full width, one sticker high."""
+    d = per_mm(s["tag_dpi"])
+    im = blank(round(s["tag_w"] * d), round(s["tag_h"] * d))
+    x = round(body_left(s) * d)
+    im.paste(front, (x, 0))
+    im.paste(back, (x + front.width, 0))
+    return im
 
 
-def _face(tag: dict, side: str, s: dict, x: float = 0.0) -> str:
-    """One printed half, x mm from the left."""
-    f = tag[side]
-    out = [f"<div class='half {side}' style='left:{x:.3f}mm'>"]
-    out += [_text(ln) for ln in f["lines"]]
-    if side == "front":
-        # start the bars on a whole dot
-        left = round((half(s) - f["bar_w"]) / 2 * 8) / 8
-        out.append(f"<div class='bars' style='margin-left:{max(left, 0):.3f}mm'>{f['svg']}</div>")
-        if f["number"] or f.get("price"):
-            out.append("<div class='foot'>" + (_text(f["number"], "n") if f["number"] else "<i></i>")
-                       + (_text(f["price"], "n price") if f.get("price") else "") + "</div>")
-    return "".join(out) + "</div>"
+def picture(tag: dict, s: dict):
+    return _paper(_face(tag, "front", s), _face(tag, "back", s), s)
 
 
-def _printed(tag: dict, s: dict) -> str:
-    x = (s["tag_tail"] if s["tag_side"] == "left" else 0.0)
-    return (f"<div class='ink' style='left:{s['offset_x']:.2f}mm;top:{s['offset_y']:.2f}mm'>"
-            f"{_face(tag, 'front', s, x)}{_face(tag, 'back', s, x + half(s))}</div>")
+def trial_picture(s: dict):
+    """A sticker to see where the print lands: a frame 1 mm inside the edges and a line on the fold."""
+    d = per_mm(s["tag_dpi"])
+    w, h, in_, thick = round(half(s) * d), round(s["tag_h"] * d), round(d), max(2, round(d / 4))
+    faces = []
+    for name, more, left in (("FRONT", "TEST STICKER", True), ("BACK", "FRAME IS 1 MM INSIDE", False)):
+        im = blank(w, h)
+        x0, x1 = (in_, w) if left else (0, w - in_)
+        im.paste(1, (x0, in_, x1, in_ + thick))
+        im.paste(1, (x0, h - in_ - thick, x1, h - in_))
+        im.paste(1, (in_, in_, in_ + thick, h - in_) if left else (w - in_ - thick, in_, w - in_, h - in_))
+        for y in range(in_ + 2 * thick, h - in_ - 2 * thick, 2 * thick):        # the fold
+            im.paste(1, (w - 1, y, w, y + thick) if left else (0, y, 1, y + thick))
+        big, small = cap_height(9, d), cap_height(5.5, d)
+        y = (h - big - small - round(0.8 * d)) // 2 + big
+        for text, cap, line in ((name, big, y), (more, small, y + round(0.8 * d) + small)):
+            text, cap = fit(text, cap, w - 4 * in_, 5)
+            write(im, (w - width(text, cap)) // 2, line, text, cap)
+        faces.append(im)
+    return _paper(*faces, s)
 
 
-def _css(s: dict) -> str:
-    return (
-        "html,body{margin:0;padding:0}*{box-sizing:border-box}"
-        "body{font-family:'Arial Narrow','Liberation Sans Narrow',Arial,sans-serif;font-weight:700;color:#000;"
-        "-webkit-print-color-adjust:exact;print-color-adjust:exact}"
-        f".tag{{position:relative;width:{s['tag_w']}mm;height:{s['tag_h']}mm;overflow:hidden}}"
-        f".ink{{position:absolute;width:{s['tag_w']}mm;height:{s['tag_h']}mm}}"
-        f".half{{position:absolute;top:0;width:{half(s)}mm;height:{s['tag_h']}mm;padding:{PAD_Y}mm 0;overflow:hidden;"
-        "display:flex;flex-direction:column;justify-content:center;text-align:center}"
-        f".t{{white-space:nowrap;line-height:{LINE};flex:none}}.back .t{{line-height:{LINE * 1.04:.3f}}}"
-        ".t span,.n span{display:inline-block}"
-        ".bars{margin-top:.2mm;margin-bottom:.2mm;flex:none}"
-        f".foot{{display:flex;justify-content:space-between;align-items:baseline;padding:0 {PAD_X}mm;line-height:{LINE};flex:none}}"
-        ".n{white-space:nowrap}")
+def _dots(im) -> str:
+    """The picture for the Windows app: rows of dots from the top, 8 to a byte and 1 for ink, deflated."""
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return base64.b64encode(packer.compress(im.tobytes()) + packer.flush()).decode()
+
+
+def job(pictures: list[tuple], s: dict, title: str) -> dict:
+    """What the Windows app needs to print. pictures: [(picture, copies)]"""
+    d = per_mm(s["tag_dpi"])
+    return {"title": title, "paper": s["tag_w"], "height": s["tag_h"], "dpi": s["tag_dpi"],
+            "wide": round(s["tag_w"] * d), "high": round(s["tag_h"] * d),
+            "tags": [{"dots": _dots(im), "copies": int(n)} for im, n in pictures if int(n) > 0]}
+
+
+def _img(im, d: float, cls: str = "") -> str:
+    return (f"<img class='ink {cls}' alt='' style='width:{im.width / d:.4f}mm;height:{im.height / d:.4f}mm' "
+            f"src='data:image/png;base64,{base64.b64encode(png(im, 4 if cls else 1)).decode()}'>")
 
 
 def print_html(items: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
-    """One page the size of the sticker for every tag. items: [(tag, copies)]"""
-    out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>",
-           f"@page{{size:{s['tag_w']:g}mm {s['tag_h']:g}mm;margin:0}}", _css(s),
-           ".tag{break-after:page;break-inside:avoid}.tag:last-child{break-after:auto}"
-           "@media screen{body{background:#e9e6e0;padding:6mm}.tag{background:#fff;margin:0 auto 3mm}}"
-           "</style></head><body>"]
+    """For a web browser, where the Windows app is not there to print: one page per sticker.
+    items: [(tag, copies)]. The page size is left to the printer: asked for one that is wider than
+    high, a browser turns it on its side. On any paper that is not one sticker high nothing is printed
+    but the reason, so no tag can land across two stickers."""
+    d, size = per_mm(s["tag_dpi"]), f"{s['tag_w']:g} × {s['tag_h']:g} mm"
+    out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>"
+           "@page{margin:0}html,body{margin:0;padding:0}"
+           f".tag{{display:flex;justify-content:center;overflow:hidden;height:{s['tag_h'] - 0.1:.2f}mm;break-after:page;break-inside:avoid}}"
+           ".tag:last-of-type{break-after:auto}.ink{display:block;flex:none;image-rendering:pixelated}"
+           ".wrong{display:none;box-sizing:border-box;max-height:99vh;overflow:hidden;padding:min(8mm,5vw);"       # one page at most
+           "font:14pt/1.4 Arial,sans-serif;font-size:clamp(5pt,4vw,14pt)}"
+           f"@media print and (min-height:{s['tag_h'] + 8:g}mm){{.tag{{display:none}}.wrong{{display:block}}}}"
+           f"@media print and (max-width:{s['tag_body'] + 6:g}mm){{.tag{{display:none}}.wrong{{display:block}}}}"
+           "@media screen{body{background:#e9e6e0;padding:6mm}.tag{background:#fff;margin:0 auto 3mm;"
+           f"width:{s['tag_w']:g}mm}}}}</style></head><body>"]
     for tag, copies in items:
-        out += [f"<div class='tag'>{_printed(tag, s)}</div>"] * max(0, int(copies))
-    out.append(_FIT)
+        out += [f"<div class='tag'>{_img(picture(tag, s), d)}</div>"] * max(0, int(copies))
+    out.append(f"<div class='wrong'><b>Nothing was printed: this paper is not the size of a tag.</b><br>In Windows, open the label "
+               f"printer's Printing preferences and set its paper (stock) to {size}. Then print again. The Silvan Eye World app "
+               "on the computer with the label printer sets the size by itself.</div>")
     if auto_print:
         out.append("<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300))</script>")
     return "".join(out) + "</body></html>"
@@ -254,14 +315,13 @@ def at(items: list[tuple], n: int):
     return None
 
 
-def _sticker(tag: dict, s: dict, cls: str = "") -> str:
+def _sticker(tag: dict, s: dict, cls: str) -> str:
     """The sticker on its backing paper, as it leaves the printer."""
-    left = s["tag_side"] == "left"
-    x, body = (s["tag_tail"] if left else 0.0), s["tag_w"] - s["tag_tail"]
-    return (f"<div class='tag {cls}'>"
-            f"<div class='paper tail' style='left:{0.5 if left else body - .5}mm;width:{max(s['tag_tail'], 0)}mm'></div>"
-            f"<div class='paper' style='left:{x + .4:.2f}mm;width:{body - .8:.2f}mm'></div>"
-            f"<div class='fold' style='left:{x + half(s):.2f}mm'></div>{_printed(tag, s)}</div>")
+    x, body, left = body_left(s), s["tag_body"], s["tag_side"] == "left"
+    tail = x - s["tag_tail"] if left else x + body
+    return (f"<div class='tag {cls}'><div class='paper tail' style='left:{tail - (0 if left else 1):.2f}mm;width:{s['tag_tail'] + 1:.2f}mm'></div>"
+            f"<div class='paper' style='left:{x:.2f}mm;width:{body:.2f}mm'></div>"
+            f"<div class='fold' style='left:{x + body / 2:.2f}mm'></div>{_img(picture(tag, s), per_mm(s['tag_dpi']), 'fine')}</div>")
 
 
 def preview_html(items: list[tuple], s: dict, page: int = 1) -> str:
@@ -270,28 +330,27 @@ def preview_html(items: list[tuple], s: dict, page: int = 1) -> str:
     if hit is None:
         return "<!doctype html><html><body></body></html>"
     roll = [(at(items, page - 1), "other"), (hit, "now"), (at(items, page + 1), "other")]
-    zoom = min(3.0, (VIEW_W - 14) / half(s))
+    d, zoom = per_mm(s["tag_dpi"]), min(3.0, (VIEW_W - 14) / half(s))
     stub = 4.0          # mm of tail shown beside a folded tag
     faces = []
     for side, name, at_left in (("front", "Front", True), ("back", "Back", False)):
-        tail = f"<div class='paper stub' style='{'left' if at_left else 'right'}:0'></div>"
-        corners = "1.2mm 0 0 1.2mm" if at_left else "0 1.2mm 1.2mm 0"
+        edge = "left" if at_left else "right"
+        corners = "1.5mm 0 0 1.5mm" if at_left else "0 1.5mm 1.5mm 0"
         faces.append(
-            f"<h4>{name}</h4><div class='face' style='zoom:{zoom:.3f};width:{half(s) + stub}mm;height:{s['tag_h']}mm;"
-            f"{'margin-left' if at_left else 'margin-right'}:auto'>{tail}"
-            f"<div class='paper sheet' style='{'left' if at_left else 'right'}:{stub}mm;width:{half(s)}mm;border-radius:{corners}'>"
-            f"{_face(hit[0], side, s)}</div></div>")
+            f"<h4>{name}</h4><div class='face' style='zoom:{zoom:.3f};width:{half(s) + stub}mm;height:{s['tag_h']}mm;margin-{edge}:auto'>"
+            f"<div class='paper stub' style='{edge}:0'></div>"
+            f"<div class='paper sheet' style='{edge}:{stub}mm;width:{half(s)}mm;border-radius:{corners}'>"
+            f"{_img(_face(hit[0], side, s), d, 'fine')}</div></div>")
+    words = " / ".join(ln["text"] for side in ("front", "back") for ln in hit[0][side]["lines"])
     return (
-        f"<!doctype html><html><head><meta charset='utf-8'><style>{_css(s)}"
-        f"body{{width:{VIEW_W}mm;background:transparent;padding:3mm 0 4mm;overflow:hidden}}"
+        "<!doctype html><html><head><meta charset='utf-8'><style>*{box-sizing:border-box}html,body{margin:0;padding:0}"
+        f"body{{width:{VIEW_W}mm;background:transparent;padding:3mm 0 4mm;overflow:hidden;font-family:Arial,sans-serif}}"
         "h4{margin:4mm 4mm 1.6mm;font-size:10.5pt;font-weight:600;color:#6b6459}h4:first-child{margin-top:0}"
-        f".roll{{background:#dcd6c6;padding:1.5mm 0;width:{s['tag_w']}mm;margin:0 auto;border-radius:1mm;overflow:hidden}}"
-        f".roll .tag{{margin:{ROLL_GAP / 2}mm 0}}.roll .other{{opacity:.4}}"
-        ".paper{position:absolute;top:0;height:100%;background:#fff;border-radius:1.2mm}"
-        f".tail{{top:{(s['tag_h'] - TAIL_H) / 2}mm;height:{TAIL_H}mm;border-radius:.6mm}}"
+        f".roll{{background:#dcd6c6;padding:1.2mm 0;width:{s['tag_w']}mm;margin:0 auto;border-radius:1mm;overflow:hidden}}"
+        f".tag{{position:relative;width:{s['tag_w']}mm;height:{s['tag_h']}mm;margin:{max(PITCH - 11.8, 1) / 2:.2f}mm 0}}.other{{opacity:.4}}"
+        ".ink{position:absolute;left:0;top:0;display:block}.paper{position:absolute;top:0;height:100%;background:#fff;border-radius:1.5mm}"
+        f".tail,.stub{{top:{(s['tag_h'] - TAIL_H) / 2:.2f}mm;height:{TAIL_H}mm;border-radius:1mm}}"
         ".fold{position:absolute;top:0;height:100%;border-left:.25mm dashed #b9b1a1}"
-        ".face{position:relative;margin:0 auto;filter:drop-shadow(0 .3mm .6mm rgba(0,0,0,.22))}"
-        f".stub{{width:5mm;top:{(s['tag_h'] - TAIL_H) / 2}mm;height:{TAIL_H}mm;border-radius:0}}"
-        ".sheet{overflow:hidden}"
-        "</style></head><body><h4>Out of the printer</h4><div class='roll'>"
-        + "".join(_sticker(h[0], s, cls) for h, cls in roll if h) + "</div>" + "".join(faces) + _FIT + "</body></html>")
+        ".face{position:relative;margin:0 auto;filter:drop-shadow(0 .3mm .6mm rgba(0,0,0,.22))}.stub{width:5mm;border-radius:0}.sheet{overflow:hidden}"
+        f"</style></head><body aria-label='{escape(words, quote=True)}'><h4>Out of the printer</h4><div class='roll'>"
+        + "".join(_sticker(h[0], s, cls) for h, cls in roll if h) + "</div>" + "".join(faces) + "</body></html>")
