@@ -1,0 +1,62 @@
+{# The label printer of this computer: which one, a test sticker, and moving the print (static/js/tag-print.js).
+   Needs s (label settings) and shop_id. #}
+<style>
+.tp h3 { margin:0 0 10px; }
+.tp [data-where] { display:none; }
+.tp[data-where=app] [data-where=app], .tp[data-where=web] [data-where=web], .tp[data-where=old] [data-where=old] { display:block; }
+.tp select { width:100%; }
+.tp p { font-size:12.5px; line-height:1.55; margin:0; color:var(--muted); }
+.tp p b { color:var(--ink); }
+.tp .tp-state { margin:8px 0 0; padding-left:16px; position:relative; }
+.tp .tp-state::before { content:""; position:absolute; left:0; top:.45em; width:8px; height:8px; border-radius:50%; background:var(--line-strong); }
+.tp .tp-state.ok::before { background:#2e9b63; } .tp .tp-state.warn::before { background:#e88c3f; } .tp .tp-state.bad::before { background:#c0392b; }
+.tp .tp-state.bad { color:#8c2626; }
+.tp .off [data-ok] { display:none; }
+.tp-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.tp details { margin-top:12px; font-size:12.5px; }
+.tp summary { cursor:pointer; color:var(--ink); }
+.tp-arrows { display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap; }
+.tp-arrows .btn { min-width:40px; height:36px; padding:0 10px; font-size:16px; line-height:1; justify-content:center; }
+.tp-arrows span { margin-left:6px; }
+.tp .alert { margin:12px 0 0; padding:9px 12px; font-size:12.5px; display:flex; gap:10px; align-items:center; justify-content:space-between; }
+.tp .alert[hidden] { display:none; }
+.tp-stop, .tp-close { flex:none; }
+.tp-close { display:none; border:0; background:none; padding:2px 6px; font-size:18px; line-height:1; color:inherit; cursor:pointer; }
+/* its place is out of the window, for example below the list on a small screen */
+.tp .alert.away { position:fixed; z-index:70; right:20px; bottom:20px; margin:0; max-width:min(440px,calc(100vw - 40px)); font-size:13.5px; box-shadow:0 12px 34px rgba(30,25,15,.22); }
+.tp .away .tp-close { display:block; }
+</style>
+<div class="card tp" id="tagPrinter" data-where="" data-paper="{{ '%g' % s.tag_w }}" data-height="{{ '%g' % s.tag_h }}" data-shop="{{ shop_id or 0 }}">
+  <h3>Label printer</h3>
+  <div data-where="app">
+    <select data-tp="printer" aria-label="Label printer"><option>…</option></select>
+    <p class="tp-state" data-tp="state" role="status"></p>
+    <div data-tp="use" hidden>
+      <div class="tp-row">
+        <button class="btn sm secondary" type="button" data-tp="test" data-ok>🖨 Print a test sticker</button>
+        <button class="btn sm secondary" type="button" data-tp="setup">Printer settings</button>
+        <button class="btn sm secondary" type="button" data-tp="again" title="Check the printer again" aria-label="Check the printer again">↻</button>
+      </div>
+      <p style="margin-top:10px" data-ok>New roll, or tags printed across two stickers before? Press the printer's <b>feed</b> button once first, so it finds the start of a sticker.</p>
+      <details data-ok><summary>Print sits off the sticker? Move it</summary>
+        <p style="margin-top:6px">The test sticker has a frame 1 mm inside the edges. Each press moves the print half a millimetre; hold the arrow for more. Then print it again. Kept for this printer on this computer.</p>
+        <div class="tp-arrows">
+          <button class="btn secondary" type="button" data-move="-1,0" aria-label="Move left">←</button>
+          <button class="btn secondary" type="button" data-move="1,0" aria-label="Move right">→</button>
+          <button class="btn secondary" type="button" data-move="0,-1" aria-label="Move up">↑</button>
+          <button class="btn secondary" type="button" data-move="0,1" aria-label="Move down">↓</button>
+          <span data-tp="moved"></span>
+          <button class="btn sm secondary" type="button" data-tp="reset" hidden style="font-size:12.5px;height:auto">Reset</button>
+        </div>
+      </details>
+      <details data-ok style="margin-top:6px"><summary>Print is faint, or letters are broken?</summary>
+        <p style="margin-top:6px">That is the printer. Switch it off, put the ribbon back in without creases, wipe the print head with a little alcohol and close the cover until it clicks on both sides. Still faint? Raise the darkness a little in <b>Printer settings</b>.</p>
+      </details>
+    </div>
+  </div>
+  <p data-where="web">Print tags from the <b>Silvan Eye World app</b>, on the computer with the label printer. The app sets the size of the stickers by itself; a web browser cannot.</p>
+  <p data-where="old">The Silvan Eye World app on this computer is an older version that cannot place tags on the stickers. <b>Update the app</b>, then open this page again.</p>
+  <div data-tp="spot"></div>
+  <div data-tp="message" class="alert" role="status" hidden></div>
+</div>
+<script src="/static/js/tag-print.js?v=2"></script>

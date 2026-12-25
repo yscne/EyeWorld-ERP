@@ -9,8 +9,8 @@
 @media (max-width:1150px) { .lp-wrap { grid-template-columns:1fr; } }
 .lp-wrap .card { margin-bottom:16px; }
 .lp-bar { display:flex; flex-wrap:wrap; gap:14px 18px; align-items:center; }
-.lp-bar > label { display:flex; align-items:center; gap:8px; margin:0; font-weight:600; font-size:13px; }
-.lp-bar select, .lp-bar input { width:auto; }
+.lp-bar > label { display:flex; align-items:center; gap:8px; margin:0; font-weight:600; font-size:13px; max-width:100%; }
+.lp-bar select, .lp-bar input { width:auto; min-width:0; }
 .lb-seg { display:inline-flex; flex-wrap:wrap; border:1px solid var(--line-strong); border-radius:10px; overflow:hidden; }
 .lb-seg label { margin:0; }
 .lb-seg input { position:absolute; opacity:0; pointer-events:none; }
@@ -47,7 +47,7 @@
     <div><h1>Generate Barcode Labels</h1>
       <p>Pick products, check the preview, print on your label printer or A4 label paper.</p></div>
   </div>
-  <div style="display:flex;gap:8px">
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
     <a class="btn secondary" href="/inventory/labels/settings?shop={{ shop_id }}">⚙ Label Settings</a>
     <a class="btn secondary" href="/inventory/labels?shop={{ shop_id }}&source={{ source }}{% if po_number %}&po={{ po_number|urlencode }}{% endif %}{% if grn_id %}&grn={{ grn_id }}{% endif %}{% if transfer_id %}&transfer={{ transfer_id }}{% endif %}">↻ Refresh</a>
     <button class="btn primary" id="lpPrint" type="button" disabled>🖨 Print</button>
@@ -97,8 +97,8 @@
     <div class="lp-bar" style="margin-top:14px">
       <label style="align-self:center">Layout</label>
       <div class="lb-seg" role="radiogroup" aria-label="Label sheet">
-        <label><input type="radio" name="lpLayout" value="setting" checked><span>{% if s.layout == 'tag' %}Label printer, front + back ({{ '%g' % s.tag_w }}×{{ '%g' % s.tag_h }} mm){% else %}Shop setting ({{ fit.cols }} × {{ fit.rows }}){% endif %}</span></label>
-        {% if s.layout != 'tag' %}<label><input type="radio" name="lpLayout" value="tag"><span>Label printer, front + back ({{ '%g' % s.tag_w }}×{{ '%g' % s.tag_h }} mm)</span></label>{% endif %}
+        <label><input type="radio" name="lpLayout" value="setting" checked><span>{% if s.layout == 'tag' %}Label printer, front + back {% else %}Shop setting ({{ fit.cols }} × {{ fit.rows }}){% endif %}</span></label>
+        {% if s.layout != 'tag' %}<label><input type="radio" name="lpLayout" value="tag"><span>Label printer, front + back</span></label>{% endif %}
         {% for key, p in presets.items() %}
         <label><input type="radio" name="lpLayout" value="{{ key }}"><span>{{ p.name }} ({{ p.label_w }}×{{ p.label_h }})</span></label>
         {% endfor %}
@@ -137,6 +137,7 @@
 </div>
 
 <aside class="lp-side">
+  <div id="lpPrinter" hidden>{% include "_tag_printer.html" %}</div>
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <h3 style="margin:0" id="lpTitle">Preview</h3><span class="muted small" id="lpWhat">nothing selected</span></div>
@@ -151,25 +152,13 @@
       <div class="lp-empty" id="lpEmpty">Pick some products on the left to see how they print.</div>
     </div>
     <div class="lp-info" id="lpTagInfo" hidden>
-      <button class="btn sm secondary" type="button" id="lpOne" disabled>🖨 Print only this tag (test)</button><br>
+      <button class="btn sm secondary" type="button" id="lpOne" disabled>🖨 Print only this tag</button><br>
       One sticker per item: front and back print together, then fold on the dotted line.<br>
-      In the print window choose your label printer, paper <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b>, layout <b>Portrait</b>, margins <b>None</b>, scale <b>100%</b>.<br>
-      <details style="margin:6px 0"><summary><b>Prints sideways or across several stickers?</b></summary>
-        Layout must be <b>Portrait</b>: Landscape runs the tag along the roll. If blank stickers come out between tags, the printer is set to a bigger paper, often 4 × 6 inch. On the computer with the printer:
-        <ol style="margin:6px 0 6px 18px;padding:0">
-          <li>Windows Settings → Printers → your label printer → Printing preferences.</li>
-          <li>Page Setup (or Stock): make a new size, width <b>{{ '%g' % s.tag_w }} mm</b>, height <b>{{ '%g' % s.tag_h }} mm</b>, orientation <b>Portrait</b>, labels with gaps, gap as measured on the roll (about 3 mm). Save it.</li>
-          <li>Run the printer's gap calibration once.</li>
-          <li>Print one test tag and pick the new size under Paper size in the print window.</li>
-        </ol>
-        Still sideways or upside down? Change <b>Turn the print</b> in the label settings.</details>
-      Use gap sensing with the sensor under the wide part of the sticker. If a print crosses two stickers, calibrate the gap sensor before printing more.<br>
-      {% if s.tag_side == 'right' %}Printer correction <b>{{ '%g' % s.tag_origin }} mm right</b>. Set it to 0 in Label Settings if the driver already centres the roll.<br>{% endif %}
-      Tail on the {{ s.tag_side }} of the sticker. <a href="/inventory/labels/settings?shop={{ shop_id }}">Change size, tail side or what prints</a>
+      <a href="/inventory/labels/settings?shop={{ shop_id }}">Change what prints or the sticker's size</a>
     </div>
     <div class="lp-info" id="lpInfo">
-      Settings: <b>{{ s.label_w }} × {{ s.label_h }} mm</b>, {{ fit.per_sheet }} per sheet
-      ({{ 'this shop' if settings_source == 'shop' else 'company default' }})
+      Label size: <b id="lpSize"></b>, <span id="lpPer"></span> per sheet
+      <span id="lpFrom">({{ 'setting of this shop' if settings_source == 'shop' else 'company default' }})</span>
     </div>
   </div>
 </aside>
@@ -184,6 +173,7 @@
 (function () {
   const ROWS = {{ rows | tojson }};
   const PER = {{ per | tojson }};       // layout -> labels per sheet
+  const SHEETS = Object.assign({{ presets | tojson }}, {setting: {{ {'label_w': s.label_w, 'label_h': s.label_h} | tojson }}});
   const MAX = {{ max_labels }};
   const SETTING_IS_TAG = {{ (s.layout == 'tag') | tojson }};
   const picked = new Map();             // product id -> copies
@@ -225,7 +215,9 @@
   function total() { let n = 0; picked.forEach(c => n += c); return n; }
   function count() {
     $('lpCount').textContent = `${ROWS.length} products · ${picked.size} selected · ${total()} labels`;
-    $('lpPrint').disabled = !picked.size || total() > MAX;
+    const n = total(), kind = isTag() ? 'tag' : 'label';
+    $('lpPrint').disabled = !n || n > MAX;
+    $('lpPrint').textContent = '🖨 Print' + (n ? ` ${n.toLocaleString('en-IN')} ${kind}${n === 1 ? '' : 's'}` : '');
     const head = $('lpHead');
     if (head) head.checked = shown.length > 0 && shown.every(r => picked.has(r.id));
   }
@@ -266,6 +258,7 @@
     const layout = layoutNow();
     fd.set('items', JSON.stringify(items)); fd.set('layout', layout);
     fd.set('start', startNow());
+    if (isTag() && TagPrinter.dpi()) fd.set('dpi', TagPrinter.dpi());
     if (isPreview) { fd.set('preview', '1'); fd.set('page', page); }
     return fd;
   }
@@ -282,7 +275,15 @@
     $('lpStage').classList.toggle('tag', tag);
     $('lpStartBox').hidden = tag;
     $('lpTagInfo').hidden = !tag;
+    $('lpPrinter').hidden = !tag;
+    count();
     $('lpInfo').hidden = tag;
+    if (!tag) {
+      const key = layoutNow();
+      $('lpSize').textContent = `${SHEETS[key].label_w} × ${SHEETS[key].label_h} mm`;
+      $('lpPer').textContent = PER[key];
+      $('lpFrom').hidden = key !== 'setting';
+    }
     $('lpTitle').textContent = tag ? 'Tag preview' : 'Sheet preview';
     $('lpUnit').textContent = tag ? 'Tag' : 'Sheet';
     scale();
@@ -336,9 +337,17 @@
   function print(only) {
     const fd = payload(false), out = $('lpOut');
     if (only) fd.set('items', JSON.stringify([{id: only.id, copies: 1}]));
-    ['items', 'layout', 'start'].forEach(k => out.querySelector(`[name=${k}]`).value = fd.get(k));
-    out.submit();
+    const open = () => {                  // a page of its own, printed by the browser
+      ['items', 'layout', 'start'].forEach(k => out.querySelector(`[name=${k}]`).value = fd.get(k));
+      out.submit();
+    };
+    if (!isTag()) { open(); return; }
+    TagPrinter.print({count: only ? 1 : total(), browser: open, get: dpi => {
+      fd.set('dpi', dpi);
+      return fetch('/inventory/labels/tags', {method: 'POST', body: fd});
+    }});
   }
+  TagPrinter.box.addEventListener('printer', () => { if (isTag() && picked.size) preview(0); });
   $('lpPrint').addEventListener('click', () => print());
   $('lpOne').addEventListener('click', () => { const now = tagAt(page); if (now) print(now.r); });
   window.addEventListener('resize', scale);

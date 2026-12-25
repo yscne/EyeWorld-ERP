@@ -1,10 +1,11 @@
-"""The app window, used the way a person does: tabs, right-click, new window.
+"""The app window, used the way a person does: tabs, right-click, new window, printing frame tags.
 
     python windows/checks/check_app.py <setup.exe>
 
 Mouse and keyboard are real; what the pages show is read over the browser engine's
 debugging port, which only this check turns on.
 """
+import base64
 import ctypes
 import functools
 import hashlib
@@ -15,14 +16,16 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import httpx
+import pypdfium2
 import websocket
-from PIL import ImageGrab
+from PIL import Image, ImageChops, ImageFilter, ImageGrab
 from pywinauto import Desktop, keyboard, mouse
 
-from common import ADMIN, APP, HOME, OUT, URL, check, health, main, ok, ps, setup, until, visible_windows, _note
+from common import ADMIN, APP, HOME, OUT, URL, check, health, main, ok, ps, setup, signed_in, until, visible_windows, _note
 
 SETUP = Path(sys.argv[1]).resolve()
 DEBUG = 9222
@@ -113,6 +116,144 @@ def what_is_there() -> None:
     said.append(ps("Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2; StartTime=(Get-Date).AddMinutes(-15)} -MaxEvents 4 | "
                    "ForEach-Object { $_.ProviderName + ': ' + $_.Message } | Out-String -Width 900", expect=None)[:1800])
     _note("warning", "\n".join(said)[:3800])
+
+
+# ------------------------------------------------------------ frame tags
+TAGS = "Tag label printer"          # a name the app takes for a label printer
+OTHERS = {"Office text": "Generic / Text Only", "Office colour": "MS Publisher Color Printer", "Office laser": "Microsoft PCL6 Class Driver"}
+
+
+def add_printer(name: str, driver: str) -> Path | None:
+    """A printer with one of Windows' own drivers that writes into a file instead of asking for a name."""
+    file = OUT / f"{name}.pdf"
+    ps(f"Add-PrinterDriver -Name '{driver}' -ErrorAction SilentlyContinue; Add-PrinterPort -Name '{file}'; "
+       f"Add-Printer -Name '{name}' -DriverName '{driver}' -PortName '{file}'", expect=None)
+    return file if ps(f"(Get-Printer -Name '{name}' -ErrorAction SilentlyContinue).Name", expect=None) == name else None
+
+
+class Paper(ctypes.Structure):
+    """A FORM_INFO_1: a paper size of one's own in Windows (thousandths of a mm)."""
+    _fields_ = [("flags", ctypes.c_uint32), ("name", ctypes.c_wchar_p), ("wide", ctypes.c_int32), ("high", ctypes.c_int32),
+                ("left", ctypes.c_int32), ("top", ctypes.c_int32), ("right", ctypes.c_int32), ("bottom", ctypes.c_int32)]
+
+
+def add_paper(name: str, wide: float, high: float) -> bool:
+    """Drivers of label printers take any size; the one that prints into a PDF only takes sizes that Windows knows."""
+    spool, printer = ctypes.WinDLL("winspool.drv"), ctypes.c_void_p()
+    everything = (ctypes.c_void_p * 3)(None, None, 0x000F0003)          # PRINTER_DEFAULTS: to manage the printers
+    w, h = round(wide * 1000), round(high * 1000)
+    done = spool.OpenPrinterW(None, ctypes.byref(printer), everything) and spool.AddFormW(
+        printer, 1, ctypes.byref(Paper(0, name, w, h, 0, 0, w, h)))
+    spool.ClosePrinter(printer)
+    return bool(done)
+
+
+def queue(does: str) -> None:
+    """Pause or Resume the label printer, as in Windows' own list of printers."""
+    ps(f"Get-CimInstance Win32_Printer -Filter \"Name='{TAGS}'\" | Invoke-CimMethod -MethodName {does} | Out-Null")
+
+
+def show_tab(title: str) -> None:
+    """Bring a tab to the front, with nothing over it."""
+    if popup():                 # the last real release is newer than a build that is only being checked
+        press(popup(), "Later")
+    w = window()
+    next(i for i in w.descendants(control_type="ListItem") if i.parent().window_text() == "Tabs" and i.window_text().startswith(title)).click_input()
+    time.sleep(1)
+
+
+def says_box(tab: dict, part: str) -> str:
+    return js(tab, f"document.querySelector('#tagPrinter [data-tp={part}]').textContent")
+
+
+def choose(tab: dict, printer: str) -> str:
+    """Pick a printer on the label page; what the page then says about it."""
+    js(tab, f"""(() => {{ const s = document.querySelector('#tagPrinter [data-tp=printer]'); s.value = {json.dumps(printer)};
+        s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()""")
+    return until(f"the app describes {printer}", lambda: (s := says_box(tab, "state")) and "…" not in s and s, 60)
+
+
+def picture(job: dict, n: int, right: float = 0, down: float = 0) -> Image.Image:
+    """Tag n as the server drew it, black on white, moved by so many mm."""
+    im = Image.frombytes("1", (job["wide"], job["high"]), zlib.decompress(base64.b64decode(job["tags"][n]["dots"]), -15))
+    sheet = Image.new("L", im.size, 255)
+    sheet.paste(0, (round(right * job["dpi"] / 25.4), round(down * job["dpi"] / 25.4)), im)
+    return sheet
+
+
+def printed(file: Path, dpi: int) -> list[tuple[tuple[float, float], Image.Image]]:
+    """The pages of a PDF: their size in mm and a picture of each."""
+    pdf = pypdfium2.PdfDocument(file.read_bytes())
+    return [(tuple(round(n / 72 * 25.4, 1) for n in p.get_size()), p.render(scale=dpi / 72).to_pil().convert("L")) for p in pdf]
+
+
+def same(page: Image.Image, sent: Image.Image) -> bool:
+    """Whether the page shows the picture in its place, give or take two dots."""
+    a, b = (Image.new("L", sent.size, 0) for _ in range(2))
+    a.paste(page.point(lambda v: 255 if v < 128 else 0))
+    b.paste(sent.point(lambda v: 255 if v < 128 else 0))
+    return bool(b.getbbox()) and not any(ImageChops.subtract(x, y.filter(ImageFilter.MaxFilter(5))).getbbox() for x, y in ((a, b), (b, a)))
+
+
+def frame_tags(tab: dict) -> None:
+    """Tags have to land on their stickers: one page of the sticker's size for each, with the server's own dots."""
+    c = signed_in()
+    for name, price in (("Tag frame one", "2190"), ("Tag frame two", "12990")):
+        c.post("/products", data={"name": name, "kind": "frame", "price": price, "cost": "100", "tax_rate": "0.05"})
+    ps("Set-Service Spooler -StartupType Automatic; Start-Service Spooler")
+    others = [name for name, driver in OTHERS.items() if add_printer(name, driver)]
+    file = add_paper("Frame tag", 85, 11.8) and add_printer(TAGS, "Microsoft Print To PDF")
+    check(file, "a printer that prints stickers into a PDF is there")
+
+    js(tab, "location.href = '/inventory/labels?source=all'")
+    tab = until("the label page opens", lambda: page("/inventory/labels"))
+    until("it finds the app", lambda: js(tab, "document.getElementById('tagPrinter').dataset.where") == "app", 30)
+    show_tab("Generate Barcode Labels")
+    until("and picks the label printer by itself", lambda: js(tab, "document.querySelector('#tagPrinter [data-tp=printer]').value") == TAGS, 60)
+    for name in others:
+        why = "for text only" if "Text" in OTHERS[name] else "does not take 85 × 11.8 mm"
+        check(why in (said := choose(tab, name)), f"{OTHERS[name]} is refused", said)
+    state = choose(tab, TAGS)
+    shot("label-printer")
+    check(state.startswith("Ready for 85 × 11.8 mm"), "it is ready for the stickers", state)
+    dpi = int(js(tab, "TagPrinter.dpi()"))
+
+    js(tab, """(() => { const find = document.getElementById('lpSearch'); find.value = 'tag frame'; find.dispatchEvent(new Event('input'));
+        document.getElementById('lpAll').click(); const n = document.querySelector('.lp-copies'); n.value = 2;
+        n.dispatchEvent(new Event('change', {bubbles: true})); document.getElementById('lpPrint').click(); })()""")
+    until("three tags are sent", lambda: says_box(tab, "message").startswith("Sent 3 tags"), 60)
+    check(js(tab, """(() => { const r = document.querySelector('#tagPrinter [data-tp=message]').getBoundingClientRect();
+        return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()"""), "and the page says so where it can be seen")
+    shot("tags-sent")
+    out = until("each on a page of its own", lambda: len(p := printed(file, dpi)) == 3 and p, 60)
+    items = json.loads(js(tab, "JSON.stringify([...document.querySelectorAll('#lpTable tbody tr')].map(r => ({id: +r.dataset.id, copies: 1})))"))
+    job = c.post("/inventory/labels/tags", data={"shop_id": js(tab, "document.querySelector('#lpOut [name=shop_id]').value"),
+                                                 "items": json.dumps(items), "dpi": dpi}).json()
+    for n, (size, im) in enumerate(out):
+        im.save(OUT / f"tag-{n + 1}.png")
+        check(abs(size[0] - 85) < 0.5 and abs(size[1] - 11.8) < 0.5, f"page {n + 1} is one sticker", size)
+        check(same(im, picture(job, 0 if n < 2 else 1)), f"page {n + 1} shows its tag in the right place")
+
+    file.unlink()
+    js(tab, """(() => { for (const by of ['1,0', '1,0', '0,1']) document.querySelector(`[data-move="${by}"]`).click();
+        document.querySelector('#tagPrinter [data-tp=test]').click(); })()""")
+    out = until("a test sticker prints", lambda: len(p := printed(file, dpi)) == 1 and p, 60)
+    out[0][1].save(OUT / "test-sticker.png")
+    trial = c.get("/inventory/labels/trial", params={"dpi": dpi}).json()
+    check(same(out[0][1], picture(trial, 0, right=1, down=0.5)), "moved by what the arrows say")
+
+    file.unlink()
+    queue("Pause")
+    js(tab, "document.getElementById('lpPrint').click()")
+    until("a paused printer is noticed", lambda: "nothing comes out yet" in says_box(tab, "message") and "paused" in says_box(tab, "message"), 60)
+    shot("paused")
+    js(tab, "document.querySelector('#tagPrinter .tp-stop').click()")
+    until("Stop is heard", lambda: says_box(tab, "message").startswith("Stopped"), 30)
+    until("and takes the tags back", lambda: ps(f"@(Get-PrintJob -PrinterName '{TAGS}').Count") == "0", 30)
+    queue("Resume")
+    js(tab, "location.reload()")
+    until("the printer and the move are remembered", lambda: says_box(tab, "state").startswith("Ready")
+          and says_box(tab, "moved") == "Moved 1 mm right, 0.5 mm down", 30)
 
 
 FEED = 8099
@@ -273,6 +414,7 @@ def body() -> None:
                            "document.body.append(a); a.click(); a.remove(); })()")
     until("links made for a new page open a tab, not a window", lambda: page("/help") and len(pages()) == before + 1)
     check(len(windows()) == 1, "still one window")
+    check(js(page("/help"), "window.SilvanApp.tags") == 1, "which can print tags too")
 
     window().set_focus()
     keyboard.send_keys("^t")
@@ -313,6 +455,7 @@ def body() -> None:
     time.sleep(3)
     shot("back")
 
+    frame_tags(page("/dashboard"))
     window().close()
     until("closing the window closes the app", lambda: not ps("(Get-Process SilvanEyeWorld -ErrorAction SilentlyContinue).Id", expect=None))
     check(health()["ok"], "while the server keeps running for the shops")

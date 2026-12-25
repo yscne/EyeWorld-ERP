@@ -140,9 +140,13 @@ PRESETS = {  # standard A4 label sheets
     "5x13": {"name": "5 × 13", "cols": 5, "rows": 13, "label_w": 38.1, "label_h": 21.2, "gap_x": 2.5, "gap_y": 0.0},
 }
 
-# the sticker of a label printer (services/tags.py): the shops' 85 x 12.2 mm optical roll
+# the sticker of a label printer (services/tags.py), as measured on the shops' roll: the width of its backing
+# paper, how far in from the page's edge the sticker starts, its two printable halves, tail and height.
+# The printer centres the page on its print head and not on the paper: tags of theirs started between
+# 0 and 1.1 mm in, so 0.6 is never further off than that by half a millimetre.
+STICKER = {"tag_w": 85.0, "tag_left": 0.6, "tag_body": 54.0, "tag_tail": 27.0, "tag_h": 11.8, "tag_side": "right"}
 TAG_DEFAULTS = {
-    "tag_origin": 11.0, "tag_w": 85.0, "tag_h": 12.2, "tag_tail": 31.0, "tag_text": 7.0, "tag_side": "right", "tag_dpi": 203, "tag_turn": 0,
+    **STICKER, "tag_text": 7.0, "tag_dpi": 203,
     "tag_front": ["shop_name", "product_type", "vendor", "price"],
     "tag_back": ["brand", "product_code", "subcategory", "model", "colour", "product_name"],
 }
@@ -156,7 +160,8 @@ DEFAULTS = {
 _LIMITS = {"bar_height": (3, 60), "bar_width": (0.15, 1.0), "text_size": (5, 16), "cols": (1, 10),
            "rows": (1, 40), "label_w": (15, 200), "label_h": (8, 280), "gap_x": (0, 20), "gap_y": (0, 20),
            "offset_x": (-10, 10), "offset_y": (-10, 10),
-           "tag_origin": (0, 30), "tag_w": (40, 110), "tag_h": (8, 50), "tag_tail": (0, 70), "tag_text": (5, 12)}
+           "tag_w": (40, 120), "tag_left": (0, 60), "tag_body": (30, 110), "tag_tail": (0, 80),
+           "tag_h": (8, 50), "tag_text": (5, 12)}
 
 
 def clean(raw: dict) -> dict:
@@ -188,21 +193,26 @@ def clean(raw: dict) -> dict:
         out.update({k: v for k, v in PRESETS[out["layout"]].items() if k != "name"})
     out["cols"], out["rows"] = int(out["cols"]), int(out["rows"])
     from .tags import KEYS
-    out["tag_tail"] = min(out["tag_tail"], out["tag_w"] - 30)      # leave two halves to print on
+    # the sticker lies on its paper
+    out["tag_body"] = min(out["tag_body"], out["tag_w"])
+    out["tag_left"] = round(min(out["tag_left"], out["tag_w"] - out["tag_body"]), 2)
+    out["tag_tail"] = round(min(out["tag_tail"], out["tag_w"] - out["tag_body"] - out["tag_left"]), 2)
     out["tag_side"] = "left" if get("tag_side") == "left" else "right"
-    # The centred roll starts inboard of the printhead. Only assume this
-    # offset for the standard right-tail roll and never shift past the page.
-    if out["tag_side"] == "left" or ("tag_origin" not in raw and
-            (out["tag_w"], out["tag_h"], out["tag_tail"]) != (85, 12.2, 31)):
-        out["tag_origin"] = 0.0
-    out["tag_origin"] = min(out["tag_origin"], out["tag_tail"])
     out["tag_dpi"] = 300 if str(get("tag_dpi")) == "300" else 203
-    out["tag_turn"] = int(get("tag_turn")) if str(get("tag_turn")) in ("90", "180", "270") else 0
     for side in ("tag_front", "tag_back"):
         picked = get(side, TAG_DEFAULTS[side])
         picked = [picked] if isinstance(picked, str) else (picked or [])
         out[side] = [k for k in KEYS if k in picked]
     return out
+
+
+def _stored(row: LabelSetting) -> dict:
+    """Saved settings. Until 2.24.1 the sizes described the page and not the sticker on it, so tags printed
+    beside the stickers: sizes saved then, tuned or not, give way to the measured ones. What prints stays."""
+    raw = json.loads(row.data or "{}")
+    if "tag_left" not in raw:
+        raw = {k: v for k, v in raw.items() if k not in STICKER}
+    return clean(raw)
 
 
 def _row(db: Session, shop_id: int | None) -> LabelSetting | None:
@@ -218,7 +228,7 @@ def load(db: Session, shop_id: int | None) -> tuple[dict, str]:
         row = _row(db, sid)
         if row:
             try:
-                return clean(json.loads(row.data or "{}")), source
+                return _stored(row), source
             except ValueError:
                 pass
     return clean({}), "default"

@@ -2,10 +2,12 @@ namespace SilvanEyeWorld
 {
     static class PageScripts
     {
-        /// <summary>Runs in every page: remembers what was right-clicked, and works out where a
-        /// Search or Filter button would lead. Buttons that save something give nothing.</summary>
+        /// <summary>Runs in every page: tells it that this app prints tags (static/js/tag-print.js), remembers what
+        /// was right-clicked, and works out where a Search or Filter button would lead. Buttons that save something
+        /// give nothing.</summary>
         public const string OnOpen = @"
 (function () {
+  if (!window.SilvanApp) Object.defineProperty(window, 'SilvanApp', { value: Object.freeze({ tags: 1 }) });
   var clicked = null;
   addEventListener('contextmenu', function (e) { clicked = e.target; }, true);
   Object.defineProperty(window, '__silvanButtonAddress', { value: function () {

@@ -95,7 +95,7 @@ namespace SilvanEyeWorld
             CoreWebView2 core = tab.Core;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.IsWebMessageEnabled = false;
+            core.Settings.IsWebMessageEnabled = true;       // only for the label printer
             core.Settings.IsStatusBarEnabled = false;
             core.DocumentTitleChanged += (s, e) =>
             {
@@ -108,6 +108,7 @@ namespace SilvanEyeWorld
             core.NewWindowRequested += (s, e) => AsksForWindow(e);
             core.WindowCloseRequested += (s, e) => _ = CloseTab(tab);
             core.ContextMenuRequested += (s, e) => RightClick(tab, e);
+            core.WebMessageReceived += (s, e) => PageAsks(core, e);
             core.ProcessFailed += (s, e) =>
             {
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) App.Current.StartAgain();
@@ -229,6 +230,19 @@ namespace SilvanEyeWorld
             if (!Server.IsWeb(address)) return;
             try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
             catch (Win32Exception) { /* no web browser set up */ }
+        }
+
+        // ----------------------------------------------------- label printer
+        static async void PageAsks(CoreWebView2 core, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            if (!Server.IsOurs(e.Source)) return;
+            string message = e.WebMessageAsJson;
+            string answer = await Task.Run(() => LabelPrinter.Answer(message));
+            try { core.PostWebMessageAsJson(answer); }
+            catch (Exception x) when (x is COMException || x is InvalidOperationException || x is ObjectDisposedException)
+            {
+                /* the page was closed meanwhile */
+            }
         }
 
         // ------------------------------------------------------- right-click

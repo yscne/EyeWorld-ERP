@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+.ll-head { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+.ll-head > div { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; }
+.ll-head h1 { margin:0 0 3px; font-size:22px; font-weight:700; letter-spacing:-.02em; }
+.ll-head p { margin:0; color:var(--muted); font-size:13.5px; }
+.ll-wrap { display:grid; grid-template-columns:minmax(0,1fr) 400px; gap:18px; align-items:start; }
+@media (max-width:1000px) { .ll-wrap { grid-template-columns:minmax(0,1fr); } }
+.ll-wrap .card { margin-bottom:16px; }
+.ll-nav { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; font-size:13px; }
+.ll-nav .btn { min-width:44px; height:40px; font-size:18px; line-height:1; padding:0 12px; justify-content:center; }
+.ll-stage { background:var(--panel-2); border:1px solid var(--line); border-radius:12px; overflow:hidden; min-height:80px; }
+.ll-stage iframe { border:0; width:{{ view_w if s.layout == 'tag' else 210 }}mm; height:{{ 60 if s.layout == 'tag' else 297 }}mm; transform-origin:0 0; display:block; }
+</style>
+
+<div class="ll-head">
+  <div><a class="btn secondary sm" href="{{ back }}">← {{ of }}</a>
+    <div><h1>Lens labels</h1><p>One label for each custom lens of {{ of }}: its own barcode and the order it belongs to.</p></div></div>
+  <button class="btn primary" id="llPrint" type="button">🖨 Print</button>
+</div>
+
+<div class="ll-wrap">
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th style="width:34px"><input type="checkbox" id="llAll" checked aria-label="All labels"></th><th>Barcode</th><th>Order</th><th>Lens</th></tr></thead>
+    <tbody>{% for c in codes %}
+      <tr><td><input type="checkbox" name="code" value="{{ c.id }}" checked aria-label="Label {{ c.code }}"></td>
+        <td class="mono">{{ c.code }}</td><td>{{ c.order }}</td><td>{{ c.lens }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<aside>
+  {% if s.layout == 'tag' %}{% include "_tag_printer.html" %}{% endif %}
+  <div class="card">
+    <div class="ll-nav">
+      <button class="btn secondary" type="button" id="llPrev" aria-label="Previous">‹</button>
+      <span>{{ 'Tag' if s.layout == 'tag' else 'Sheet' }} <b id="llPage">1</b> of <b id="llPages">1</b></span>
+      <button class="btn secondary" type="button" id="llNext" aria-label="Next">›</button>
+    </div>
+    <div class="ll-stage" id="llStage"><iframe id="llFrame" title="Label preview" tabindex="-1"></iframe></div>
+  </div>
+</aside>
+</div>
+
+<script>
+(function () {
+  const TAG = {{ (s.layout == 'tag')|tojson }}, PER = {{ per }}, QUERY = {{ query|tojson }};
+  const $ = id => document.getElementById(id);
+  const ticks = [...document.querySelectorAll('[name=code]')];
+  const picked = () => ticks.filter(t => t.checked).map(t => t.value);
+  const address = (out, more) => `/inventory/labels/lens?${QUERY}&out=${out}&only=${picked().join(',')}${more || ''}`;
+  let page = 1, seq = 0;
+
+  function fit() {
+    const frame = $('llFrame'), doc = frame.contentDocument;
+    if (TAG) frame.style.height = doc && doc.body ? doc.body.offsetHeight + 'px' : '';
+    const k = $('llStage').clientWidth / frame.offsetWidth;
+    frame.style.transform = `scale(${k})`;
+    $('llStage').style.height = Math.ceil(frame.offsetHeight * k) + 'px';
+  }
+  async function draw() {
+    const n = picked().length, pages = Math.max(1, Math.ceil(n / PER)), mine = ++seq;
+    page = Math.max(1, Math.min(pages, page));
+    $('llPage').textContent = page; $('llPages').textContent = pages;
+    $('llPrev').disabled = page <= 1; $('llNext').disabled = page >= pages;
+    $('llPrint').disabled = !n;
+    $('llPrint').textContent = `🖨 Print ${n} label${n === 1 ? '' : 's'}`;
+    $('llAll').checked = n === ticks.length;
+    $('llAll').indeterminate = n > 0 && n < ticks.length;
+    if (!n) { $('llFrame').srcdoc = ''; return; }
+    try {
+      const r = await fetch(address('preview', `&page=${page}&dpi=${TAG ? TagPrinter.dpi() : 0}`)), html = await r.text();
+      if (r.ok && mine === seq) $('llFrame').srcdoc = html;
+    } catch (e) { /* away for a moment: keep the last picture */ }
+  }
+  ticks.forEach(t => t.addEventListener('change', draw));
+  $('llAll').addEventListener('change', e => { ticks.forEach(t => t.checked = e.target.checked); draw(); });
+  $('llPrev').addEventListener('click', () => { page--; draw(); });
+  $('llNext').addEventListener('click', () => { page++; draw(); });
+  $('llFrame').addEventListener('load', fit);
+  addEventListener('resize', fit);
+  if (TAG) TagPrinter.box.addEventListener('printer', draw);
+  $('llPrint').addEventListener('click', () => {
+    const open = () => window.open(address('print'), '_blank');
+    if (TAG) TagPrinter.print({count: picked().length, browser: open, get: dpi => fetch(address('tags', `&dpi=${dpi}`))});
+    else open();
+  });
+  draw();
+})();
+</script>
+{% endblock %}

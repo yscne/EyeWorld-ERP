@@ -106,6 +106,38 @@ Loyalty points earned at different shops are added up.
 
 ---
 
+## The label printer (frame tags)
+
+Print tags from the Silvan Eye World app, on the computer the label printer is connected to. The app
+tells the printer the size of the stickers by itself, so nothing has to be set in Windows.
+
+**Once on each computer with a label printer:**
+
+1. Load the roll, close the cover and press the printer's **feed** button once, so the printer finds
+   the start of a sticker.
+2. In the app open **Print Barcode Labels**. Under **Label printer**, choose the printer. It should
+   say **Ready for 85 × 11.8 mm stickers**.
+3. Press **Print a test sticker**. The frame on it belongs 1 mm inside the edges of the sticker.
+4. If the frame sits off, open **Print sits off the sticker? Move it**, press the arrows and print
+   another test sticker. The app remembers this for the printer.
+
+**After changing the roll**, press **feed** once and print a test sticker before a long job.
+
+| What you see | What to do |
+|---|---|
+| Tags print across two stickers | Press **feed** once, then print a test sticker. |
+| The app says the printer does not take 85 × 11.8 mm | Another printer is chosen. If it is the right one, press **Printer settings** and set its paper (stock) to 85 × 11.8 mm. |
+| Print is faint, or parts of letters are missing | This is the printer, not the app. Switch it off, put the ribbon back in without creases, wipe the print head with a little alcohol and close the cover until it clicks on both sides. If it is still faint, raise the darkness a little in **Printer settings**. |
+| "Sent, but nothing comes out yet" | The line after it says why, for example that the printer is off or out of stickers. |
+
+**A roll with other stickers:** set its sizes under **Barcode & Label Settings**. **Use the standard
+sizes** goes back to the usual roll.
+
+**From a web browser**, tags only print if the printer's own paper in Windows is set to
+85 × 11.8 mm. A browser cannot set that size, which is why the app does it.
+
+---
+
 ## Backups
 
 - **Daily copy:** every computer copies its data every day into

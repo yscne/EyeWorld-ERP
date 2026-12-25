@@ -36,8 +36,8 @@ jobs:
           '@
           $script | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Starting, carrying data over and pairing
-        run: python windows/checks/step.py python -m pytest -q tests/test_run_optiflow.py tests/test_carry_over.py tests/test_sync_nodes.py
+      - name: Starting, carrying data over, pairing and drawing labels
+        run: python windows/checks/step.py python -m pytest -q tests/test_run_optiflow.py tests/test_carry_over.py tests/test_sync_nodes.py tests/test_labels.py
 
   build:
     runs-on: windows-latest
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install httpx==0.28.1 pywinauto pillow websocket-client
+      - run: pip install httpx==0.28.1 pywinauto pillow websocket-client pypdfium2
       - uses: actions/download-artifact@v4
         with: { name: setup, path: setup }
       - name: Use the app window
