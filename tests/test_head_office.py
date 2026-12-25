@@ -118,7 +118,8 @@ def test_order_form_shows_number_date_and_patient_but_no_order_discount():
     page = _admin().get("/orders/new").text
     with get_sessionmaker("main")() as db:
         nxt = next_order_number(db, 1)
-    assert f'id="orderNo" title="The number this order gets when you create it">{nxt}<' in page
+    assert f'id="orderNo" title="The number this order gets when you save it">{nxt}<' in page
+    assert 'id="billDate"' in page
     assert 'name="order_date"' in page and 'name="patient_id"' in page
     assert ">Account name<" in page and ">Age<" in page
     assert 'name="discount"' not in page and 'name="note"' not in page
@@ -214,7 +215,7 @@ def test_head_office_orders_lenses_from_a_supplier_for_the_shop():
         (req,) = _requests(o.id)
         page = ho.get("/head-office").text
         # the lens powers reach the head office, so it can order the right lens
-        assert "Right: SPH +1.50 · CYL -0.75 · Axis 90" in page and "Left: SPH +1.75" in page
+        assert "RE: SPH +1.50 · CYL -0.75 · Axis 90" in page and "LE: SPH +1.75" in page
         with get_sessionmaker("main")() as db:
             lines = db.execute(select(StockRequestLine).where(
                 StockRequestLine.request_id == req.id)).scalars().all()

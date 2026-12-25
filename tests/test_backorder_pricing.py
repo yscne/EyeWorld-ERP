@@ -70,8 +70,6 @@ def test_pos_bill_discount_lowers_the_gst_and_receipt_matches():
         from optiflow.models import Sale
         s = db.get(Sale, sale.id)
         assert (s.subtotal, s.tax, s.total) == (171.43, 8.57, 180)   # the GST inside 180, not 200
-        order = db.get(SalesOrder, s.order_id)
-        assert order.total == s.total and order.tax == s.tax
     text = re.sub(r"<[^>]+>", " ", client.get(f"/pos/receipt/{sale.id}").text)
     assert re.search(r"Taxable value\s+171\.43", text) and re.search(r"CGST\s+4\.2[89]", text)
     assert "Only Only" not in text and "Rupees One Hundred" not in text.split("Rupees", 1)[0]

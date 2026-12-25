@@ -100,7 +100,7 @@ def split_gst(tax_amount: float, seller_state: str, buyer_state: str) -> dict:
     tax_amount = round(float(tax_amount or 0.0), 2)
     intra = (seller_state or "").strip().lower() == (buyer_state or "").strip().lower()
     if intra:
-        half = round(tax_amount / 2, 2)
+        half = round(tax_amount * 100) // 2 / 100      # an odd paisa goes to SGST, as on the order screen
         return {"intra": True, "cgst": half, "sgst": round(tax_amount - half, 2), "igst": 0.0}
     return {"intra": False, "cgst": 0.0, "sgst": 0.0, "igst": tax_amount}
 

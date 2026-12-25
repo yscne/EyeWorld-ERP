@@ -40,7 +40,8 @@ function deliverGuard(form) {
       {% if parent_order %} · <span class="badge warn">{{ remake_kinds.get(order.remake_type, 'remake') }}</span> of <a href="/orders/{{ parent_order.id }}">{{ parent_order.number }}</a>{% if order.remake_reason %} ({{ order.remake_reason }}){% endif %}{% endif %}
       {% for o in split_into %}{% if loop.first %} · split into {% else %}, {% endif %}<a href="/orders/{{ o.id }}">{{ o.number }}</a>{% endfor %}
       · ordered {{ order.order_date.strftime('%d/%m/%Y') if order.order_date else '' }}
-      {% if seller %} · salesman <b>{{ seller.name }}</b>{% endif %}
+      {% if seller %} · salesman <b>{{ seller }}</b>{% endif %}
+      {% if order.billed_by %} · billed by <b>{{ order.billed_by }}</b>{% endif %}
       {% if consultant %} · lens consultant <b>{{ consultant.name }}</b>{% endif %}
       {% if order.expected_date %} · expected {{ order.expected_date.strftime('%d/%m/%Y') }}{% endif %}
       {% if promised %} · <span class="badge info">promised by {{ promised.strftime('%d/%m/%Y') }}</span>
@@ -61,6 +62,43 @@ function deliverGuard(form) {
 <ol class="lab-steps so-flow" aria-label="Where the order is">
   {% for st in stages %}<li class="{{ 'now' if loop.index0 == st_at else ('done' if loop.index0 < st_at else '') }}" title="{{ stage_labels[st] }}"{% if loop.index0 == st_at %} aria-current="step"{% endif %}>{{ stage_short[st] }}</li>{% endfor %}
 </ol>
+{% endif %}
+{% if specials %}
+<div class="card so-special{{ ' todo' if specials_todo }}" id="special">
+  <h3 class="mb0">{{ 'Special order details needed' if specials_todo else 'Special order details' }}</h3>
+  {% if specials_todo %}<p class="muted small">The bill is saved. Fill these in while the customer is still here (fitting sizes need the customer and the frame):
+    head office cannot order {{ 'these' if specials_todo|length > 1 else 'it' }} from a supplier until they are in.</p>{% endif %}
+  {% for s in specials %}
+  {% set first_todo = s.missing and s is sameas specials_todo[0] %}
+  <details class="so-special-line"{{ ' open' if s.missing or (details_open and not specials_todo) }}>
+    <summary><b>#{{ s.n }}</b> {{ s.line.description }}{% if s.brand %} · {{ s.brand }}{% endif %}
+      {% if s.line.rx_eye %} · {{ s.line.rx_eye|eye }}{% endif %}
+      {% if s.line.barcode %} · <span class="mono">{{ s.line.barcode }}</span>{% endif %}
+      {% if s.missing %}<span class="badge warn">details to come</span>{% else %}<span class="badge ok">complete</span>{% endif %}</summary>
+    {% if s.locked or not can_change %}
+      <p class="small">{{ s.summary or '—' }}</p>
+      {% if s.locked %}<p class="muted small">These can no longer change: {{ s.locked }}.</p>{% endif %}
+    {% else %}
+    <form method="post" action="/orders/{{ order.id }}/lines/{{ s.line.id }}/special" class="so-special-form">
+      <div class="form-row">
+        <div class="field"><label for="sb{{ s.line.id }}">Brand</label>
+          <input id="sb{{ s.line.id }}" name="brand" value="{{ s.brand }}" maxlength="60" list="soBrands"></div>
+        {% for key, label, val, numeric in s.fields %}
+        <div class="field"><label for="sf{{ s.line.id }}{{ key }}">{{ label }}</label>
+          <input id="sf{{ s.line.id }}{{ key }}" name="{{ key }}" value="{{ val }}" maxlength="160" required
+                 {% if numeric %}inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" title="A number above 0"{% endif %}
+                 {% if first_todo and loop.first and details_open %}autofocus{% endif %}></div>
+        {% endfor %}
+        <div class="field"><label for="sn{{ s.line.id }}">Notes</label>
+          <input id="sn{{ s.line.id }}" name="notes" value="{{ s.notes }}" maxlength="500"></div>
+      </div>
+      <button class="btn primary">Save details</button>
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
+  <datalist id="soBrands">{% for b in brand_names %}<option value="{{ b }}">{% endfor %}</datalist>
+</div>
 {% endif %}
 {% if order.is_customer_own_frame %}<div class="alert info"><b>Customer's own frame.</b> {{ order.cof_details or 'No details written.' }} <span class="muted small">It is not shop stock: nothing is taken from the shelf for it.</span></div>{% endif %}
 {% if parcels and can_change %}
@@ -200,31 +238,13 @@ function deliverGuard(form) {
 {% endif %}
 
 {% macro payment_options(preferred='cash') %}
-  {% if not till %}<option value="" selected disabled>Choose method</option>{% endif %}
   {% for method in pay_methods %}
-    <option value="{{ method }}"{% if not till and method == 'cash' %} disabled{% elif till and method == preferred %} selected{% endif %}>{{ method|pay_method }}</option>
+    <option value="{{ method }}"{% if method == preferred %} selected{% endif %}>{{ method|pay_method }}</option>
   {% endfor %}
 {% endmacro %}
 {% set part_paid = money.paid > 0.009 or money.owed > 0.009 %}
 {% if payments or can_pay or money.held > 0.009 %}
 <div class="card no-print" id="payment">
-  {% if can_refund and (money.due > 0.009 or money.held > 0.009) %}
-    {% if till %}
-      <p class="small"><span class="badge ok">Shift #{{ till.id }} open</span> {{ shop.name if shop else '' }}</p>
-    {% else %}
-      <div class="alert info">
-        <b>Shift closed</b> · Open a shift to take or refund cash. Other payment methods are available.
-        {% if can_open(user, '/pos') %}
-        <form method="post" action="/pos/shift/open" class="actions mt">
-          <input type="hidden" name="shop_id" value="{{ order.shop_id }}">
-          <input type="hidden" name="order_id" value="{{ order.id }}">
-          <label>Opening float (₹) <input type="number" name="float" min="0" step="0.01" required value="0"></label>
-          <button class="btn primary">Open shift</button>
-        </form>
-        {% endif %}
-      </div>
-    {% endif %}
-  {% endif %}
   {% if order.status == 'cancelled' %}
   <h3>Payment</h3>
   {% if money.held > 0.009 %}<p class="muted">This order is cancelled and {{ money.held|inr }} paid on it is still held. Refund it below, or leave it as credit for the customer's next order.</p>{% endif %}
@@ -317,17 +337,17 @@ function deliverGuard(form) {
       {% for l in lines %}
       <tr>
         <td>{{ l.description }}
-          {% if l.special_details %}<div class="req-lens">{{ special_summary(l.special_details) }}</div>{% endif %}
+          {% if l.special_details %}<div class="req-lens">{{ special_summary(l.special_details, brand=False) }}</div>{% endif %}
           {% set det = [] %}
           {% if l.brand %}{% set _ = det.append('Brand: ' ~ l.brand) %}{% endif %}
           {% if l.model %}{% set _ = det.append('Model: ' ~ l.model) %}{% endif %}
           {% if l.colour %}{% set _ = det.append('Colour: ' ~ l.colour) %}{% endif %}
           {% if l.size %}{% set _ = det.append('Size: ' ~ l.size) %}{% endif %}
-          {% if l.barcode %}{% set _ = det.append('BC: ' ~ l.barcode) %}{% endif %}
+          {% if l.barcode and not lens.get(l.id) %}{% set _ = det.append('BC: ' ~ l.barcode) %}{% endif %}
           {% if l.hsn_code %}{% set _ = det.append('HSN: ' ~ l.hsn_code) %}{% endif %}
           {% if det %}<div class="muted small">{{ det | join(' · ') }}</div>{% endif %}
           {% if l.rx_eye or l.rx_sph is not none or l.rx_cyl is not none %}
-            <div class="muted small">Rx {{ l.rx_eye or '—' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>
+            <div class="muted small">{{ l.rx_eye|eye or 'Rx' }} · SPH {{ l.rx_sph if l.rx_sph is not none else '—' }} · CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }} · AX {{ l.rx_axis if l.rx_axis is not none else '—' }} · ADD {{ l.rx_add if l.rx_add is not none else '—' }}{% if l.rx_pd %} · PD {{ l.rx_pd }}{% endif %}</div>
           {% endif %}
           {% if l.force_order %}<div class="small"><span class="badge warn">order from head office</span></div>{% endif %}
           {{ lens_codes(lens.get(l.id)) }}
@@ -361,6 +381,7 @@ function deliverGuard(form) {
     </div>
   </form>
   {% endif %}
+  {% if order.remarks %}<p><b>Note:</b> <span style="white-space:pre-line">{{ order.remarks }}</span></p>{% endif %}
   {% if order.note %}<p class="muted">Note: {{ order.note }}</p>{% endif %}
 </div>
 
@@ -392,7 +413,7 @@ function deliverGuard(form) {
       <thead><tr><th>Item</th><th class="num">Still to deliver</th><th class="num">Move to new order</th></tr></thead>
       <tbody>
         {% for l in lines %}{% set pend = l.qty - l.delivered_qty %}
-        <tr><td>{{ l.description }}{% if l.rx_eye %} <span class="muted small">({{ {'od': 'Right', 'os': 'Left', 'ou': 'Both'}.get(l.rx_eye, l.rx_eye) }})</span>{% endif %}</td>
+        <tr><td>{{ l.description }}{% if l.rx_eye %} <span class="muted small">({{ l.rx_eye|eye }})</span>{% endif %}</td>
           <td class="num">{{ '%g'|format(pend) }}</td>
           <td class="num">{% if pend <= 0 %}<span class="muted">done</span>
             {% elif l.id in fixed_lines %}<span class="muted small">stays: {{ fixed_lines[l.id] }}</span>

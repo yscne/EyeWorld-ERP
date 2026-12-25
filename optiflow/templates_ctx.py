@@ -512,7 +512,7 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/expenses", "wallet", _P), ("/accounting", "book", _P),
         ("/vouchers", "ticket", _P), ("/accounting/day-book", "book-open", _P),
         ("/accounting/cash-book", "cash", _P), ("/accounting/pnl", "trending", _P),
-        ("/accounting/trial-balance", "scale", _S),
+        ("/accounting/trial-balance", "scale", _P),
         ("/accounting/balance-sheet", "columns", _S),
         ("/accounting/ageing", "clock", _S), ("/accounting/journal", "edit", _S),
         ("/accounting/financial-years", "calendar", _S),
@@ -531,7 +531,7 @@ SIDEBAR_LAYOUT: list[dict] = [
     ]},
     {"title": "Admin", "items": [
         ("/users", "user", _P), ("/access", "lock", _P), ("/settings", "settings", _P),
-        ("/portability", "database", _P),
+        ("/sync", "refresh", _P), ("/portability", "database", _P),
         ("/approvals", "check-square", _S),
         ("/help", "help", _S),
     ]},
@@ -549,7 +549,7 @@ SIDEBAR_LAYOUT: list[dict] = [
         ("/coa/import", "upload", _P), ("/petty", "coins", _P),
         ("/procurement", "trending", _P), ("/funnel", "funnel", _P), ("/reports/builder", "grid", _P),
         ("/exams/new", "plus", _P),
-        ("/sync", "refresh", _P), ("/customers-duplicates", "copy", _P), ("/help/training", "graduation", _P),
+        ("/customers-duplicates", "copy", _P), ("/help/training", "graduation", _P),
         ("/reports/training", "trash", _P),
     ]},
 ]

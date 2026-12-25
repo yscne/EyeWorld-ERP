@@ -100,9 +100,13 @@ class Product(Base):
     sku: Mapped[str] = mapped_column(String(40), unique=True)
     # the maker's barcode printed on the box (EAN-13...), a second code to scan
     barcode: Mapped[str] = mapped_column(String(40), default="", index=True)
-    # 6 digits, below 500000, never changed: a shop's barcode is its shop
-    # number + this (shop 01: 01100578), see services/barcodes.py
-    item_no: Mapped[str] = mapped_column(String(6), default="")
+    # the barcode: 7 digits from 1000000, never changed, the same in every
+    # shop (services/barcodes.py)
+    item_no: Mapped[str] = mapped_column(String(7), default="")
+    # one barcode per item per purchase order: the item this product is a
+    # later purchase of, and the PO that brought it in
+    lot_of_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    lot_po_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(160))
     kind: Mapped[str] = mapped_column(String(20), default="frame")  # frame|lens|accessory|contact_lens|solution|service
     brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id"), nullable=True)
@@ -722,16 +726,16 @@ class POLine(Base):
 
 class LensCode(Base):
     """The barcode of one custom lens bought for a customer's order: the
-    customer's shop number + a per-shop counter from 500000 (02500017). Made
-    with the purchase order line and kept by the shop request line behind it,
-    so buying the request on another PO keeps the code; a remake gets a new
-    code and the old one is marked replaced."""
+    customer's shop number + a per-shop counter (0200017). Made when the
+    order is saved, with the shop request line asking for it, so buying the
+    request on any PO keeps the code; a remake gets a new code and the old one
+    is marked replaced."""
     __tablename__ = "lens_codes"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
     code: Mapped[str] = mapped_column(String(8), unique=True)
     shop_id: Mapped[int] = mapped_column(Integer, index=True)        # the customer's shop
-    seq: Mapped[int] = mapped_column(Integer, default=0)             # the 6 digits after the shop number
+    seq: Mapped[int] = mapped_column(Integer, default=0)             # the 5 digits after the shop number
     order_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     so_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     request_line_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
@@ -1021,6 +1025,10 @@ class SalesOrder(Base):
     cancel_state: Mapped[str] = mapped_column(String(12), default="")  # ""|pending_ho|approved|rejected
     cancel_reason: Mapped[str] = mapped_column(String(300), default="")
     cut_lens_fee: Mapped[float] = mapped_column(Float, default=0.0)
+    # printed on the bill: names as typed (seller_id is set too when the salesman is on the staff list)
+    seller_name: Mapped[str] = mapped_column(String(80), default="")
+    billed_by: Mapped[str] = mapped_column(String(80), default="")
+    remarks: Mapped[str] = mapped_column(String(500), default="")   # the staff's note on the whole order; note holds system text
 
 
 class SalesOrderLine(Base):
@@ -1662,6 +1670,7 @@ class PurchaseRackCount(Base):
     po_id: Mapped[int] = mapped_column(Integer, index=True)
     rack: Mapped[str] = mapped_column(String(20))
     quantities: Mapped[dict] = mapped_column(JSON)
+    count_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # the day it was counted
     updated_by: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 

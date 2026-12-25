@@ -31,7 +31,8 @@
     <tr><td>Customer</td><td class="r">{% if customer %}{{ customer.name }}{% if customer.phone %}<br>{{ customer.phone }}{% endif %}{% else %}Walk-in{% endif %}</td></tr>
     {% if patient %}<tr><td>MRD No</td><td class="r">{{ patient.mrd_no }}{% if not customer or patient.name != customer.name %}<br>{{ patient.name }}{% endif %}</td></tr>{% endif %}
     {% if order %}<tr><td>Order</td><td class="r">{{ order.number }}</td></tr>{% endif %}
-    {% if seller %}<tr><td>Salesman</td><td class="r">{{ seller.name }}</td></tr>{% endif %}
+    {% if seller_name %}<tr><td>Salesman</td><td class="r">{{ seller_name }}</td></tr>{% endif %}
+    {% if billed_by %}<tr><td>Billed by</td><td class="r">{{ billed_by }}</td></tr>{% endif %}
     {% if consultant %}<tr><td>Lens consultant</td><td class="r">{{ consultant.name }}</td></tr>{% endif %}
     {% if orig_sale %}<tr><td>Refund of</td><td class="r">{{ orig_sale.number or ('#' ~ orig_sale.id) }}</td></tr>{% endif %}
   </table>
@@ -46,7 +47,7 @@
           <td class="r">{{ '%.2f'|format(l.discount) if l.discount else '-' }}</td>
           <td class="r">{{ '%.2f'|format(l.qty * l.unit_price - l.discount) }}</td></tr>
       {% if l.rx_eye and (l.rx_sph is not none or l.rx_cyl is not none or l.rx_dia is not none) %}
-      <tr><td colspan="5" class="rcpt-rx">{{ {'od': 'R', 'os': 'L', 'ou': 'R+L'}.get(l.rx_eye, l.rx_eye|upper) }}:
+      <tr><td colspan="5" class="rcpt-rx">{{ l.rx_eye|eye }}:
           SPH {{ l.rx_sph if l.rx_sph is not none else '—' }}
           CYL {{ l.rx_cyl if l.rx_cyl is not none else '—' }}
           AX {{ l.rx_axis if l.rx_axis is not none else '—' }}{% if l.rx_add is not none %} ADD {{ l.rx_add }}{% endif %}{% if l.rx_dia is not none %} DIA {{ l.rx_dia }}{% endif %}{% if l.rx_bc is not none %} BC {{ l.rx_bc }}{% endif %}</td></tr>

@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import func, select
 
-from ..models import Brand, Product, PurchaseOrder, POLine, uid
+from ..models import Brand, Product, PurchaseOrder, POLine, StockMove, uid
 from . import node, tax_categories
 from .common import next_number
 from .barcodes import maker_code_problem
@@ -44,7 +44,8 @@ def context(db, model, products):
 
 
 def resolve_lines(db, lines, *, invoice=False):
-    """Create new catalogue items in the document transaction. Never receive stock here."""
+    """Create new catalogue items in the document transaction. Never receive stock here.
+    Returns the ids of the products made."""
     look = tax_categories.Lookup(db)
     created = {}
     for row in lines:
@@ -109,6 +110,75 @@ def resolve_lines(db, lines, *, invoice=False):
         db.add(p)
         db.flush()
         row["product_id"] = created[key] = p.id
+    return set(created.values())
+
+
+# ------------------------------------------------- one barcode per item per PO
+def _fresh(db, p) -> bool:
+    """Never in stock and on no purchase order yet: its first PO keeps its code."""
+    stocked = db.scalar(select(StockMove.id).where(StockMove.product_id == p.id, StockMove.qty != 0).limit(1))
+    ordered = db.scalar(select(POLine.id).join(PurchaseOrder, PurchaseOrder.id == POLine.po_id)
+                        .where(POLine.product_id == p.id, PurchaseOrder.status != "cancelled").limit(1))
+    return stocked is None and ordered is None
+
+
+def _lot_of(db, p, row) -> Product:
+    """A copy of the item for this purchase: same item, its own barcode."""
+    from .barcodes import next_item_no
+    root = db.get(Product, p.lot_of_id) if p.lot_of_id else p
+    item = next_item_no(db)
+    taken = db.scalar(select(Product.id).where(Product.sku == item))
+    mrp = float(row.get("sales_rate") or 0) or float(p.price or 0)
+    copy = Product(
+        sku=("LOT-" + item) if taken else item, item_no=item, name=p.name, kind=p.kind,
+        brand_id=p.brand_id, category_id=p.category_id, tax_rate=p.tax_rate, tax_rate_id=p.tax_rate_id,
+        unit=p.unit, model=str(row.get("model") or p.model or "")[:60],
+        colour=str(row.get("colour") or p.colour or "")[:40], size=str(row.get("size") or p.size or "")[:20],
+        track_serial=p.track_serial, hsn_code=p.hsn_code, replacement_months=p.replacement_months,
+        min_level=p.min_level, description=p.description, price=round(mrp, 2),
+        cost=round(float(row.get("unit_cost") or p.cost or 0), 2), lot_of_id=(root or p).id)
+    db.add(copy)
+    db.flush()
+    return copy
+
+
+def assign_lots(db, lines, created=()) -> set[int]:
+    """Give each item on this purchase order its own barcode: a product made
+    with the order, or one never stocked and on no other PO, keeps its own;
+    any other gets a copy with the next number. Lines of the same item share
+    the copy. Returns the products the PO brings in (for set_lot_po).
+
+    Not used when head office buys what a shop or a customer asked for: those
+    lines keep the asked-for item, so the request, transfer and order match."""
+    if node.is_shop():
+        return set()
+    from .barcodes import is_one_off
+    swapped: dict[int, int] = {}
+    brought: set[int] = set()
+    for row in lines:
+        pid = int(row.get("product_id") or 0)
+        p = db.get(Product, pid) if pid else None
+        if p is None or p.kind == "service" or is_one_off(p):
+            continue
+        if pid in swapped:
+            row["product_id"] = swapped[pid]
+        elif pid in created or _fresh(db, p):
+            swapped[pid] = pid
+        else:
+            swapped[pid] = row["product_id"] = _lot_of(db, p, row).id
+        brought.add(row["product_id"])
+    return brought
+
+
+def set_lot_po(db, product_ids, po) -> None:
+    """Mark the products this PO brought in, once (the first PO keeps it)."""
+    from .sync_capture import capture, txn
+    with txn() as t:
+        for pid in product_ids:
+            p = db.get(Product, pid)
+            if p is not None and not p.lot_po_id:
+                p.lot_po_id = po.id
+                capture(db, p, "update", t)
 
 
 def available(db, shop_id):

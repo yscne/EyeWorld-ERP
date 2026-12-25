@@ -64,7 +64,10 @@ def _rows(db: Session, reqs: list[StockRequest], with_buying: bool = False) -> l
         for ln in req_svc.lines_of(db, r.id):
             p = db.get(Product, ln.product_id)
             so_line = db.get(SalesOrderLine, ln.so_line_id) if ln.so_line_id else None
-            row = {"line": ln, "product": p, "lens": req_svc.lens_text(so_line),
+            # a custom lens shows the code made with its sales order; stock shows its own barcode
+            code = (so_line.barcode if so_line is not None and so_line.barcode else "") or (
+                (p.item_no or p.barcode or p.sku) if p else "")
+            row = {"line": ln, "product": p, "lens": req_svc.lens_text(so_line), "code": code,
                    "stock": {sid: stock.get(sid, {}).get(ln.product_id, 0.0) for sid in shop_ids}}
             if with_buying:
                 last = procurement.last_cost(db, ln.product_id)
@@ -752,7 +755,9 @@ async def buy_save(request: Request, user=Depends(auth.require_perm("purchasing"
         except ValueError:
             raise ValueError("enter the expected date as dd/mm/yyyy")
         tracking = str(form.get("tracking") or "")
-        purchase_entry.resolve_lines(db, lines)
+        made = purchase_entry.resolve_lines(db, lines)
+        # one barcode per item per PO, for head office or for a shop alike
+        brought = purchase_entry.assign_lots(db, lines, made)
         prefix = purchase_entry.prefix(db, PurchaseOrder, form.get("prefix"))
         if for_shop.isdigit() and int(for_shop) != _ho_shop(db).id:
             # bought for a shop: its request goes through head office, checked, then sent on
@@ -785,6 +790,7 @@ async def buy_save(request: Request, user=Depends(auth.require_perm("purchasing"
                 if not po.ref_no:
                     po.ref_no = next_reference(db, ho.id)
                 _cap(db, po, "update", t)
+        purchase_entry.set_lot_po(db, brought, po)
     except (ValueError, TypeError) as e:
         db.rollback()
         raise HTTPException(409, str(e))

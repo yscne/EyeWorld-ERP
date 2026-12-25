@@ -47,10 +47,14 @@ def verify_page(request: Request, rack: str = "", user=Depends(_stock), db: Sess
         sheet, saved_racks = racks.incoming(db, shop, po, rack)
     else:
         sheet = racks.lines(db, shop, rack) if rack else []
+    open_sc = racks.open_count(db, shop.id, rack) if rack and not po else None
+    day = racks.incoming_day(db, po, rack) if po and rack else open_sc.count_date if open_sc else None
+    today = racks.count_day(None)
     return render(request, "stock_verify.html", {
         "user": user, **ctx, "shop": shop, "rack": rack, "sheet": sheet, "racks": racks.summary(db, shop.id),
         "orders": orders, "po": po, "saved_racks": saved_racks,
-        "no_rack": racks.NO_RACK, "open": racks.open_count(db, shop.id, rack) if rack and not po else None,
+        "no_rack": racks.NO_RACK, "open": open_sc,
+        "count_date": min(day or today, today.replace(hour=23)).strftime("%Y-%m-%d"), "max_date": today.strftime("%Y-%m-%d"),
         "saved": request.query_params.get("saved") == "1", "recheck": sum(1 for x in sheet if x["recheck"]),
         "error": request.query_params.get("error", "")[:200], "page_title": "Verify Stock"})
 
@@ -83,11 +87,12 @@ async def verify_save(request: Request, user=Depends(_stock), db: Session = Depe
         raise HTTPException(400, "The counted quantities could not be read. Reload the page and try again.")
     code = (form.get("po") or "").strip().upper()
     try:
+        day = racks.count_day(form.get("count_date"))
         if code:
             po = next((p for p in purchase_entry.available(db, shop.id) if p.number == code), None)
             if not po or rack == racks.NO_RACK:
                 raise HTTPException(400, "Choose a valid order and rack.")
-            racks.save_incoming(db, po, rack, counted, user.id)
+            racks.save_incoming(db, po, rack, counted, user.id, day)
             db.commit()
             return redirect(_url(shop.id, rack, po=code, saved=1))
         moves = [int(x["id"]) for x in data if x.get("move") and x.get("qty") is not None]
@@ -96,7 +101,7 @@ async def verify_save(request: Request, user=Depends(_stock), db: Session = Depe
             if any(current.get(int(x["id"]), "") != x.get("from_rack", "") for x in data if x.get("move")):
                 raise ValueError("A product changed racks. Check the rack again.")
             racks.set_rack(db, shop.id, moves, rack, user_id=user.id)
-        sc, recheck = racks.save(db, shop, rack, counted, finish=form.get("finish") == "1", user_id=user.id)
+        sc, recheck = racks.save(db, shop, rack, counted, finish=form.get("finish") == "1", user_id=user.id, day=day)
     except ValueError as e:
         db.rollback()
         return redirect(_url(shop.id, rack, po=code, error=str(e)))

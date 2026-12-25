@@ -5,18 +5,20 @@ delivered quantities into a normal Sale (which books revenue, COGS, stock and
 AR), and any customer advance balance is then applied against the invoice's
 receivable.
 """
+import json
 from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob,
+from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob, POLine,
                       Prescription, Product, Quotation, Receivable, Sale,
                       SaleLine, SalesOrder, SalesOrderLine)
 from . import accounting, discounts, pricing, reservations, special_orders, visits
 from .sync_capture import capture, txn
 from .workflow import set_stage
 from .tax_categories import Lookup
+from .common import eye_label
 from .finance import next_number
 from .numbering import next_in_series, shop_prefix
 
@@ -145,7 +147,7 @@ def _rx_num(v, sign: bool = True) -> str:
 
 
 def rx_summary(rx) -> str:
-    """One-line Rx for the lab ticket, e.g. 'R -2.00 / -0.50 x 175  L -1.75  ADD +1.00  PD 63'."""
+    """One-line Rx for the lab ticket, e.g. 'RE -2.00 / -0.50 x 175  LE -1.75  ADD +1.00  PD 63'."""
     if rx is None:
         return ""
     def eye(tag, sph, cyl, axis):
@@ -155,8 +157,8 @@ def rx_summary(rx) -> str:
         if cyl:
             out += f" / {_rx_num(cyl)}" + (f" x {int(axis)}" if axis is not None else "")
         return out
-    parts = [eye("R", rx.right_sphere, rx.right_cylinder, rx.right_axis),
-             eye("L", rx.left_sphere, rx.left_cylinder, rx.left_axis)]
+    parts = [eye("RE", rx.right_sphere, rx.right_cylinder, rx.right_axis),
+             eye("LE", rx.left_sphere, rx.left_cylinder, rx.left_axis)]
     add = rx.right_add if rx.right_add is not None else rx.left_add
     if add:
         parts.append(f"ADD {_rx_num(add)}")
@@ -172,7 +174,7 @@ def _lines_rx_summary(session: Session, order: SalesOrder) -> str:
             SalesOrderLine.order_id == order.id).order_by(SalesOrderLine.id)).scalars():
         if ln.rx_sph is None and ln.rx_cyl is None:
             continue
-        tag = {"od": "R", "os": "L", "ou": "R+L"}.get((ln.rx_eye or "").lower(), ln.rx_eye.upper() or "?")
+        tag = eye_label(ln.rx_eye) or "?"
         b = f"{tag} {_rx_num(ln.rx_sph) or 'PL'}"
         if ln.rx_cyl:
             b += f" / {_rx_num(ln.rx_cyl)}" + (f" x {int(ln.rx_axis)}" if ln.rx_axis is not None else "")
@@ -253,6 +255,15 @@ def next_order_number(session: Session, shop_id: int | None) -> str:
     return next_in_series(session, SalesOrder.number, shop_prefix(session, shop_id) + "-")
 
 
+def _line_code(p: Product | None) -> str:
+    """The barcode a line shows: the item's own code. A custom lens gets its
+    lens code once the order is saved (barcodes.lens_codes_for_request_line)."""
+    from .barcodes import code_for, is_one_off
+    if p is None or is_one_off(p):
+        return ""
+    return code_for(None, p)[:40]
+
+
 def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previous=None) -> None:
     """Write the order's lines and totals. Every discount comes off before GST:
     the line's own discount (percent or amount) plus its share of the order
@@ -281,6 +292,8 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previo
         raw_rate = ln.get("tax_rate")
         rate = (float(raw_rate) if raw_rate not in (None, "")
                 else (p.tax_rate if p else 0.0))
+        if not 0 <= rate <= 1:
+            raise ValueError("Enter the GST as a percentage between 0 and 100")
         pct = _fnum(ln.get("disc_pct")) or 0.0
         disc = pricing.line_discount(qty, price, pct, ln.get("discount"))
         if p and not look.has_power(p):
@@ -304,7 +317,7 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previo
             model=(ln.get("model", "") or (p.model if p else ""))[:60],
             colour=(ln.get("colour", "") or (p.colour if p else ""))[:40],
             size=(ln.get("size", "") or (p.size if p else ""))[:20],
-            barcode=(ln.get("barcode", "") or (p.barcode if p else ""))[:40],
+            barcode=_line_code(p),
             hsn_code=(ln.get("hsn_code", "") or look.hsn(p))[:12],
             rx_eye=str(ln.get("rx_eye", "") or "")[:4],
             rx_sph=_fnum(ln.get("rx_sph")),
@@ -333,6 +346,10 @@ def disc_in_lines(order: SalesOrder) -> bool:
     return abs(round((order.subtotal or 0) + (order.tax or 0) - (order.total or 0), 2)) < 0.05
 
 
+def _name(raw) -> str:
+    return " ".join(str(raw or "").split())[:80]
+
+
 def create_sales_order(
     session: Session, *, shop_id: int, customer_id: int | None,
     lines: list[dict], user_id: int | None = None,
@@ -343,6 +360,7 @@ def create_sales_order(
     seller_id: int | None = None, consultant_id: int | None = None, user=None,
     own_frame: bool = False, own_frame_details: str = "",
     remake_of: SalesOrder | None = None, remake_type: str = "", remake_reason: str = "",
+    seller_name: str = "", billed_by: str = "", remarks: str = "",
 ) -> SalesOrder:
     """user: when given, their discount limit applies; an order above it is
     saved but held until the discount is approved.
@@ -373,6 +391,7 @@ def create_sales_order(
             parent_order_id=remake_of.id if remake_of is not None else None,
             remake_type=remake_type if remake_of is not None else "",
             remake_reason=str(remake_reason or "").strip()[:300] if remake_of is not None else "",
+            seller_name=_name(seller_name), billed_by=_name(billed_by), remarks=str(remarks or "").strip()[:500],
         )
         session.add(order)
         session.flush()
@@ -419,6 +438,7 @@ def update_sales_order(
     prescription_id: int | None = None, patient_id: int | None = None, note: str | None = None,
     seller_id: int | None = None, consultant_id: int | None = None, user=None,
     own_frame: bool | None = None, own_frame_details: str = "",
+    seller_name: str | None = None, billed_by: str | None = None, remarks: str | None = None,
 ) -> SalesOrder:
     """Replace a saved order's lines and header. Its waiting back-order request
     and draft PO are withdrawn; the caller raises fresh ones for the new lines."""
@@ -453,6 +473,12 @@ def update_sales_order(
                 previous[ln.product_id] = session.get(Product, ln.product_id)
             session.delete(ln)
         session.flush()
+        # the lens codes wait for the new lines (an id can come back)
+        from ..models import LensCode
+        for lc in session.execute(select(LensCode).where(
+                LensCode.order_id == order.id, LensCode.status == "active")).scalars():
+            lc.so_line_id = None
+            capture(session, lc, "update", t)
         if own_frame is not None:
             order.is_customer_own_frame = bool(own_frame)
             order.cof_details = str(own_frame_details or "").strip()[:300] if own_frame else ""
@@ -465,6 +491,12 @@ def update_sales_order(
         order.seller_id, order.consultant_id = seller_id, consultant_id
         if note is not None:
             order.note = note
+        if seller_name is not None:
+            order.seller_name = _name(seller_name)
+        if billed_by is not None:
+            order.billed_by = _name(billed_by)
+        if remarks is not None:
+            order.remarks = str(remarks).strip()[:500]
         order.discount = 0.0   # the old order discount now sits in the line discounts
         _add_lines(session, order, lines, previous=previous)
         reservations.sync_shop(session, order, t)
@@ -474,70 +506,50 @@ def update_sales_order(
     return order
 
 
-POS_NOTE = "POS sale "
+def special_locked(session: Session, line: SalesOrderLine) -> str:
+    """Why a line's special order details can no longer change ('' when they can):
+    once head office has sent it to a supplier."""
+    from ..models import PurchaseOrder
+    sent = session.execute(select(PurchaseOrder.number).join(POLine, POLine.po_id == PurchaseOrder.id).where(
+        POLine.source_so_line_id == line.id,
+        PurchaseOrder.status.not_in(("draft", "cancelled")))).scalars().first()
+    return f"head office has ordered it on {sent}" if sent else ""
 
 
-def order_for_pos_sale(session: Session, sale: Sale,
-                       user_id: int | None = None) -> SalesOrder:
-    """The sales order behind a sale made at the till, so POS sales are listed
-    with the other orders. It is made completed and delivered and books
-    nothing: the sale has already moved the stock and posted the ledger."""
-    if sale.order_id:
-        return session.get(SalesOrder, sale.order_id)
-    lines = session.execute(select(SaleLine).where(SaleLine.sale_id == sale.id)
-                            .order_by(SaleLine.id)).scalars().all()
-    when = sale.created_at or datetime.utcnow()
+def complete_special(session: Session, order: SalesOrder, line_id: int, data: dict) -> SalesOrderLine:
+    """Fill in a billed line's special order details (index, coating, sizes...)."""
+    line = session.get(SalesOrderLine, line_id)
+    if line is None or line.order_id != order.id or not line.special_details:
+        raise ValueError("that line has no special order details")
+    if order.status == "cancelled":
+        raise ValueError("this order is cancelled")
+    why = special_locked(session, line)
+    if why:
+        raise ValueError(f"the details cannot change: {why}")
+    details = special_orders.complete(special_orders.details_of(line.special_details), data)
     with txn() as t:
-        order = SalesOrder(
-            number=next_order_number(session, sale.shop_id), shop_id=sale.shop_id,
-            customer_id=sale.customer_id, prescription_id=sale.prescription_id,
-            status="completed", delivery_status="delivered", workflow_stage="delivered",
-            order_date=when, delivered_at=when, created_at=when,
-            discount=round(sale.discount or 0.0, 2), tax=round(sale.tax or 0.0, 2),
-            total=round(sale.total or 0.0, 2), amount_paid=round(sale.total or 0.0, 2),
-            seller_id=sale.seller_id, consultant_id=sale.consultant_id,
-            note=f"{POS_NOTE}{sale.number}",
-            created_by=user_id or sale.cashier_id or None,
-        )
-        session.add(order)
-        session.flush()
-        subtotal = 0.0
-        for ln in lines:
-            p = session.get(Product, ln.product_id)
-            amt = pricing.line_amounts(ln)
-            session.add(SalesOrderLine(
-                order_id=order.id, product_id=ln.product_id,
-                description=(p.name if p else "")[:200],
-                qty=ln.qty, delivered_qty=ln.qty, unit_price=ln.unit_price,
-                discount=ln.discount or 0.0, tax_rate=ln.tax_rate or 0.0,
-                incl_tax=bool(ln.incl_tax), line_total=amt["total"],
-                brand=(p.brand.name if p and p.brand else "")[:60],
-                model=((p.model if p else "") or "")[:60],
-                colour=((p.colour if p else "") or "")[:40],
-                size=((p.size if p else "") or "")[:20],
-                barcode=((p.barcode if p else "") or "")[:40],
-                hsn_code=(ln.hsn_code or "")[:12],
-                rx_eye=ln.rx_eye or "", rx_sph=ln.rx_sph, rx_cyl=ln.rx_cyl,
-                rx_axis=ln.rx_axis, rx_add=ln.rx_add,
-            ))
-            subtotal += amt["net"]
-        order.subtotal = round(subtotal, 2)
-        sale.order_id = order.id
-        capture(session, order, "insert", t)
-        capture(session, sale, "update", t)
-    return order
+        line.special_details = json.dumps(details, ensure_ascii=False)
+        if details.get("kind") == "lens" and details.get("ipd"):
+            line.rx_pd = str(details["ipd"])[:12]
+        if details.get("brand"):
+            line.brand = details["brand"][:60]
+        capture(session, line, "update", t)
+    return line
 
 
-def backfill_pos_orders(session: Session) -> int:
-    """Give till sales made before POS sales had orders their order. Till
-    sales are the ones on a shift; refunds and order deliveries are left out."""
-    sales = session.execute(select(Sale).where(
-        Sale.shift_id.is_not(None), Sale.order_id.is_(None),
-        Sale.ref_sale_id.is_(None)).order_by(Sale.id)).scalars().all()
-    for sale in sales:
-        order_for_pos_sale(session, sale)
-        session.flush()
-    return len(sales)
+def details_to_fill(session: Session, order_ids) -> set[int]:
+    """Orders (of these) with a special order line still waiting for its details."""
+    ids = list(order_ids)
+    if not ids:
+        return set()
+    return {oid for oid, raw in session.execute(select(SalesOrderLine.order_id, SalesOrderLine.special_details)
+                                                .where(SalesOrderLine.order_id.in_(ids),
+                                                       SalesOrderLine.special_details != ""))
+            if special_orders.incomplete(raw)}
+
+
+# till sales once made a completed order of their own, marked with this note
+POS_NOTE = "POS sale "
 
 
 def add_advance(session: Session, *, shop_id: int, customer_id: int,
@@ -569,6 +581,7 @@ def add_advance(session: Session, *, shop_id: int, customer_id: int,
             [(acc, amount, 0), ("2140", 0, amount)],
             source="advance", ref_type="customer_advance", ref_id=adv.id,
             ref_uuid=adv.uuid, shop_id=shop_id, date=when, user_id=user_id or 0,
+            needs_shift=order_id is None,
         )
         capture(session, adv, "insert", t)
     return adv
@@ -620,6 +633,7 @@ def settle_receivable(session: Session, *, sale_id: int, amount: float,
         [(acc, amount, 0), ("1200", 0, amount)],
         source="sale_payment", ref_type="sale", ref_id=sale.id,
         ref_uuid=sale.uuid, shop_id=sale.shop_id, date=when, user_id=user_id or 0,
+        needs_shift=sale.order_id is None,
     )
     if rec:
         rec.paid = round(rec.paid + amount, 2)
@@ -645,7 +659,7 @@ def refund_advance(session: Session, adv_id: int, user_id: int | None = None,
             [("2140", bal, 0), (PAY_ACC.get(method, "1100"), 0, bal)],
             source="advance_refund", ref_type="customer_advance",
             ref_id=adv.id, ref_uuid=adv.uuid, shop_id=adv.shop_id,
-            date=when, user_id=user_id or 0,
+            date=when, user_id=user_id or 0, needs_shift=adv.order_id is None,
         )
         capture(session, adv, "update", t)
     return adv
@@ -872,6 +886,7 @@ def split_order(session: Session, order: SalesOrder, moves: dict[int, float],
             consultant_id=order.consultant_id, disc_state=order.disc_state,
             disc_ok_pct=order.disc_ok_pct, expected_date=order.expected_date,
             order_date=order.order_date, note=f"Split from {order.number}"[:300],
+            seller_name=order.seller_name, billed_by=order.billed_by, remarks=order.remarks,
             created_by=user_id, status="open")
         session.add(new)
         session.flush()
@@ -962,10 +977,11 @@ def cancel_order(session: Session, order_id: int, user_id: int | None = None) ->
                 q.status = "open"
         capture(session, order, "update", t)
         # stock the head office has not sent yet is no longer needed
-        from .stock_requests import OPEN, _drop_draft, for_order
+        from .stock_requests import OPEN, _drop_draft, _no_lenses_bought, for_order
         for req in for_order(session, order.id):
             if req.status in OPEN:
                 _drop_draft(session, req, t)
+                _no_lenses_bought(session, req, t)
                 req.status, req.reply = "cancelled", (req.reply or "Sales order cancelled")
                 req.handled_by, req.handled_at = user_id, datetime.utcnow()
                 capture(session, req, "update", t)

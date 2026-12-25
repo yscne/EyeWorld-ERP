@@ -48,7 +48,7 @@
           {% if r.category %}<div class="pi-sub">{{ r.category }}</div>{% endif %}
         </td>
         <td class="mono">{{ r.hsn or '—' }}</td>
-        <td>{{ r.l.rx_eye or '' }}</td>
+        <td>{{ r.l.rx_eye|eye }}</td>
         <td>{{ r.l.rx_sph if r.l.rx_sph is not none else '' }}</td>
         <td>{{ r.l.rx_cyl if r.l.rx_cyl is not none else '' }}</td>
         <td>{{ r.l.rx_axis if r.l.rx_axis is not none else '' }}</td>

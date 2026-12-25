@@ -4,6 +4,10 @@
   <span class="sub" id="shiftText"></span>
   {% include "_shop_pick.html" %}
 </h1>
+<div class="bill-head pos-bill-head" aria-label="This bill">
+  <span>Date <b>{{ today }}</b></span>
+  <span>Bill no. <b class="mono" id="posBillNo">{{ next_bill }}</b></span>
+</div>
 
 {% if closed %}
 <div class="alert {{ 'ok' if cash_diff == 0 else 'error' }}">Shift #{{ closed.id }} closed. Expected cash {{ closed.expected_cash|inr }}, counted {{ closed.counted_cash|inr }}:
@@ -34,9 +38,8 @@
         <div id="searchResults" class="pos-search-grid"></div>
       </div>
       <div class="pos-quick-grid" id="quickAdd" aria-label="Quick add">
-        {% set shop_no = (shops | selectattr('id', 'equalto', shop_id) | map(attribute='barcode_no') | first) if shops else '' %}
         {% for p in products[:12] %}
-        <script>META[{{ p.id }}] = {{ {"barcode": (shop_no ~ p.item_no) if (shop_no and p.item_no) else (p.barcode or p.sku), "brand": p.brand.name if p.brand else ""} | tojson }};</script>
+        <script>META[{{ p.id }}] = {{ {"barcode": p.item_no or p.barcode or p.sku, "brand": p.brand.name if p.brand else ""} | tojson }};</script>
         <button class="btn secondary pos-tile" onclick='addProduct({{ p.id }}, {{ p.name | tojson }}, {{ p.price }}, 0, stockOf({{ p.id }}), {{ p.tax_rate }})'><span>{{ p.name }}</span><small class="pos-price">{{ p.price|money }}</small></button>
         {% else %}<span class="muted">No products yet — <a href="/products">add products</a> to start selling.</span>
         {% endfor %}
@@ -365,7 +368,7 @@ function renderCart() {
       `<td class="num mono">${(i.price*i.qty - i.disc).toFixed(2)}</td>` +
       `<td><button class="btn sm secondary" onclick="openRx(${ix})">Rx</button></td>` +
       `<td><button class="btn sm danger" onclick="delLine(${ix})">x</button></td></tr>` +
-      (i.rx ? `<tr class="muted"><td colspan="7" style="font-size:12px">Rx ${i.rx.eye.toUpperCase()}: SPH ${i.rx.sph} · CYL ${i.rx.cyl} · AX ${i.rx.axis}${i.rx.add ? ' · ADD ' + i.rx.add : ''}${i.rx.dia ? ' · DIA ' + i.rx.dia : ''}${i.rx.bc ? ' · BC ' + i.rx.bc : ''}</td></tr>` : '')
+      (i.rx ? `<tr class="muted"><td colspan="7" style="font-size:12px">Rx ${({od: 'RE', os: 'LE', ou: 'BE'})[i.rx.eye] || ''}: SPH ${i.rx.sph} · CYL ${i.rx.cyl} · AX ${i.rx.axis}${i.rx.add ? ' · ADD ' + i.rx.add : ''}${i.rx.dia ? ' · DIA ' + i.rx.dia : ''}${i.rx.bc ? ' · BC ' + i.rx.bc : ''}</td></tr>` : '')
     ).join('');
   }
   const {grossSub, tax, total} = cartTotals();
@@ -472,9 +475,9 @@ function openRx(ix) {
   const html = `
     <div class="rx-sheet-grid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:left">
       <label>Eye<br><select id="rxEye">
-        <option value="od" ${r.eye=='od'?'selected':''}>Right (OD)</option>
-        <option value="os" ${r.eye=='os'?'selected':''}>Left (OS)</option>
-        <option value="ou" ${r.eye=='ou'?'selected':''}>Both (OU)</option>
+        <option value="od" ${r.eye=='od'?'selected':''}>RE (right)</option>
+        <option value="os" ${r.eye=='os'?'selected':''}>LE (left)</option>
+        <option value="ou" ${r.eye=='ou'?'selected':''}>BE (both)</option>
       </select></label>
       <label>SPH<br><input id="rxSph" type="number" step="0.25" value="${r.sph}"></label>
       <label>CYL<br><input id="rxCyl" type="number" step="0.25" value="${r.cyl}"></label>

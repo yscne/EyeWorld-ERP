@@ -25,7 +25,7 @@
             <b>{{ r.product.name if r.product else r.line.product_id }}</b>
             {% if r.line.description %}<div class="muted">{{ r.line.description }}</div>{% endif %}
             {% if r.line.rx_sph is not none %}
-              <div class="mono muted" style="font-size:12px">Rx: {{ r.line.rx_eye|upper }} {{ r.line.rx_sph }} / {{ r.line.rx_cyl }} x {{ r.line.rx_axis }}{% if r.line.rx_add %} add {{ r.line.rx_add }}{% endif %}</div>
+              <div class="mono muted" style="font-size:12px">Rx: {{ r.line.rx_eye|eye }} {{ r.line.rx_sph }} / {{ r.line.rx_cyl }} x {{ r.line.rx_axis }}{% if r.line.rx_add %} add {{ r.line.rx_add }}{% endif %}</div>
             {% endif %}
           </td>
           <td class="num">{{ r.outstanding }}</td>

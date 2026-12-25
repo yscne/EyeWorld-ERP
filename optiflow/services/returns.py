@@ -87,7 +87,7 @@ def returnable(session: Session, req: StockRequest) -> list[dict]:
         left = round(ln.qty - given_back(session, ln.id), 3)
         if left > 1e-6:
             so = session.get(SalesOrderLine, ln.so_line_id) if ln.so_line_id else None
-            out.append({"line": ln, "side": {"od": "right eye", "os": "left eye"}.get(so.rx_eye if so else "", ""), "product": session.get(Product, ln.product_id), "left": left,
+            out.append({"line": ln, "side": {"od": "RE", "os": "LE"}.get(so.rx_eye if so else "", ""), "product": session.get(Product, ln.product_id), "left": left,
                         "stock": stock_on_hand(session, ln.product_id, req.shop_id)})
     return out
 

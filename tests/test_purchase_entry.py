@@ -16,7 +16,7 @@ from test_ho_supply_flow import _db, _sup
 def _line(name, kind="frame", **extras):
     with _db() as db:
         cat = db.scalar(select(Category).where(Category.kind == kind, Category.active).order_by(Category.sort))
-        return dict(name=name, category_id=cat.id, qty=50, unit_cost=110, sales_rate=399, **extras)
+        return {**dict(name=name, category_id=cat.id, qty=50, unit_cost=110, sales_rate=399), **extras}
 
 
 def _post(c, prefix, lines, url="/purchasing/new", **extra):
@@ -98,6 +98,10 @@ def test_rack_reconciliation_and_label_copies_are_scoped_to_the_order():
     assert "error=" in save("A", -1).headers["location"]
     for rack, qty in [("A", 45), ("B", 50), ("A", 50)]:
         assert "saved=1" in save(rack, qty).headers["location"]
+    c.post("/inventory/verify", data=dict(shop_id=1, po=po.number, rack="A", count_date="2026-01-05",
+           lines=json.dumps([dict(id=pid, qty=50)])))
+    assert 'name="count_date" form="saveForm" value="2026-01-05"' in c.get(url).text      # each rack keeps its day
+    assert 'value="2026-01-05"' not in c.get(url.replace("rack=A", "rack=B")).text
     page = c.get(url).text
     line = json.loads(re.search(r"^(\[.*\])\.forEach\(add\)", page, re.M).group(1))[0]
     assert (line["system_qty"], line["other"], line["counted_qty"]) == (100, 50, 50)
@@ -115,3 +119,68 @@ def test_shelf_assignment_and_count_save_together():
                lines=json.dumps([dict(id=pid, move=True, from_rack="", qty=qty, shown=0)])))
         with _db() as db:
             assert racks.racks_of(db, 1).get(pid) == (None if qty < 0 else "TEST55")
+
+
+# ------------------------------------------------- one barcode per item per PO
+def _lines_of(po_id):
+    with _db() as db:
+        return [(l.product_id, l.qty) for l in db.scalars(select(POLine).where(POLine.po_id == po_id)
+                                                           .order_by(POLine.id))]
+
+
+def test_each_purchase_order_brings_its_own_barcode():
+    c = _admin()
+    first = _po(c, "QLOT", [_line("Lot frame", brand="QA Lots", colour="Black", qty=2)])
+    ((pid, qty),) = _lines_of(first.id)
+    with _db() as db:
+        p = db.get(Product, pid)
+        assert qty == 2 and p.lot_po_id == first.id and p.lot_of_id is None
+        code = p.item_no
+    # the same frame on a second PO: a new barcode, both lines of it share one
+    again = _po(c, "QLOT", [dict(product_id=pid, qty=1, unit_cost=100, sales_rate=450),
+                            dict(product_id=pid, qty=3, unit_cost=100, sales_rate=450)])
+    (a, _), (b, _) = _lines_of(again.id)
+    with _db() as db:
+        copy = db.get(Product, a)
+        assert a == b != pid and copy.item_no != code and len(copy.item_no) == 7
+        assert (copy.lot_of_id, copy.lot_po_id) == (pid, again.id)
+        assert (copy.name, copy.brand.name, copy.colour, copy.price, copy.cost) == \
+            ("Lot frame", "QA Lots", "Black", 450, 100)
+    # a third purchase is a copy of the first item too
+    third = _po(c, "QLOT", [dict(product_id=a, qty=1, unit_cost=100)])
+    ((t, _),) = _lines_of(third.id)
+    with _db() as db:
+        assert t not in (pid, a) and db.get(Product, t).lot_of_id == pid
+    # labels by PO print the PO's own code
+    page = c.get(f"/inventory/labels?shop=1&source=po&po={again.number.lower()}")
+    assert [x["id"] for x in json.loads(re.search(r"const ROWS = (.*);", page.text).group(1))] == [a]
+    assert "PO" in c.get("/inventory/barcodes").text and again.number in c.get("/inventory/barcodes").text
+
+
+def test_an_item_added_to_the_catalogue_keeps_its_code_on_its_first_po():
+    c = _admin()
+    assert c.post("/products", follow_redirects=False, data={
+        "name": "Catalogue frame", "kind": "frame", "price": "100", "cost": "40",
+        "tax_rate": "0.05"}).status_code == 303
+    with _db() as db:
+        pid = db.scalar(select(Product.id).where(Product.name == "Catalogue frame"))
+    po = _po(c, "QCAT", [dict(product_id=pid, qty=2, unit_cost=40)])
+    assert _lines_of(po.id) == [(pid, 2)]
+    with _db() as db:
+        assert db.get(Product, pid).lot_po_id == po.id
+
+
+def test_head_office_buying_for_a_shop_gives_a_new_barcode_too():
+    c = _admin()
+    first = _po(c, "QSHOPLOT", [_line("Shop lot frame", qty=1)])
+    ((pid, _),) = _lines_of(first.id)
+    ho = _head_office()
+    r = _post(ho, "QSHOPLOT", [dict(product_id=pid, qty=2, unit_cost=100)], "/head-office/buy", for_shop="2")
+    assert r.status_code == 303, r.text
+    with _db() as db:
+        po = db.scalar(select(PurchaseOrder).order_by(PurchaseOrder.id.desc()))
+        (line,) = db.scalars(select(POLine).where(POLine.po_id == po.id))
+        from optiflow.models import StockRequestLine
+        rl = db.get(StockRequestLine, line.request_line_id)
+        assert line.product_id != pid and rl.product_id == line.product_id
+        assert db.get(Product, line.product_id).lot_of_id == pid

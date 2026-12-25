@@ -117,7 +117,7 @@ def summary(db: Session, shop_id: int) -> list[dict]:
         if q and pid not in racks and pid in kinds and kinds[pid].kind != "service":
             r = row(NO_RACK)
             r["products"], r["units"] = r["products"] + 1, round(r["units"] + q, 2)
-    for rack, status, at in db.execute(select(StockCount.rack, StockCount.status, StockCount.posted_at)
+    for rack, status, at in db.execute(select(StockCount.rack, StockCount.status, StockCount.count_date)
                                        .where(StockCount.shop_id == shop_id, StockCount.rack != "")
                                        .order_by(StockCount.id)):
         if rack in out:
@@ -184,11 +184,25 @@ def _quantity(raw) -> float | None:
     return round(q, 2)
 
 
+def count_day(raw) -> datetime:
+    """The day a rack was counted, from the form: today when left out, never later."""
+    from ..web import parse_date
+    today = datetime.combine(datetime.now().date(), datetime.min.time())
+    try:
+        day = parse_date(raw, today)
+    except ValueError:
+        raise ValueError("The count date is not a date.")
+    if day > today:
+        raise ValueError("The count date cannot be in the future.")
+    return day
+
+
 def save(db: Session, shop: Shop, rack: str, counted: dict[int, dict], *, finish: bool,
-         user_id: int | None = None) -> tuple[StockCount, int]:
+         user_id: int | None = None, day: datetime | None = None) -> tuple[StockCount, int]:
     """Keep a rack's counted quantities; finish also moves the differences into
     the books. counted: {product id: {"qty": counted or None, "shown": the
-    current stock on the screen}}. Products left blank are not touched.
+    current stock on the screen}}. Products left blank are not touched. day: when
+    it was counted; the stock itself is corrected as of now.
 
     Returns the count and how many lines must be looked at again because stock
     moved while they were counted: then nothing is posted."""
@@ -208,6 +222,7 @@ def save(db: Session, shop: Shop, rack: str, counted: dict[int, dict], *, finish
     if sc is None:
         sc = StockCount(number=next_number(db, StockCount, "CNT"), shop_id=shop.id, rack=rack, created_by=user_id)
         db.add(sc)
+    sc.count_date = day or count_day(None)
     sc.lines_json = json.dumps(sheet)
     sc.variance_value = round(sum(x["variance"] * x["unit_cost"] for x in done), 2)
     db.flush()
@@ -247,7 +262,13 @@ def incoming(db, shop, po, rack):
     return sheet, saved
 
 
-def save_incoming(db, po, rack, counted, user_id):
+def incoming_day(db, po, rack):
+    from ..models import PurchaseRackCount
+    entry = db.scalar(select(PurchaseRackCount).where(PurchaseRackCount.po_id == po.id, PurchaseRackCount.rack == rack))
+    return (entry.count_date or entry.updated_at) if entry else None
+
+
+def save_incoming(db, po, rack, counted, user_id, day=None):
     from ..models import PurchaseRackCount
     values = {str(pid): _quantity(x["qty"]) for pid, x in counted.items() if x["qty"] is not None}
     if not values or any(q is None or not q.is_integer() for q in values.values()):
@@ -261,3 +282,4 @@ def save_incoming(db, po, rack, counted, user_id):
         entry = PurchaseRackCount(po_id=po.id, rack=rack)
         db.add(entry)
     entry.quantities, entry.updated_by, entry.updated_at = values, user_id, datetime.utcnow()
+    entry.count_date = day or count_day(None)

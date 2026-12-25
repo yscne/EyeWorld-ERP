@@ -3,9 +3,12 @@
 <div class="page-head">
   <div>
     <h1 class="mb0">Barcode Management</h1>
-    <p class="muted">A shop's barcode is its 2-digit shop number + the product's 6-digit item number
-      ({% for s in shops %}<span class="mono">{{ s.barcode_no }}</span> {{ s.name }}{{ ', ' if not loop.last }}{% endfor %}).
-      Any shop's barcode finds the product in every shop. The maker's barcode on a box scans too.</p>
+    <p class="muted">Every product's barcode is its 7-digit item number, the same in every shop.
+      Each purchase order brings in its own numbers: the same frame bought again on another PO gets a new number.
+      A custom lens gets a code when its sales order is saved: the shop number
+      ({% for s in shops %}<span class="mono">{{ s.barcode_no }}</span> {{ s.name }}{{ ', ' if not loop.last }}{% endfor %})
+      + 5 digits, e.g. <span class="mono">{{ (shops[1].barcode_no if shops|length > 1 else '01') }}00001</span>.
+      The second code (the maker's barcode on a box, or the shop's old code) scans too.</p>
   </div>
   <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
   <a class="btn secondary" href="/inventory/labels/settings">⚙ Label Settings</a>
@@ -21,14 +24,14 @@
 </div>
 
 <table class="grid">
-  <thead><tr><th>Item no.</th><th>SKU</th><th>Product</th>{% if shops %}<th>Barcode in {{ shops[0].name }}</th>{% endif %}<th>Maker's barcode</th></tr></thead>
+  <thead><tr><th>Barcode</th><th>SKU</th><th>Product</th><th>Bought on</th><th>Second code (maker's or old)</th></tr></thead>
   <tbody>
   {% for p in rows %}
     <tr>
       <td class="mono"><b>{{ p.item_no or '—' }}</b></td>
       <td>{{ p.sku }}</td>
       <td>{{ p.name }}</td>
-      {% if shops %}<td class="mono">{{ (shops[0].barcode_no ~ p.item_no) if p.item_no else '—' }}</td>{% endif %}
+      <td class="mono small">{{ lot_po.get(p.lot_po_id, '') }}</td>
       <td>
         <form method="post" action="/inventory/barcodes/{{ p.id }}" class="form-row">
           <input name="barcode" value="{{ p.barcode }}" placeholder="code on the box" maxlength="40" style="width:160px">

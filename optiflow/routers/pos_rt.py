@@ -63,8 +63,18 @@ def pos_home(request: Request, user=Depends(auth.require_user),
         "shifts": {sid: {"id": sh.id, "float": sh.opening_float} for sid, sh in shifts.items() if sh},
         "closed": done,
         "cash_diff": round((done.counted_cash or 0) - (done.expected_cash or 0), 2) if done else 0,
+        **_bill_head(db, shops),
         "page_title": "Point of Sale",
     })
+
+
+def _bill_head(db: Session, shops) -> dict:
+    """Today's date and the number the next bill gets on this computer."""
+    from datetime import datetime as _dt
+    from ..services.common import next_number
+    from ..services.sales import _branch_code
+    return {"today": _dt.now().strftime("%d/%m/%Y"),
+            "next_bill": next_number(db, Sale, _branch_code(db).upper(), tag=False)}
 
 
 @router.post("/pos/checkout")
@@ -149,9 +159,6 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
         redeem_loyalty(db, sale.customer_id, redeem_used, sale=sale, shop_id=sale.shop_id)
     shift = current_shift(db, shop_id)
     sales_svc.attach_shift(db, sale, shift.id if shift else None)
-    # every till sale is also listed under Sales Orders, already delivered
-    from ..services import orders as order_svc
-    order_svc.order_for_pos_sale(db, sale, user.id)
     from ..services import visits
     visits.sold(db, sale.customer_id, sale.shop_id)
     db.commit()
@@ -221,14 +228,17 @@ def _hsn_of(db: Session, lines) -> dict[int, str]:
 
 def _bill_people(db: Session, sale: Sale) -> dict:
     """Who the bill is for and who served them."""
-    from ..models import Patient, SalesOrder
+    from ..models import Patient, SalesOrder, User
     order = db.get(SalesOrder, sale.order_id) if sale.order_id else None
     patient = db.get(Patient, order.patient_id) if order and order.patient_id else None
     if patient is None and sale.customer_id:
         patient = db.execute(select(Patient).where(Patient.customer_id == sale.customer_id, Patient.relation == "self",
                                                    Patient.active == True).limit(1)).scalar_one_or_none()  # noqa: E712
+    st = db.get(Staff, sale.seller_id) if sale.seller_id else None
+    by = db.get(User, sale.cashier_id) if sale.cashier_id else None
     return {"order": order, "patient": patient,
-            "seller": db.get(Staff, sale.seller_id) if sale.seller_id else None,
+            "seller_name": (order.seller_name if order else "") or (st.name if st else ""),
+            "billed_by": (order.billed_by if order else "") or (by.full_name or by.username if by else ""),
             "consultant": db.get(Staff, sale.consultant_id) if sale.consultant_id else None}
 
 
@@ -286,6 +296,18 @@ def receipt(sale_id: int, request: Request, user=Depends(auth.require_user), db:
     })
 
 
+def _printed_code(db: Session, sale: Sale, shop, p: Product | None) -> str:
+    """The item's barcode; for a lens made to order, its lens code."""
+    from ..models import SalesOrderLine
+    from ..services.barcodes import code_for, is_one_off
+    if p is None:
+        return ""
+    if not is_one_off(p):
+        return code_for(shop, p)
+    return db.execute(select(SalesOrderLine.barcode).where(
+        SalesOrderLine.order_id == (sale.order_id or 0), SalesOrderLine.product_id == p.id)).scalars().first() or ""
+
+
 @router.get("/pos/invoice/{sale_id}")
 def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     """Doc-style A4 tax invoice: PARTICULARS/barcode, HSN, L-R/SPH/CYL/AXIS/+ADD
@@ -299,16 +321,18 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
         select(Product).where(Product.id.in_({l.product_id for l in lines}))).scalars()}
     labels = _item_labels(db, products)
     hsn_of = _hsn_of(db, lines)
+    shop = db.get(Shop, sale.shop_id)
     rows = []
     for i, l in enumerate(lines, 1):
         p = products.get(l.product_id)
         rows.append({"no": i, "l": l, "product": p, "label": labels.get(l.product_id, ""),
                      "hsn": hsn_of[l.id],
-                     "barcode": (p.barcode if p else "") or (l.note or ""),
+                     "code": _printed_code(db, sale, shop, p),
                      "category": ((p.category.name if p and p.category else '') or '')})
     customer = db.get(Customer, sale.customer_id) if sale.customer_id else None
+    from ..models import Prescription
+    from ..services import bill_print
     from ..services.india import hsn_summary, split_gst, words_inr as number_to_words
-    shop = db.get(Shop, sale.shop_id)
     seller_state = (shop.state if shop else "") or "Kerala"
     buyer_state = (customer.state if customer else "") or seller_state
     gst = split_gst(sale.tax or 0, seller_state, buyer_state)
@@ -321,6 +345,7 @@ def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user),
         "shop": shop, "gst": gst, "place_of_supply": buyer_state,
         "hsn_rows": hsn_summary(lines, gst["intra"], lambda l: hsn_of[l.id]),
         **_bill_people(db, sale),
+        "boxes": bill_print.rx_boxes(lines, db.get(Prescription, sale.prescription_id) if sale.prescription_id else None),
         "gross": round(sum((l.qty or 0) * (l.unit_price or 0) for l in lines), 2),
         "disc_total": pricing.discount_given(lines, sale.subtotal),
         "page_title": f"Tax Invoice {sale.number}",
@@ -386,7 +411,7 @@ async def shift_close(request: Request, user=Depends(auth.require_user), db: Ses
 
 # ---------------------------------------------------------------- search api
 @router.get("/api/pos/stock")
-def pos_stock(shop_id: int = 0, ids: str = "", user=Depends(auth.require_user),
+def pos_stock(shop_id: int = 0, ids: str = "", order_id: int = 0, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session)):
     """Stock in one shop for the products already in the cart: {id: qty},
     with null for services (not stocked). Used when the shop is switched or a
@@ -397,48 +422,60 @@ def pos_stock(shop_id: int = 0, ids: str = "", user=Depends(auth.require_user),
         raise HTTPException(400, "ids must be product numbers")
     if not pids:
         return {}
-    from ..services.common import stock_map
-    from ..services.reservations import held
-    qty = stock_map(db, shop_id or None)
-    if shop_id:
-        for pid, h in held(db, shop_id).items():
-            qty[pid] = qty.get(pid, 0.0) - h
+    from ..services.common import free_stock
+    qty = free_stock(db, shop_id or None, except_order=order_id or None)
     kinds = dict(db.execute(select(Product.id, Product.kind).where(Product.id.in_(pids))).all())
     return {pid: (None if kinds.get(pid) == "service" else round(qty.get(pid, 0.0), 2))
             for pid in pids if pid in kinds}
 
 
 @router.get("/api/products/search")
-def product_search(q: str = "", shop_id: int = 0, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    from ..services import barcodes
+def product_search(q: str = "", shop_id: int = 0, order_id: int = 0, limit: int = 20,
+                   user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    """Products for the POS and the sales order: by a scanned code (one hit),
+    else every word of q in the name, brand, model, colour or a code. Stock is
+    what the shop can sell now (held stock taken off); in stock first."""
+    from ..models import Brand
+    from ..services import barcodes, discounts
+    from ..services.tax_categories import Lookup
+    q = (q or "").strip()
     stmt = select(Product).where(Product.active == True)  # noqa: E712
     hit = barcodes.resolve(db, q) if q else None
-    if hit is not None and hit.lens is None and hit.product is not None and hit.product.active:
-        rows = [hit.product]        # a scanned code names one product, in whichever shop it was printed
+    scanned = hit is not None and hit.lens is None and hit.product is not None and hit.product.active
+    from ..services.common import free_stock
+    qty = free_stock(db, shop_id or None, except_order=order_id or None)
+    if scanned:
+        rows = [hit.product]        # a scanned code names one product
     else:
-        if q:
-            like = f"%{q}%"
+        for word in q.split()[:6]:
+            like = f"%{word}%"
+            brands = select(Brand.id).where(Brand.name.ilike(like))
             stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like),
-                                  Product.barcode.ilike(like), Product.item_no.ilike(like)))
-        rows = db.execute(stmt.order_by(Product.name).limit(20)).scalars().all()
+                                  Product.barcode.ilike(like), Product.item_no.ilike(like),
+                                  Product.model.ilike(like), Product.colour.ilike(like),
+                                  Product.brand_id.in_(brands)))
+        rows = db.execute(stmt.order_by(Product.name).limit(400)).scalars().all()
+        # what the shop has comes first, then the rest by name
+        rows.sort(key=lambda p: (p.kind != "service" and qty.get(p.id, 0.0) <= 0, p.name.lower()))
+        rows = rows[:max(1, min(int(limit or 20), 50))]
     here = db.get(Shop, shop_id) if shop_id else None
     from ..web import _product_img
-    from ..services.common import stock_map
     from ..services.phase7 import best_promotion_for
-    qty = stock_map(db, shop_id or None)
-    if shop_id:
-        from ..services.reservations import held
-        for pid, h in held(db, shop_id).items():
-            qty[pid] = qty.get(pid, 0.0) - h
+    look = Lookup(db)
     out = []
     for p in rows:
         stock = round(qty.get(p.id, 0.0), 2)
-        promo = best_promotion_for(db, p, 1)
+        promo = best_promotion_for(db, p, shop_id or None)
+        cat = look.category(p)
         out.append({"id": p.id, "sku": p.sku, "name": p.name, "price": p.price,
                     "tax_rate": p.tax_rate, "kind": p.kind, "barcode": barcodes.code_for(here, p),
-                    "brand": p.brand.name if p.brand else "",
-                    "stock": stock, "unit": p.unit,
+                    "brand": p.brand.name if p.brand else "", "model": p.model or "",
+                    "colour": p.colour or "", "size": p.size or "",
+                    "cat": cat.id if cat else 0, "cat_name": cat.name if cat else "",
+                    "power": look.has_power(p), "exact": scanned,
+                    "stock": None if p.kind == "service" else stock, "unit": p.unit,
                     "track_serial": bool(p.track_serial),
                     "promo_off": promo["off"] if promo else 0.0,
+                    "offer": round(max((p.price or 0.0) - discounts.promo_off(db, p, shop_id or None), 0.0), 2),
                     "img": _product_img(p.sku, p.kind)})
     return out

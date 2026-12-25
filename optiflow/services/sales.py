@@ -273,6 +273,18 @@ def sale_team(session: Session) -> dict:
                                   key=lambda s: s.role not in ("consultant", "optometrist"))}
 
 
+def staff_named(session: Session, name) -> int | None:
+    """The one active staff member with this name, so a salesman typed on a
+    bill still counts in the staff's sales; None when nobody or several match."""
+    from ..models import Staff
+    want = " ".join(str(name or "").split()).lower()
+    if not want:
+        return None
+    hits = [s.id for s in session.execute(select(Staff).where(Staff.active == True)).scalars()  # noqa: E712
+            if " ".join(s.name.split()).lower() == want]
+    return hits[0] if len(hits) == 1 else None
+
+
 def staff_pick(session: Session, raw) -> int | None:
     """A staff member chosen on a form; blank is none."""
     from ..models import Staff

@@ -67,7 +67,7 @@ def test_a_new_order_costs_the_mrp_up_to_the_bill_and_the_books():
         (h,) = hsn_summary(lines, True)
         assert (h["taxable"], h["tax"]) == (1904.76, 95.24)
     bill = re.sub(r"<[^>]+>|\s+", " ", client.get(f"/pos/invoice/{sale.id}").text)
-    assert "Rates are MRP and include GST" in bill and re.search(r"Discount Value +0\.00", bill)
+    assert "Rates are MRP and include GST" in bill and re.search(r"Discount : +0\.00", bill)
 
 
 def test_an_order_saved_with_gst_on_top_keeps_its_amounts():

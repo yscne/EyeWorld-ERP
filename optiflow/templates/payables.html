@@ -1,7 +1,38 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="page-title">{{ page_title }}</h1>
+{% if to_ho %}
+<div class="card" id="head-office">
+  <h3 class="mb0">Owed to Head Office</h3>
+  <p class="muted small">Stock head office sent, charged when the shop received it (account 2160).</p>
+  <table class="tbl"><thead><tr><th>Shop</th><th class="num">Charged</th><th class="num">Paid</th><th class="num">Still owed</th><th></th></tr></thead><tbody>
+  {% for r in to_ho %}
+  <tr>
+    <td><b>{{ r.shop.name }}</b></td>
+    <td class="num">{{ r.b.charged|money }}</td>
+    <td class="num">{{ r.b.paid|money }}</td>
+    <td class="num"><b>{{ r.b.owed|money }}</b></td>
+    <td>{% if may_record %}<a class="btn sm" href="/head-office/shop-accounts/{{ r.shop.id }}">Statement · record payment</a>{% endif %}</td>
+  </tr>
+  {% if r.recent %}
+  <tr><td colspan="5">
+    <details><summary class="muted small">Latest entries</summary>
+    <table class="tbl compact"><tbody>
+    {% for e in r.recent %}
+    <tr><td class="nowrap">{{ e.at|dmy if e.at }}</td>
+      <td>{% if e.transfer_id %}<a href="/transfers/{{ e.transfer_id }}">{{ e.memo }}</a>{% else %}{{ e.memo }}{% endif %}</td>
+      <td class="num">{{ e.change|money }}</td><td class="num muted">{{ e.balance|money }}</td></tr>
+    {% endfor %}
+    {% if r.more %}<tr><td colspan="4" class="muted small">and {{ r.more }} earlier</td></tr>{% endif %}
+    </tbody></table></details>
+  </td></tr>
+  {% endif %}
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
 <div class="card">
+  <h3 class="mb0">Suppliers</h3>
 <table class="tbl"><thead><tr><th>Invoice</th><th>Shop</th><th>Supplier</th><th class="num">Amount</th><th class="num">Paid</th><th>Status</th><th>Pay</th></tr></thead><tbody>
 {% for p in rows %}
 <tr>

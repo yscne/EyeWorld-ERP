@@ -52,6 +52,7 @@ def post(
     user_id: int = 0,
     cost_center_id: int | None = None,
     cost_element_id: int | None = None,
+    needs_shift: bool = True,          # False: money on a sales order, taken with or without a till shift
 ) -> JournalEntry:
     r_dr = round(sum(round(float(l[1]), 2) for l in lines), 2)
     r_cr = round(sum(round(float(l[2]), 2) for l in lines), 2)
@@ -59,7 +60,7 @@ def post(
         raise ValueError("journal entry not balanced")
     # Inspect the actual cash leg, including split refunds. Applying deposits,
     # cancelling debt and recording a non-cash payment do not touch the till.
-    if ((source in COUNTER_CASH or ref_type == "receivable")
+    if (needs_shift and (source in COUNTER_CASH or ref_type == "receivable")
             and any(code == "1100" and (dr or cr) for code, dr, cr, *_ in lines)
             and not session.info.get("generating_demo_history")):
         session.flush()

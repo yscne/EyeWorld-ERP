@@ -52,7 +52,7 @@
       <td>{% if o.delivery_status == 'delivered' %}<span class="badge ok">delivered</span>
           {% elif o.delivery_status == 'partial' %}<span class="badge info">partial</span>
           {% else %}<span class="badge">pending</span>{% endif %}</td>
-      <td><span class="badge {{ 'ok' if o.status == 'completed' else ('muted' if o.status == 'cancelled' else 'info') }}">{{ o.status }}</span></td>
+      <td><span class="badge {{ 'ok' if o.status == 'completed' else ('muted' if o.status == 'cancelled' else 'info') }}">{{ o.status }}</span>{% if o.id in details_todo and o.status != 'cancelled' %} <a class="badge warn" href="/orders/{{ o.id }}?details=1#special" title="Special order details still to fill">details to fill</a>{% endif %}</td>
       <td>
         <a class="btn sm" href="/orders/{{ o.id }}">Open</a>
         <a class="btn sm secondary" href="/orders/{{ o.id }}/print" target="_blank">🖨</a>

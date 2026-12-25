@@ -170,8 +170,8 @@ def lens_text(so_line: SalesOrderLine | None) -> str:
     """The powers the lens must be made to, from the sales order line."""
     if not so_line:
         return ""
-    eye = {"od": "Right", "os": "Left", "ou": "Both", "r": "Right", "l": "Left"}.get(
-        (so_line.rx_eye or "").lower(), so_line.rx_eye or "")
+    from .common import eye_label
+    eye = eye_label(so_line.rx_eye)
     bits = []
     for label, val, fmt in (("SPH", so_line.rx_sph, "{:+.2f}"), ("CYL", so_line.rx_cyl, "{:+.2f}"),
                             ("Axis", so_line.rx_axis, "{:g}"), ("Add", so_line.rx_add, "{:+.2f}")):
@@ -218,12 +218,15 @@ def create_request(session: Session, *, shop_id: int, lines: list[dict], user_id
         session.add(req)
         session.flush()
         capture(session, req, "insert", t)
+        from .barcodes import lens_codes_for_request_line
         for pid, qty, so_line in clean:
             ln = StockRequestLine(request_id=req.id, product_id=pid, qty=qty,
                                   so_line_id=int(so_line) if so_line else None)
             session.add(ln)
             session.flush()
             capture(session, ln, "insert", t)
+            # a custom lens gets its barcode now, with the order
+            lens_codes_for_request_line(session, ln, t)
     return req
 
 
@@ -259,11 +262,17 @@ def request_for_order(session: Session, order: SalesOrder, user_id: int | None,
         return None
     session.flush()   # the order's own lines may not be written yet
     needs = order_needs(session, order)
+    from .barcodes import cancel_orphans
     if not needs:
+        with txn() as t:
+            cancel_orphans(session, order.id, t)
         return None
     req = create_request(session, shop_id=order.shop_id, lines=needs, user_id=user_id,
                          order_id=order.id, note=note or f"For sales order {order.number}")
     draft_po(session, req, user_id)
+    with txn() as t:
+        # an edit took these lenses off the order
+        cancel_orphans(session, order.id, t)
     from .workflow import set_stage
     set_stage(session, order, "submitted_to_ho")
     return req
@@ -426,6 +435,13 @@ def order_together(session: Session, reqs: list[StockRequest], *, supplier_id: i
     rows = [(req, ln) for req in reqs for ln in lines_of(session, req.id)]
     if not rows:
         raise ValueError("these requests have no lines")
+    from .special_orders import incomplete
+    for req, ln in rows:
+        so_line = session.get(SalesOrderLine, ln.so_line_id) if ln.so_line_id else None
+        if so_line is not None and incomplete(so_line.special_details):
+            order = session.get(SalesOrder, so_line.order_id)
+            raise ValueError(f"{order.number if order else req.number}: the special order details of "
+                             f"{so_line.description} are still to be filled on the sales order")
     ho = head_office_shop(session)
     orders = {req.order_id for req in reqs if req.order_id}
     draft = draft_of(session, reqs[0]) if len(reqs) == 1 else None

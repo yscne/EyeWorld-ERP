@@ -1,0 +1,11 @@
+{# The powers, right eye left and left eye right, as the wearer's bill has them. Expects: boxes (services/bill_print.rx_boxes). #}
+{% macro rx_eye_table(name, row, note) %}
+<div class="wo-eye"><div class="wo-eye-name">{{ name }}{% if note %} <small>{{ note }}</small>{% endif %}</div>
+  <table><thead><tr><th></th><th>SPH</th><th>CYL</th><th>AXIS</th></tr></thead><tbody>
+    {% for key, label in (('dv', 'DV'), ('nv', 'NV')) %}<tr><th>{{ label }}</th>{% for v in (row[key] if row else ['', '', '']) %}<td>{{ v }}</td>{% endfor %}</tr>
+    {% endfor %}</tbody></table></div>
+{% endmacro %}
+{% for b in boxes or [{'re': none, 'le': none, 'lines': []}] %}
+{% set note = 'item ' ~ (b.lines | join(', ')) if boxes | length > 1 else '' %}
+<div class="wo-rx">{{ rx_eye_table('RE', b.re, note) }}{{ rx_eye_table('LE', b.le, note) }}</div>
+{% endfor %}

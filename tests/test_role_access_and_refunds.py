@@ -122,7 +122,8 @@ def test_the_invoice_of_an_order_names_the_product_not_only_the_brand():
 
 def test_side_screens_are_under_others_and_daily_ones_are_not():
     menu = {s["title"]: [i["path"] for i in s["items"]] for s in SIDEBAR["admin"]}
-    assert list(menu)[-1] == "Others" and {"/tryon", "/camps", "/sync", "/petty"} <= set(menu["Others"])
+    assert list(menu)[-1] == "Others" and {"/tryon", "/camps", "/petty"} <= set(menu["Others"])
+    assert "/sync" in menu["Admin"]
     assert not {"/lab/jobs", "/warranty", "/promotions", "/crm/recalls"} & set(menu["Others"])
     cashier = {s["title"]: [i["path"] for i in s["items"]] for s in SIDEBAR["cashier"]}
     assert cashier["Others"] == ["/tryon", "/try3d"] and "/orders/new" in cashier["Billing"]

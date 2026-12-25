@@ -13,7 +13,6 @@ from ..models import (Customer, MessageLog, Product, Quotation, QuotationLine, S
 from ..services import customers as cust_svc
 from ..services import notices as notices_svc
 from ..services import discounts
-from ..services.accounting import current_shift
 from ..services import orders as order_svc
 from ..services import sales as sales_svc
 from ..services import tax_categories, special_orders
@@ -66,9 +65,11 @@ def _doc_workbook(title: str, doc, lines, cust) -> "object":
     ws.append(["", "", "", "", "TOTAL", round(doc.total or 0, 2)])
     for col, w in zip("ABCDEF", [5, 46, 8, 12, 8, 13]):
         ws.column_dimensions[col].width = w
-    if getattr(doc, "note", ""):
-        ws.append([])
-        ws.append(["Note:", doc.note])
+    for label, text in (("Salesman:", getattr(doc, "seller_name", "")), ("Billed by:", getattr(doc, "billed_by", "")),
+                        ("Remarks:", getattr(doc, "remarks", "")), ("Note:", getattr(doc, "note", ""))):
+        if text:
+            ws.append([])
+            ws.append([label, text])
     wb.save(buf)
     buf.seek(0)
     return buf
@@ -84,19 +85,17 @@ def _xlsx_response(buf, filename: str):
 @router.get("/orders/{order_id}/print")
 def order_print(order_id: int, request: Request, user=Depends(auth.require_user),
                 db: Session = Depends(get_main_session)):
+    """The order as a bill: the customer's copy and the shop's work order."""
+    from ..models import Patient, Staff
+    from ..services import bill_print
     order = db.get(SalesOrder, order_id)
     if not order:
         raise HTTPException(404)
-    lines = db.execute(select(SalesOrderLine).where(
-        SalesOrderLine.order_id == order_id)).scalars().all()
-    cust = db.get(Customer, order.customer_id) if order.customer_id else None
-    from ..models import Patient, Staff
     return render(request, "order_print.html", {
+        "user": user, "order": order, **bill_print.order_bill(db, order),
         "patient": db.get(Patient, order.patient_id) if order.patient_id else None,
-        "seller": db.get(Staff, order.seller_id) if order.seller_id else None,
+        "seller": _seller_name(db, order),
         "consultant": db.get(Staff, order.consultant_id) if order.consultant_id else None,
-        "user": user, "order": order, "lines": lines, "cust": cust,
-        "shop": db.get(Shop, order.shop_id),
         "page_title": f"Print {order.number}"})
 
 
@@ -157,6 +156,7 @@ def orders_list(request: Request, user=Depends(auth.require_user),
                   {"user": user, "rows": rows, "custs": custs, "totals": totals,
                    "shops": {s.id: s for s in db.execute(select(Shop)).scalars()},
                    "adv_by_order": adv_by_order,
+                   "details_todo": order_svc.details_to_fill(db, [o.id for o in rows]),
                    "f_status": status, "f_customer": customer_id,
                    "f_q": q, "f_paid": paid,
                    "page_title": "Sales Orders"})
@@ -197,44 +197,73 @@ def order_new(request: Request, user=Depends(auth.require_user),
                        rx_patient=rx_patient)
 
 
+def _line_products(db: Session, ids, shop_id: int, order_id: int | None = None) -> dict:
+    """What the bill needs of the products already on it (an edited order, a
+    quotation): the rest is found by the search box as the bill is made."""
+    from ..services.barcodes import code_for
+    from ..services.common import free_stock
+    look = tax_categories.Lookup(db)
+    ids = {int(i) for i in ids if i}
+    qty = free_stock(db, shop_id, except_order=order_id) if ids else {}
+    out = {}
+    for p in db.execute(select(Product).where(Product.id.in_(ids))).scalars() if ids else ():
+        cat = look.category(p)
+        out[p.id] = {"id": p.id, "name": p.name, "kind": p.kind,
+                     "price": round(p.price or 0.0, 2), "tax": p.tax_rate or 0.0,
+                     "brand": p.brand.name if p.brand else "", "model": p.model or "",
+                     "colour": p.colour or "", "size": p.size or "",
+                     "barcode": "" if (p.sku or "").startswith("SO-") else code_for(None, p),
+                     "cat": cat.id if cat else 0, "power": look.has_power(p),
+                     "stock": None if p.kind == "service" else round(qty.get(p.id, 0.0), 2),
+                     "offer": round(max((p.price or 0.0) - discounts.promo_off(db, p, shop_id), 0.0), 2)}
+    return out
+
+
+def _seller_name(db: Session, doc) -> str:
+    """The salesman's name as typed on the order, else the staff member picked."""
+    if doc is None:
+        return ""
+    from ..models import Staff
+    st = db.get(Staff, doc.seller_id) if doc.seller_id else None
+    return getattr(doc, "seller_name", "") or (st.name if st else "")
+
+
+def _staff_names(db: Session) -> list[str]:
+    from ..models import Staff
+    return sorted(set(db.execute(select(Staff.name).where(Staff.active == True)).scalars()))  # noqa: E712
+
+
 def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, cust,
                 shop_id, rx_pick, rx_patient, edit_order=None):
-    """The order form, new or editing a saved order."""
-    from ..services.common import stock_by_shop
-    products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
-                          .order_by(Product.name)).scalars().all()
+    """The order form, new or editing a saved order: a bill. Items are found
+    by the search box under the last line, not sent with the page."""
     look = tax_categories.Lookup(db)
-    cat_of = {p.id: look.category(p) for p in products}
-    prods = [{"id": p.id, "name": p.name, "sku": p.sku, "kind": p.kind,
-              "price": round(p.price or 0.0, 2), "tax": p.tax_rate or 0.0,
-              "brand": p.brand.name if p.brand else "", "model": p.model or "",
-              "colour": p.colour or "", "size": p.size or "",
-              "barcode": p.barcode or "", "item": p.item_no or "",
-              "cat": cat_of[p.id].id if cat_of[p.id] else 0, "power": look.has_power(p),
-              "offer": round(max((p.price or 0.0) - discounts.promo_off(db, p, shop_id), 0.0), 2)}
-             for p in products]
+    prods = _line_products(db, [ln.get("product_id") for ln in prefill], shop_id,
+                           edit_order.id if edit_order else None)
+    from ..models import Brand
     fmt = lambda d: d.strftime("%Y-%m-%d") if d else ""  # noqa: E731
     return render(request, "order_new.html",
                   {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
+                   "brand_names": list(db.execute(select(Brand.name).where(Brand.active == True)  # noqa: E712
+                                                  .order_by(Brand.name)).scalars()),
+                   "paid_before": order_svc.order_money(db, edit_order)["paid"] if edit_order else 0,
                    # the item types a line can be: frame, sunglass, lens…
-                   "special_fields": {k: list(v.items()) for k, v in special_orders.FIELDS.items()},
-                   "numeric_fields": special_orders.NUMERIC,
                    "types": [{"id": c.id, "tax": look.tax(c), "name": c.name, "power": bool(c.has_power), "kind": c.kind}
                              for c in look.active if c.kind],
                    **sales_svc.sale_team(db),
-                   "seller_id": (edit_order or quote).seller_id if (edit_order or quote) else None,
+                   "staff_names": _staff_names(db),
+                   "seller_name": _seller_name(db, edit_order or quote),
+                   "billed_by": (edit_order.billed_by if edit_order else "") or user.full_name or user.username,
                    "consultant_id": edit_order.consultant_id if edit_order else None,
                    "disc_limit": discounts.limit_for(user),
                    "shops": shops, "shop_id": shop_id, "shop_form": "orderForm",
-                   "shop_nos": {s.id: s.barcode_no for s in shops if s.barcode_no},
-                   "all_shop_nos": sorted(n for n in db.execute(select(Shop.barcode_no)).scalars() if n),
-                   "stock": stock_by_shop(db, [s.id for s in shops]),
                    "cust": cust,
                    "cust_json": {"id": cust.id, "name": cust.name, "phone": cust.phone,
                                  "place": cust.place,
                                  "patients": cust_svc.patient_list(db, cust)} if cust else None,
                    "next_no": {s.id: order_svc.next_order_number(db, s.id) for s in shops},
                    "today": datetime.now().strftime("%Y-%m-%d"),
+                   "today_dmy": datetime.now().strftime("%d/%m/%Y"),
                    "rx_pick": rx_pick, "rx_patient": rx_patient,
                    "edit_order": edit_order,
                    "ord_date": fmt(edit_order.order_date) if edit_order else "",
@@ -306,16 +335,65 @@ async def order_update(order_id: int, request: Request, user=Depends(auth.requir
             db, order, lines=lines, user_id=user.id, customer_id=customer_id,
             expected_date=exp_dt, order_date=ord_dt, prescription_id=rx_id,
             patient_id=patient.id if patient else None, user=user,
-            seller_id=sales_svc.staff_pick(db, form.get("seller_id")),
+            **_people(db, form),
             consultant_id=sales_svc.staff_pick(db, form.get("consultant_id")),
             own_frame=bool(form.get("own_frame")), own_frame_details=form.get("own_frame_details", ""))
         from ..services import stock_requests as req_svc
         req_svc.request_for_order(db, order, user.id)
+        _take_payments(db, order, form, user)
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect(f"/orders/{order.id}")
+    return redirect(_after_save(db, order))
+
+
+def _people(db: Session, form) -> dict:
+    """Salesman, billed by and the note, as typed at the foot of the bill."""
+    out = {k: str(form[k]) for k in ("seller_name", "billed_by", "remarks") if k in form}
+    # a name on the staff list also counts for that person
+    out["seller_id"] = (sales_svc.staff_named(db, out["seller_name"]) if "seller_name" in out
+                        else sales_svc.staff_pick(db, form.get("seller_id")))
+    return out
+
+
+def _take_payments(db: Session, order: SalesOrder, form, user) -> None:
+    """Money taken on the bill itself: one amount per method (split payment)."""
+    raw = form.get("payments") or ""
+    if not raw:
+        return
+    try:
+        pays = json.loads(raw)
+    except json.JSONDecodeError:
+        raise ValueError("the payment could not be read: enter it again")
+    if not isinstance(pays, list):
+        raise ValueError("the payment could not be read: enter it again")
+    rows = []
+    for p in pays:
+        if not isinstance(p, dict):
+            raise ValueError("the payment could not be read: enter it again")
+        try:
+            amount = round(float(p.get("amount") or 0), 2)
+        except (TypeError, ValueError):
+            raise ValueError("enter the payment amounts as numbers")
+        if amount < 0:
+            raise ValueError("a payment cannot be below 0")
+        if amount > 0:
+            rows.append((str(p.get("method") or "cash"), amount))
+    if rows and not order.customer_id:
+        raise ValueError("enter the customer's name and phone to take a payment on the order")
+    if round(sum(a for _, a in rows), 2) > round(order.total or 0, 2) + 0.009:
+        raise ValueError(f"the payment is more than the bill ({order.total:.2f})")
+    for method, amount in rows:
+        order_svc.collect_on_order(db, order, amount=amount, method=method, user_id=user.id,
+                                   note=f"Paid on {order.number} ({method})")
+
+
+def _after_save(db: Session, order: SalesOrder) -> str:
+    """Open the order; on its details form when a special order line needs them."""
+    if order_svc.details_to_fill(db, [order.id]):
+        return f"/orders/{order.id}?details=1#special"
+    return f"/orders/{order.id}"
 
 
 @router.post("/orders/new")
@@ -369,18 +447,19 @@ async def order_create(request: Request, user=Depends(auth.require_user),
             note=form.get("note", ""),
             prescription_id=rx_id, lab_name=lab_name,
             order_date=ord_dt, patient_id=patient.id if patient else None, user=user,
-            seller_id=sales_svc.staff_pick(db, form.get("seller_id")),
+            **_people(db, form),
             consultant_id=sales_svc.staff_pick(db, form.get("consultant_id")),
             own_frame=bool(form.get("own_frame")), own_frame_details=form.get("own_frame_details", ""),
         )
         # whatever the shop cannot fill from its shelf goes to the head office
         from ..services import stock_requests as req_svc
         req_svc.request_for_order(db, order, user.id)
+        _take_payments(db, order, form, user)
     except ValueError as e:
         db.rollback()  # a rejected order must not leave a new customer behind
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect(f"/orders/{order.id}")
+    return redirect(_after_save(db, order))
 
 
 def _flow_context(db: Session, order: SalesOrder, lab_job) -> dict:
@@ -439,6 +518,55 @@ def _split_from(db: Session, order: SalesOrder):
     return db.execute(select(SalesOrder).where(SalesOrder.number == note[11:])).scalars().first()
 
 
+def _brand_names(db: Session) -> list[str]:
+    from ..models import Brand
+    return list(db.execute(select(Brand.name).where(Brand.active == True)  # noqa: E712
+                           .order_by(Brand.name)).scalars())
+
+
+def _specials(db: Session, order: SalesOrder, lines) -> list[dict]:
+    """The order's special order lines, with the details still to fill."""
+    from ..models import Prescription
+    rx = db.get(Prescription, order.prescription_id) if order.prescription_id else None
+    out = []
+    for n, l in enumerate(sorted(lines, key=lambda l: l.id), 1):
+        if not l.special_details:
+            continue
+        d = special_orders.details_of(l.special_details)
+        missing = special_orders.missing(d) if d.get("incomplete") else []
+        if d.get("incomplete") and d.get("kind") == "lens" and not d.get("ipd"):
+            d["ipd"] = l.rx_pd or (f"{rx.pd:g}" if rx is not None and rx.pd else "")
+        fields = special_orders.FIELDS.get(d.get("kind"), {})
+        out.append({
+            "line": l, "n": n, "brand": d.get("brand") or l.brand or "",
+            "fields": [(k, label, d.get(k) or "", k in special_orders.NUMERIC)
+                       for k, label in fields.items() if k != "name"],
+            "notes": d.get("notes") or "",
+            "missing": missing,
+            "locked": order.status == "cancelled" and "the order is cancelled"
+            or order_svc.special_locked(db, l),
+            "summary": special_orders.summary(l.special_details),
+        })
+    return out
+
+
+@router.post("/orders/{order_id}/lines/{line_id}/special")
+async def order_special_save(order_id: int, line_id: int, request: Request,
+                             user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
+    """The special order details, filled after billing."""
+    order = _order_to_change(db, user, order_id)
+    form = await request.form()
+    try:
+        order_svc.complete_special(db, order, line_id, {k: str(v) for k, v in form.items()})
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()
+    left = any(s["missing"] for s in _specials(db, order, db.execute(select(SalesOrderLine).where(
+        SalesOrderLine.order_id == order.id)).scalars().all()))
+    return redirect(f"/orders/{order.id}" + ("?details=1#special" if left else "#special"))
+
+
 @router.get("/orders/{order_id}")
 def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                db: Session = Depends(get_main_session), receipt: int = 0):
@@ -484,7 +612,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
         sup = db.get(Supplier, po.supplier_id)
         po_links.append({
             "po": po,
-            "supplier": sup.name if sup else f"#{po.supplier_id}",
+            "supplier": sup.name if sup else ("head office picks" if not po.supplier_id else f"#{po.supplier_id}"),
             "qty": sum(float(p.qty) for p in pls),
             "received": sum(float(p.received_qty or 0) for p in pls),
         })
@@ -497,21 +625,24 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     from ..services import stock_requests as req_svc
     from ..services.barcodes import lens_codes_of
     lens = lens_codes_of(db, order_id=order.id)
+    specials = _specials(db, order, lines)
     return render(request, "order_view.html",
                   {"special_summary": special_orders.summary, "user": user, "order": order, "lines": lines, "cust": cust,
+                   "specials": specials, "specials_todo": [s for s in specials if s["missing"]],
+                   "brand_names": _brand_names(db) if specials else [],
+                   "details_open": bool(request.query_params.get("details")),
                    "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                    "shop": db.get(Shop, order.shop_id),
                    "deliveries": deliveries, "quote": quote,
                    "just_paid": next((a for a in advances if a.id == receipt), None),
                    "money": money, "payments": payments, "in_shop": in_shop,
                    "pay_methods": order_svc.COLLECT_METHODS,
-                   "till": current_shift(db, order.shop_id),
                    "po_links": po_links, "shorts": shorts,
                    "promised": procurement.promised_date(db, order),
                    "can_procure": _auth.has_perm(user, "purchasing"),
                    "rx": rx, "rx_text": order_svc.rx_summary(rx),
                    "patient": patient,
-                   "seller": db.get(Staff, order.seller_id) if order.seller_id else None,
+                   "seller": _seller_name(db, order),
                    "consultant": db.get(Staff, order.consultant_id) if order.consultant_id else None,
                    "hold": discounts.hold_reason(order),
                    "hold_pct": discounts.order_pct(db, order) if order.disc_state else 0,
@@ -680,7 +811,8 @@ def order_convert(qid: int, user=Depends(auth.require_user),
         order = order_svc.create_sales_order(
             db, shop_id=q.shop_id, customer_id=q.customer_id, lines=lines,
             user_id=user.id, quotation_id=q.id, discount=q.discount,
-            note=q.note, seller_id=q.seller_id, user=user)
+            note=q.note, seller_id=q.seller_id, user=user,
+            billed_by=user.full_name or user.username)
     except ValueError as e:
         raise HTTPException(409, str(e))
     q.order_id = order.id

@@ -20,7 +20,7 @@
       <div class="muted small">Taken from the shop name, so the next orders read {{ prefix }}-00001, {{ prefix }}-00002… Orders already made keep their IDs.</div></div>
     <div class="field"><label>Barcode shop number</label>
       <input class="mono" value="{{ shop.barcode_no }}" readonly style="max-width:80px" title="Fixed: labels already printed carry it">
-      <div class="muted small">Every barcode printed in this shop starts with {{ shop.barcode_no or '…' }}, e.g. {{ shop.barcode_no }}100578.</div></div>
+      <div class="muted small">Custom lenses ordered in this shop get codes that start with it, e.g. {{ shop.barcode_no or '01' }}00001. Stock barcodes are the same in every shop.</div></div>
     <div class="field"><label for="sAddr">Address / place</label>
       <input id="sAddr" name="address" maxlength="200" value="{{ shop.address or '' }}" placeholder="Building, road, town, PIN"></div>
     <div class="form-row">

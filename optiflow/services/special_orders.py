@@ -1,4 +1,10 @@
-"""A special order has line-specific instructions and, if needed, its own stock identity."""
+"""A special order has line-specific instructions and, if needed, its own stock identity.
+
+On the bill only what billing needs is asked: the category, the particulars
+(name), the brand, the eye and power of a lens, the rate. The rest (index,
+coating, fitting sizes...) is filled on the order page right after saving
+(complete); until then the line is marked incomplete and head office cannot
+send it to a supplier."""
 import json
 import math
 
@@ -19,13 +25,44 @@ FIELDS = {
 NUMERIC = [*MEASUREMENTS, "index", "curve", "diameter"]
 
 
-def summary(raw):
+def summary(raw, brand: bool = True):
+    """The details in one line. The name is left out: it is the line's own description.
+    The order page shows the brand on its own, so it passes brand=False."""
     if not raw:
         return ""
     details = json.loads(raw)
-    fields = FIELDS[details["kind"]]
-    return " · ".join(f"{label.split(' (')[0]} {details[k]}{' mm' if k in MEASUREMENTS or k in ('curve', 'diameter') else ''}"
-                      for k, label in {**fields, "notes": "Notes"}.items() if details.get(k))
+    fields = {**({"brand": "Brand"} if brand else {}), **FIELDS[details["kind"]]}
+    text = " · ".join(f"{label.split(' (')[0]} {details[k]}{' mm' if k in MEASUREMENTS or k in ('curve', 'diameter') else ''}"
+                      for k, label in {**fields, "notes": "Notes"}.items() if k != "name" and details.get(k))
+    if details.get("incomplete"):
+        text = (text + " · " if text else "") + "details to come"
+    return text
+
+
+def details_of(raw) -> dict:
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+
+
+def incomplete(raw) -> bool:
+    """A line billed without its full special order details yet."""
+    return bool(details_of(raw).get("incomplete"))
+
+
+def missing(details: dict) -> list[str]:
+    """The details still to fill (labels), the name aside: it is on the bill."""
+    fields = FIELDS.get(details.get("kind"), {})
+    return [label for key, label in fields.items()
+            if key != "name" and not str(details.get(key) or "").strip()]
+
+
+def _check(key, label, val):
+    if len(val) > (500 if key == "notes" else 160):
+        raise ValueError(f"{label} is too long")
+    if val and key in NUMERIC and number(val, label) <= 0:
+        raise ValueError(f"{label} must be positive")
 
 
 def number(value, label):
@@ -47,19 +84,23 @@ def prepare(session, look, ln, product, remake, previous=None):
     cat = look.category(product) if product else look.by_id.get(data["category"])
     if not cat or not cat.active or cat.kind not in FIELDS:
         raise ValueError("Choose a category for the special order")
-    tax = product.tax_rate if product else look.tax(cat)
+    default = product.tax_rate if product else look.tax(cat)
+    tax = default if ln.get("tax_rate") in (None, "") else number(ln["tax_rate"], "GST rate")
     if tax is None:
         raise ValueError(f"Configure GST for {cat.name} before adding a special order")
     details = dict(category=cat.id, kind=cat.kind)
+    # the bill asks only for the particulars; the rest may come after billing
     for key, label in {**FIELDS[cat.kind], "notes": "Notes"}.items():
         val = str(data.get(key) if data.get(key) is not None else "").strip()
-        if not val and key != "notes":
-            raise ValueError(f"Enter {label}")
-        if len(val) > (500 if key == "notes" else 160):
-            raise ValueError(f"{label} is too long")
-        if key in NUMERIC and number(val, label) <= 0:
-            raise ValueError(f"{label} must be positive")
+        if key == "name" and not val:
+            raise ValueError("Enter the particulars of the special order (what it is)")
+        _check(key, label, val)
         details[key] = val
+    brand = str(ln.get("brand") or data.get("brand") or "").strip()[:60]
+    if brand:
+        details["brand"] = brand
+    if missing(details):
+        details["incomplete"] = True
     if cat.has_power and cat.kind in ("lens", "contact_lens"):
         if ln.get("rx_eye") not in ("od", "os", "ou"):
             raise ValueError("Choose right, left or both eyes for the lens")
@@ -74,7 +115,7 @@ def prepare(session, look, ln, product, remake, previous=None):
     price = round(number(ln.get("unit_price"), "rate"), 2)
     if price <= 0 and not remake:
         raise ValueError("Enter a positive rate including GST")
-    if cat.kind == "lens":
+    if cat.kind == "lens" and details.get("ipd"):
         ln = dict(ln, rx_pd=details["ipd"])
     if not product and previous and isinstance(data.get("original"), int):
         old = previous.pop(data["original"], None)
@@ -86,12 +127,38 @@ def prepare(session, look, ln, product, remake, previous=None):
         key = uid()
         product = Product(uuid=key, sku="SO-" + key, active=False, min_level=0,
                           name=details["name"], category_id=cat.id, kind=cat.kind,
-                          price=price, tax_rate=tax, tax_rate_id=cat.tax_rate_id)
+                          price=price, tax_rate=tax,
+                          tax_rate_id=cat.tax_rate_id if tax == default else None)
         session.add(product)
         session.flush()
     details["custom"] = not product.active and product.sku == "SO-" + product.uuid
     if details["custom"]:
         details["original"] = product.id
     return dict(ln, product_id=product.id, description=details["name"], unit_price=price,
-                incl_tax=True, tax_rate=tax, force_order=cat.kind != "service",
+                incl_tax=True, tax_rate=tax, force_order=cat.kind != "service", brand=brand,
                 special_details=json.dumps(details, ensure_ascii=False)), product
+
+
+def complete(details: dict, data: dict) -> dict:
+    """The special order details filled after billing: every field the kind
+    has (notes aside) is needed now. Returns the new details."""
+    fields = FIELDS.get(details.get("kind"))
+    if not fields:
+        raise ValueError("This line has no special order details")
+    out = dict(details)
+    for key, label in {**fields, "notes": "Notes"}.items():
+        if key == "name":
+            continue
+        val = str(data.get(key) if data.get(key) is not None else details.get(key) or "").strip()
+        if not val and key != "notes":
+            raise ValueError(f"Enter {label}")
+        _check(key, label, val)
+        out[key] = val
+    if "brand" in data:
+        brand = str(data.get("brand") or "").strip()[:60]
+        if brand:
+            out["brand"] = brand
+        else:
+            out.pop("brand", None)
+    out.pop("incomplete", None)
+    return out
