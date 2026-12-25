@@ -22,7 +22,7 @@ from html import escape
 
 from .labels import PT_MM, encode, svg, values_of
 
-PAD_X, PAD_Y = 1.2, 0.4         # kept clear at the edges of each half, mm
+PAD_X, PAD_Y = 1.2, 0.8         # kept clear at the edges of each half, mm
 ROLL_GAP = 3.0                  # between two stickers on the roll, mm
 TAIL_H = 1.8
 QUIET = 10                      # blank modules Code 128 wants on each side
@@ -260,6 +260,8 @@ def print_html(items: list[tuple], s: dict, *, auto_print: bool = False, title: 
            f"@media print{{.page{{height:min({page_h:g}mm,100vh)}}}}"
            "@media screen{body{background:#e9e6e0;padding:6mm}.page{background:#fff;margin:0 auto 3mm}}"
            "</style></head><body>"]
+    # The roll preview is relative to the sticker. The driver uses the printhead origin.
+    s = dict(s, offset_x=s["offset_x"] + s.get("tag_origin", 0.0))
     for tag, copies in items:
         out += [f"<div class='page'><div class='tag'>{_printed(tag, s)}</div></div>"] * max(0, int(copies))
     out.append(_FIT)

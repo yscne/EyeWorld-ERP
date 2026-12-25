@@ -157,6 +157,17 @@ def test_a_tag_can_be_turned_for_printers_that_turn_the_page():
         assert "rotate(" not in tags.preview_html([(tag, 1)], s)
 
 
+def test_tag_printer_correction_keeps_the_roll_preview_and_manual_offsets():
+    tag, s = _tag({"offset_x": 0.5})
+    items = [(tag, 1)]
+    assert "class='ink' style='left:11.50mm" in tags.print_html(items, s)
+    assert "class='ink' style='left:0.50mm" in tags.preview_html(items, s)
+    assert s["offset_x"] == 0.5
+    for settings in ({"tag_origin": "0"}, {"tag_side": "left"}, {"tag_w": 90}):
+        assert labels.clean(settings)["tag_origin"] == 0
+    assert labels.clean({"tag_tail": 8, "tag_origin": 11})["tag_origin"] == 8
+
+
 def test_tag_bars_are_whole_printer_dots_and_fit_the_front():
     for value in ("01000002", "FRA-101"):
         tag, s = _tag(value=value)

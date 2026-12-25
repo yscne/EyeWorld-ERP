@@ -142,7 +142,7 @@ PRESETS = {  # standard A4 label sheets
 
 # the sticker of a label printer (services/tags.py): the shops' 85 x 12.2 mm optical roll
 TAG_DEFAULTS = {
-    "tag_w": 85.0, "tag_h": 12.2, "tag_tail": 31.0, "tag_text": 7.0, "tag_side": "right", "tag_dpi": 203, "tag_turn": 0,
+    "tag_origin": 11.0, "tag_w": 85.0, "tag_h": 12.2, "tag_tail": 31.0, "tag_text": 7.0, "tag_side": "right", "tag_dpi": 203, "tag_turn": 0,
     "tag_front": ["shop_name", "product_type", "vendor", "price"],
     "tag_back": ["brand", "product_code", "subcategory", "model", "colour", "product_name"],
 }
@@ -156,7 +156,7 @@ DEFAULTS = {
 _LIMITS = {"bar_height": (3, 60), "bar_width": (0.15, 1.0), "text_size": (5, 16), "cols": (1, 10),
            "rows": (1, 40), "label_w": (15, 200), "label_h": (8, 280), "gap_x": (0, 20), "gap_y": (0, 20),
            "offset_x": (-10, 10), "offset_y": (-10, 10),
-           "tag_w": (40, 110), "tag_h": (8, 50), "tag_tail": (0, 70), "tag_text": (5, 12)}
+           "tag_origin": (0, 30), "tag_w": (40, 110), "tag_h": (8, 50), "tag_tail": (0, 70), "tag_text": (5, 12)}
 
 
 def clean(raw: dict) -> dict:
@@ -190,6 +190,12 @@ def clean(raw: dict) -> dict:
     from .tags import KEYS
     out["tag_tail"] = min(out["tag_tail"], out["tag_w"] - 30)      # leave two halves to print on
     out["tag_side"] = "left" if get("tag_side") == "left" else "right"
+    # The centred roll starts inboard of the printhead. Only assume this
+    # offset for the standard right-tail roll and never shift past the page.
+    if out["tag_side"] == "left" or ("tag_origin" not in raw and
+            (out["tag_w"], out["tag_h"], out["tag_tail"]) != (85, 12.2, 31)):
+        out["tag_origin"] = 0.0
+    out["tag_origin"] = min(out["tag_origin"], out["tag_tail"])
     out["tag_dpi"] = 300 if str(get("tag_dpi")) == "300" else 203
     out["tag_turn"] = int(get("tag_turn")) if str(get("tag_turn")) in ("90", "180", "270") else 0
     for side in ("tag_front", "tag_back"):

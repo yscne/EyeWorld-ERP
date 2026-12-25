@@ -163,6 +163,8 @@
           <li>Print one test tag and pick the new size under Paper size in the print window.</li>
         </ol>
         Still sideways or upside down? Change <b>Turn the print</b> in the label settings.</details>
+      Use gap sensing with the sensor under the wide part of the sticker. If a print crosses two stickers, calibrate the gap sensor before printing more.<br>
+      {% if s.tag_side == 'right' %}Printer correction <b>{{ '%g' % s.tag_origin }} mm right</b>. Set it to 0 in Label Settings if the driver already centres the roll.<br>{% endif %}
       Tail on the {{ s.tag_side }} of the sticker. <a href="/inventory/labels/settings?shop={{ shop_id }}">Change size, tail side or what prints</a>
     </div>
     <div class="lp-info" id="lpInfo">
