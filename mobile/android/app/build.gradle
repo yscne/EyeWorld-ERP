@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+
+// The internet address of the customer app, ending in /app/ (see CUSTOMER-APP.md).
+def appUrl = (findProperty('appUrl') ?: '').toString()
+def releasing = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+if (releasing && !(appUrl ==~ 'https://[^/]+/app/')) {
+    throw new GradleException('Give the address of the app: -PappUrl=https://your-address/app/')
+}
+
+// The key that signs the app for the Play Store. It is never in the repository.
+def keyFile = rootProject.file('keystore.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace = 'com.silvaneyeoptics.app'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'com.silvaneyeoptics.app'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+    }
+    buildFeatures { buildConfig = true }
+    signingConfigs {
+        if (keyFile.exists()) {
+            shop {
+                storeFile = rootProject.file(key.storeFile)
+                storePassword = key.storePassword
+                keyAlias = key.keyAlias
+                keyPassword = key.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        debug { buildConfigField 'String', 'APP_URL', "\"${appUrl ?: 'http://10.0.2.2:8001/app/'}\"" }
+        release {
+            buildConfigField 'String', 'APP_URL', "\"${appUrl}\""
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (keyFile.exists()) signingConfig = signingConfigs.shop
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}

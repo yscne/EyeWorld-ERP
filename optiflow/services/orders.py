@@ -165,20 +165,28 @@ def rx_summary(rx) -> str:
     return "  ".join(p for p in parts if p)[:160]
 
 
+def rx_line(ln) -> str:
+    """The power on one order line, e.g. '-2.00 / -0.50 x 175 ADD +1.00'; '' when it has none."""
+    if ln.rx_sph is None and ln.rx_cyl is None:
+        return ""
+    b = _rx_num(ln.rx_sph) or "PL"
+    if ln.rx_cyl:
+        b += f" / {_rx_num(ln.rx_cyl)}" + (f" x {int(ln.rx_axis)}" if ln.rx_axis is not None else "")
+    if ln.rx_add:
+        b += f" ADD {_rx_num(ln.rx_add)}"
+    return b
+
+
 def _lines_rx_summary(session: Session, order: SalesOrder) -> str:
     """Rx typed on the order's lens lines, when no prescription is attached."""
     bits = []
     for ln in session.execute(select(SalesOrderLine).where(
             SalesOrderLine.order_id == order.id).order_by(SalesOrderLine.id)).scalars():
-        if ln.rx_sph is None and ln.rx_cyl is None:
+        power = rx_line(ln)
+        if not power:
             continue
         tag = {"od": "R", "os": "L", "ou": "R+L"}.get((ln.rx_eye or "").lower(), ln.rx_eye.upper() or "?")
-        b = f"{tag} {_rx_num(ln.rx_sph) or 'PL'}"
-        if ln.rx_cyl:
-            b += f" / {_rx_num(ln.rx_cyl)}" + (f" x {int(ln.rx_axis)}" if ln.rx_axis is not None else "")
-        if ln.rx_add:
-            b += f" ADD {_rx_num(ln.rx_add)}"
-        bits.append(b)
+        bits.append(f"{tag} {power}")
     return "  ".join(bits)[:160]
 
 
@@ -343,8 +351,10 @@ def create_sales_order(
     seller_id: int | None = None, consultant_id: int | None = None, user=None,
     own_frame: bool = False, own_frame_details: str = "",
     remake_of: SalesOrder | None = None, remake_type: str = "", remake_reason: str = "",
+    number: str = "", app_account_id: int | None = None,
 ) -> SalesOrder:
-    """user: when given, their discount limit applies; an order above it is
+    """number, app_account_id: an order placed in the customer app, which has its own numbers.
+    user: when given, their discount limit applies; an order above it is
     saved but held until the discount is approved.
     lab_name: when given, a lab job is made for the order (needs a customer).
     own_frame: the customer brought their own frame for the lenses; it is no
@@ -362,7 +372,8 @@ def create_sales_order(
         raise ValueError("the order date cannot be in the future")
     with txn() as t:
         order = SalesOrder(
-            number=next_order_number(session, shop_id), patient_id=patient_id,
+            number=number or next_order_number(session, shop_id), patient_id=patient_id,
+            app_account_id=app_account_id,
             shop_id=shop_id, customer_id=customer_id, quotation_id=quotation_id,
             prescription_id=prescription_id or None, expected_date=expected_date, discount=round(discount, 2),
             seller_id=seller_id, consultant_id=consultant_id,
@@ -872,6 +883,7 @@ def split_order(session: Session, order: SalesOrder, moves: dict[int, float],
             consultant_id=order.consultant_id, disc_state=order.disc_state,
             disc_ok_pct=order.disc_ok_pct, expected_date=order.expected_date,
             order_date=order.order_date, note=f"Split from {order.number}"[:300],
+            app_account_id=order.app_account_id, app_confirmed_at=order.app_confirmed_at,
             created_by=user_id, status="open")
         session.add(new)
         session.flush()

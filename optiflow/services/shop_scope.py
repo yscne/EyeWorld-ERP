@@ -75,6 +75,8 @@ def _rules(tables: dict[str, set[str]]) -> dict[str, str]:
         "quality_checks": f"({_ORDER_LINE} OR {_in('lab_jobs', 'lab_job_id', _LAB)} OR {_in('grns', 'grn_id', OWN)}"
                           f" OR {_in('stock_requests', 'stock_request_id', _REQUEST)}"
                           f" OR {_in('transfers', 'transfer_id', _TRANSFER)})",
+        # a customer's app account shows wherever the customer does
+        "app_accounts": _in("customers", "customer_id", cust), "app_rx_photos": _ORDER_LINE,
         "payables": f"({_in('grns', 'grn_id', OWN)} OR {_in('purchase_invoices', 'invoice_id', OWN)})",
         "journal_lines": f"({OWN} OR (shop_id IS NULL AND {_in('journal_entries', 'entry_id', OWN)}))",
         "opening_balances": "0",       # the whole company's

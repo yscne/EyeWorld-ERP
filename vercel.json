@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node scripts/build_vercel.mjs",
+  "outputDirectory": "dist/vercel",
+  "ignoreCommand": "[ \"$VERCEL_ENV\" != production ]",
+  "routes": [
+    { "src": "^/(app)?$", "status": 307, "headers": { "Location": "/app/" } },
+    {
+      "src": "^/app/(api|photo)/(.*)$",
+      "dest": "${ERP_URL}/$1/$2",
+      "env": ["ERP_URL"],
+      "transforms": [
+        { "type": "request.headers", "op": "set", "target": { "key": "x-app-key" }, "args": "$ERP_KEY", "env": ["ERP_KEY"] }
+      ]
+    }
+  ],
+  "headers": [
+    {
+      "source": "/app/api/(.*)",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    },
+    {
+      "source": "/app/((?!api/|photo/).*)",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }
+  ]
+}

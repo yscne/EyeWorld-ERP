@@ -156,6 +156,7 @@ class RateLimiter:
 login_limiter = RateLimiter(window_seconds=60, max_events=20,
                             lockout_seconds=300, lockout_after=5)
 api_limiter = RateLimiter(window_seconds=60, max_events=240)
+app_limiter = RateLimiter(window_seconds=60, max_events=1200)     # the customer app
 
 # Test harness hook: hammering /login across many TestClients in one pytest run
 # trips the 20-events/60s window and makes fixtures flaky. OPTIFLOW_TEST_MODE
@@ -165,9 +166,17 @@ if os.environ.get("OPTIFLOW_TEST_MODE") == "1":  # pragma: no cover
                                 lockout_seconds=300, lockout_after=5)
     # the page-QA sweep alone issues ~250 requests in a few seconds
     api_limiter = RateLimiter(window_seconds=3600, max_events=100000)
+    app_limiter = RateLimiter(window_seconds=3600, max_events=100000)
+
+
+def _visitor(request) -> str:
+    """The customer's address as named by the app's own host, once that proved itself (main.py)."""
+    return getattr(request, "scope", {}).get("of_visitor", "")
 
 
 def client_ip(request) -> str:
+    if _visitor(request):
+        return _visitor(request)
     peer = request.client.host if request.client else "?"
     if peer in ("127.0.0.1", "::1") or os.environ.get("OPTIFLOW_TRUST_PROXY") == "1":
         cf_ip = request.headers.get("cf-connecting-ip", "").strip()
@@ -177,6 +186,18 @@ def client_ip(request) -> str:
         if fwd:
             return fwd.split(",")[0].strip()
     return peer
+
+
+def from_internet(request) -> bool:
+    """The request came through the customer app's public address, which must
+    never open the ERP: Tailscale marks what its Funnel lets in, and any other
+    public address is named in config.yaml (customer_app.public_host)."""
+    if request.headers.get("tailscale-funnel-request"):
+        return True
+    from .config import load_config
+    host = str((load_config().get("customer_app") or {}).get("public_host") or "").strip().lower()
+    asked = {request.headers.get(h, "").split(",")[0].strip().lower().split(":")[0] for h in ("host", "x-forwarded-host")}
+    return bool(host) and host in asked
 
 
 # ------------------------------------------------------------------ headers
@@ -253,6 +274,9 @@ def origin_ok(request) -> bool:
     default/absent ports may match the bare host."""
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return True
+    if _visitor(request):
+        # the customer app's host has another name than this computer, so the browser says if it is one site
+        return request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
     origin = request.headers.get("origin")
     if not origin:
         return True  # same-origin form posts / non-browser clients

@@ -961,7 +961,7 @@ def duplicates_page(request: Request, user=Depends(auth.require_user),
 async def customers_merge(request: Request, user=Depends(auth.require_user),
                           db: Session = Depends(get_main_session)):
     """Merge source customer into target; re-point history."""
-    from ..models import (CampLead, Customer, CustomerAdvance, EyeExam, LabJob,
+    from ..models import (AppAccount, CampLead, Customer, CustomerAdvance, EyeExam, LabJob,
                           MessageLog, Patient, Prescription, Quotation, Referral, Sale, SalesOrder, Visit)
     form = await request.form()
     keep_id = int(form.get("keep_id", 0) or 0)
@@ -980,7 +980,8 @@ async def customers_merge(request: Request, user=Depends(auth.require_user),
                        (CustomerAdvance, CustomerAdvance.customer_id),
                        (MessageLog, MessageLog.customer_id),
                        (Referral, Referral.referrer_id),
-                       (CampLead, CampLead.customer_id)]:
+                       (CampLead, CampLead.customer_id),
+                       (AppAccount, AppAccount.customer_id)]:
         try:
             rows = db.execute(select(model).where(col == drop_id)).scalars().all()
             for r in rows:
