@@ -166,3 +166,7 @@ update it the same day.
 - **Problems listed on the Sync page:** "Changes that could not be applied" lists any change that
   failed, for example the same thing changed on two computers at once. The rest of the data is not
   affected.
+
+## Legacy standalone OptiFlow.exe installations only
+
+Place windows/register-startup.bat and windows/register-startup.ps1 beside OptiFlow.exe and run the batch file as administrator to register the Windows startup task. Skip this for the desktop app installer.
