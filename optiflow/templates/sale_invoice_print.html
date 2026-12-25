@@ -5,6 +5,7 @@
   <a class="btn secondary" href="/pos/receipt/{{ sale.id }}">🧾 POS Receipt</a>
   {% if sale.order_id %}<a class="btn secondary" href="/orders/{{ sale.order_id }}">← Sales order</a>{% endif %}
 </div>
+<p class="muted small no-print">Prints on A5. In the print window choose paper <b>A5</b>, scale <b>100%</b>.</p>
 {% if shop and not shop.gstin %}<div class="alert error no-print">{{ shop.name }} has no GSTIN yet, so this prints as a plain invoice, not a GST tax invoice.{% if user.role == 'admin' %} <a href="/tax-categories#gstin">Add the GSTIN</a>{% endif %}</div>{% endif %}
 {% set bill_title = 'CREDIT NOTE' if sale.ref_sale_id else ('TAX INVOICE' if shop and shop.gstin else 'INVOICE') %}
 {% set show_gstin = true %}

@@ -88,7 +88,7 @@
 
 <div class="actions rcpt-tools">
   <button class="btn" onclick="window.print()">Print</button>
-  <a class="btn secondary" href="/pos/invoice/{{ sale.id }}">⎙ Tax Invoice (A4)</a>
+  <a class="btn secondary" href="/pos/invoice/{{ sale.id }}">⎙ Tax Invoice (A5)</a>
   <a class="btn secondary" href="/pos">New sale</a>
   {% if sale.status == 'completed' and sale.ref_sale_id == None and may_use_shop(user, sale.shop_id) %}
   <form method="post" action="/pos/refund/{{ sale.id }}" data-confirm="Refund this sale fully? The stock goes back on the shelf and the money goes back the way it was paid.">

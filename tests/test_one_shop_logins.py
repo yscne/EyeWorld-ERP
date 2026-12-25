@@ -213,3 +213,13 @@ def test_logins_are_made_for_one_shop():
     admin.post(f"/users/{uid}/shop", data={"shop_id": "3"})
     with _db() as db:
         assert db.get(User, uid).shop_id == 3
+
+
+def test_the_next_bill_number_counts_every_shops_bills(theirs):
+    import re
+    from optiflow.services.common import next_number
+    with _db() as db:
+        due = next_number(db, Sale, "HQ", tag=False)
+        assert db.get(Sale, theirs["credit_sale"]).number < due
+    with _tied_to(2) as client:
+        assert re.search(r'id="posBillNo">([^<]+)<', client.get("/pos").text).group(1) == due

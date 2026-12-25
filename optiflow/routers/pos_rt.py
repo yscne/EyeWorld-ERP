@@ -310,7 +310,7 @@ def _printed_code(db: Session, sale: Sale, shop, p: Product | None) -> str:
 
 @router.get("/pos/invoice/{sale_id}")
 def tax_invoice(sale_id: int, request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
-    """Doc-style A4 tax invoice: PARTICULARS/barcode, HSN, L-R/SPH/CYL/AXIS/+ADD
+    """Doc-style A5 tax invoice: PARTICULARS/barcode, HSN, L-R/SPH/CYL/AXIS/+ADD
     columns — mirrors the purchase invoice sheet for the sales side."""
     sale = db.get(Sale, sale_id)
     if not sale:

@@ -164,6 +164,7 @@ def test_order_prints_two_copies_with_gst_money_and_powers():
     o = _order(_post_order(client, shop_id="1", customer_id=str(cid), prescription_id=str(rx), lines=json.dumps(rows),
                            payments=json.dumps([{"method": "cash", "amount": 500}])))
     html = client.get(f"/orders/{o.id}/print").text
+    assert "@page { size: A5 portrait;" in html
     sheets = html.split('<section class="wo-sheet"')[1:]
     assert len(sheets) == 2 and "WORK ORDER CUSTOMER" in sheets[0] and "WORK ORDER CUSTOMER" not in sheets[1]
     code = _lines(o.id)[1].barcode
@@ -194,7 +195,9 @@ def test_tax_invoice_keeps_its_gst_parts():
     client.post(f"/orders/{o.id}/deliver", data={f"deliver_{line.id}": "1"})
     with _db() as db:
         sale = db.execute(select(Sale).where(Sale.order_id == o.id)).scalar_one()
-    s = _text(client.get(f"/pos/invoice/{sale.id}").text)
+    html = client.get(f"/pos/invoice/{sale.id}").text
+    assert "@page { size: A5 portrait;" in html
+    s = _text(html)
     for bit in ("Place of supply :", "HSN / SAC", "CGST", "Total tax", "Authorised signatory", sale.number, line.barcode,
                 "Taxable value : 1000.00", "RE SPH CYL AXIS DV -1.25", "LE SPH CYL AXIS DV -1.25"):
         assert bit in s, bit
