@@ -38,7 +38,9 @@ def customers(request: Request, user=Depends(auth.require_user), db: Session = D
         people.setdefault(p.customer_id, []).append(p)
     last_test = dict(db.execute(select(EyeExam.customer_id, func.max(EyeExam.exam_date))
                                 .where(EyeExam.customer_id.in_(ids)).group_by(EyeExam.customer_id)).all())
+    from ..services import customer_app
     return render(request, "customers.html", {
+        "in_app": customer_app.with_accounts(db, ids),
         "user": user, "rows": rows, "q": q, "people": people, "last_test": last_test, "total": total,
         "genders": cust_svc.GENDERS, "is_doctor": user.role == "doctor", "page_title": "All Patients"})
 
@@ -317,6 +319,8 @@ def customer_view(cid: int, request: Request, user=Depends(auth.require_user), d
                          .order_by(LoyaltyEntry.id.desc()).limit(20)).scalars().all()
     doc_names = {d.id: d.name for d in db.execute(select(Doctor)).scalars()}
     ins_names = {p.id: p.name for p in db.execute(select(InsuranceProvider)).scalars()}
+    from ..services import customer_app
+    app_acct = customer_app.account_of(db, cid)
     return render(request, "customer_view.html", {
         "user": user, "cust": cust, "rx": rx, "sales": sales,
         "exams": exams, "clrx": clrx,
@@ -326,6 +330,7 @@ def customer_view(cid: int, request: Request, user=Depends(auth.require_user), d
         "doc_names": doc_names, "ins_names": ins_names,
         "patients": cust_svc.patient_list(db, cust),
         "relations": cust_svc.RELATIONS, "genders": cust_svc.GENDERS,
+        "app_acct": app_acct, "app_code": customer_app.live_code(app_acct) if app_acct else "",
         **shop_context(request, db, user),
         "page_title": cust.name,
     })

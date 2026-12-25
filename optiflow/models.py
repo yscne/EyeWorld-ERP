@@ -125,6 +125,7 @@ class Product(Base):
     min_level: Mapped[float] = mapped_column(Float, default=2.0)   # reorder point per shop
     description: Mapped[str] = mapped_column(Text, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    in_app: Mapped[bool] = mapped_column(Boolean, default=True)    # shown in the customer app
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
@@ -470,6 +471,7 @@ class Appointment(Base):
     reminder_channel: Mapped[str] = mapped_column(String(20), default="sms")
     notes: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    app_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # booked in the customer app
 
 
 class LoyaltyEntry(Base):
@@ -1029,6 +1031,9 @@ class SalesOrder(Base):
     seller_name: Mapped[str] = mapped_column(String(80), default="")
     billed_by: Mapped[str] = mapped_column(String(80), default="")
     remarks: Mapped[str] = mapped_column(String(500), default="")   # the staff's note on the whole order; note holds system text
+    # ordered by the customer in the app: whose app account, and when the shop confirmed it
+    app_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    app_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class SalesOrderLine(Base):
@@ -2232,3 +2237,60 @@ class ParcelProblem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     closed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+# -------------------------------------------------------------- customer app
+class AppAccount(Base):
+    """A customer's sign-in for the customer app. It points at their customer
+    record, but until the shop gives them a code (confirmed_at) it shows only
+    what they did in the app: anyone can type somebody else's phone number."""
+    __tablename__ = "app_accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    customer_id: Mapped[int] = mapped_column(Integer, index=True)
+    shop_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # the shop they picked
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    phone_key: Mapped[str] = mapped_column(String(48), unique=True)   # its last 10 digits; one account each
+    password_hash: Mapped[str] = mapped_column(String(200), default="")
+    name: Mapped[str] = mapped_column(String(120), default="")
+    gender: Mapped[str] = mapped_column(String(10), default="")
+    place: Mapped[str] = mapped_column(String(80), default="")
+    email: Mapped[str] = mapped_column(String(120), default="")
+    birth_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    new_customer: Mapped[bool] = mapped_column(Boolean, default=False)   # signing up made the customer record
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    code: Mapped[str] = mapped_column(String(12), default="")            # from the shop, works once
+    code_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class AppSession(Base):
+    """A phone signed in to the customer app (main computer only)."""
+    __tablename__ = "app_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class AppRxPhoto(Base):
+    """A photo of a paper prescription sent with an app order. Kept as text so
+    it travels to the shop's own computer with the order."""
+    __tablename__ = "app_rx_photos"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(32), unique=True, default=uid)
+    order_id: Mapped[int] = mapped_column(Integer, index=True)
+    item: Mapped[str] = mapped_column(String(160), default="")     # which glasses it is for
+    data: Mapped[str] = mapped_column(Text, default="")            # base64
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ProductPhoto(Base):
+    """A product's photo for the customer app; the file is in data/product_photos
+    on the main computer, which is the one that serves the app."""
+    __tablename__ = "product_photos"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(Integer, index=True)
+    file: Mapped[str] = mapped_column(String(80), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

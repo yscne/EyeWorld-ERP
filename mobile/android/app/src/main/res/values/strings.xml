@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Silvan Eye Optics</string>
+    <string name="offline_title">The shop cannot be reached</string>
+    <string name="offline_text">Check your internet connection, then try again.</string>
+    <string name="try_again">Try again</string>
+    <string name="choose_photo">Your prescription</string>
+</resources>

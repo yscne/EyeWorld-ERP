@@ -57,6 +57,20 @@ function deliverGuard(form) {
   {% endif %}
 </div>
 
+{% if order.app_account_id %}
+<div class="card no-print" id="app-order">
+  <h3>Ordered in the customer app</h3>
+  {% if order.note %}<p>{{ order.note }}</p>{% endif %}
+  {% if app_photos %}<p>{% for item in app_photos %}<a class="btn sm secondary" href="/orders/{{ order.id }}/app-photo/{{ loop.index0 }}" target="_blank" rel="noopener">Prescription photo: {{ item }}</a> {% endfor %}</p>{% endif %}
+  {% if order.status == 'cancelled' %}<p class="muted">{{ order.cancel_reason or 'Cancelled.' }}</p>
+  {% elif order.app_confirmed_at %}<p class="muted">Confirmed {{ order.app_confirmed_at.strftime('%d/%m/%Y') }}. The customer sees each step in the app.</p>
+  {% else %}
+  <p class="muted">The goods in stock are held for this customer. Check the items and the power, and call them if anything is unclear. Confirming asks head office for what the shop does not have, and tells the customer the shop has started.</p>
+  {% if app_missing %}<p class="warn-txt">The power is not filled in yet for {{ app_missing|unique|join(', ') }}. Press Edit to add it.</p>{% endif %}
+  {% if can_change %}<form method="post" action="/orders/{{ order.id }}/app-confirm"><button class="btn primary"{% if app_missing %} disabled{% endif %}>Confirm order</button></form>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
 {% if order.status != 'cancelled' %}
 {% set st_at = stages.index(order.workflow_stage) if order.workflow_stage in stages else 0 %}
 <ol class="lab-steps so-flow" aria-label="Where the order is">

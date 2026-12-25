@@ -116,11 +116,15 @@ def order_export(order_id: int, user=Depends(auth.require_user),
 def orders_list(request: Request, user=Depends(auth.require_user),
                 db: Session = Depends(get_main_session),
                 status: str = "", customer_id: int = 0,
-                q: str = "", paid: str = ""):
+                q: str = "", paid: str = "", app: str = ""):
     from ..models import CustomerAdvance
     stmt = select(SalesOrder).order_by(SalesOrder.id.desc()).limit(200)
     if status:
         stmt = stmt.where(SalesOrder.status == status)
+    if app:
+        stmt = stmt.where(SalesOrder.app_account_id.is_not(None))
+        if app == "new":
+            stmt = stmt.where(SalesOrder.status == "open", SalesOrder.app_confirmed_at.is_(None))
     if customer_id:
         stmt = stmt.where(SalesOrder.customer_id == customer_id)
     rows = db.execute(stmt).scalars().all()
@@ -158,7 +162,7 @@ def orders_list(request: Request, user=Depends(auth.require_user),
                    "adv_by_order": adv_by_order,
                    "details_todo": order_svc.details_to_fill(db, [o.id for o in rows]),
                    "f_status": status, "f_customer": customer_id,
-                   "f_q": q, "f_paid": paid,
+                   "f_q": q, "f_paid": paid, "f_app": app,
                    "page_title": "Sales Orders"})
 
 
@@ -567,6 +571,17 @@ async def order_special_save(order_id: int, line_id: int, request: Request,
     return redirect(f"/orders/{order.id}" + ("?details=1#special" if left else "#special"))
 
 
+def _app_context(db: Session, order: SalesOrder) -> dict:
+    """An order the customer placed in the app: what the shop still has to check."""
+    if not order.app_account_id:
+        return {"app_photos": [], "app_missing": []}
+    from ..models import AppRxPhoto
+    from ..services import customer_app
+    return {"app_photos": db.execute(select(AppRxPhoto.item).where(AppRxPhoto.order_id == order.id)
+                                     .order_by(AppRxPhoto.id)).scalars().all(),
+            "app_missing": customer_app.missing_power(db, order)}
+
+
 @router.get("/orders/{order_id}")
 def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                db: Session = Depends(get_main_session), receipt: int = 0):
@@ -660,6 +675,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "req_labels": req_svc.STATUS_LABEL,
                    "stock_needs": bool(order.status in ("open", "partial")
                                        and req_svc.order_needs(db, order)),
+                   **_app_context(db, order),
                    "lab_job": lab_job, "lab_stages": order_svc.LAB_STAGES,
                    "lab_overdue": bool(lab_job and lab_job.promised_on
                                        and lab_job.status not in ("ready", "delivered", "cancelled")

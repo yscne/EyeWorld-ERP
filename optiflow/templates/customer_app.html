@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Customer App</h1>
+{% if request.query_params.get('saved') %}<div class="alert ok">Saved.</div>{% endif %}
+{% if on_main and not s.enabled %}<div class="alert info">The app is switched off. Customers see a message to call or visit the shop.</div>{% endif %}
+<div class="stat-row">
+  <div class="stat"><span class="stat-label">Accounts</span><span class="stat-value">{{ total }}</span></div>
+  <div class="stat"><span class="stat-label">Orders to confirm</span><span class="stat-value{{ ' warn' if waiting }}">{{ waiting }}</span></div>
+</div>
+
+<div class="card" id="orders">
+  <h3>Orders</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Number</th><th>Customer</th><th>Shop</th><th>Ordered</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody>
+  {% for o in orders %}{% set st = state(o) %}
+  <tr><td class="mono nowrap">{{ o.number }}</td><td>{{ custs[o.customer_id].name if o.customer_id in custs else '—' }}</td>
+    <td>{{ shops[o.shop_id].name if o.shop_id in shops else '—' }}</td><td class="nowrap">{{ o.created_at|dmy }}</td>
+    <td class="num">{{ o.total|inr }}</td><td><span class="badge {{ {'placed': 'warn', 'ready': 'ok', 'collected': 'ok', 'cancelled': 'muted'}.get(st[0], 'info') }}">{{ st[1] }}</span></td>
+    <td><a class="btn sm {{ '' if st[0] == 'placed' else 'secondary' }}" href="/orders/{{ o.id }}">{{ 'Check and confirm' if st[0] == 'placed' else 'Open' }}</a></td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No app orders yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+<div class="card" id="signups">
+  <h3>Sign-ups</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Phone</th><th>Place</th><th>Shop picked</th><th>Signed up</th><th>Records</th><th></th></tr></thead><tbody>
+  {% for a in people %}
+  <tr><td>{{ a.name }}</td><td class="mono nowrap">{{ a.phone }}</td><td>{{ a.place }}</td><td>{{ shops[a.shop_id].name if a.shop_id in shops else '—' }}</td>
+    <td class="nowrap">{{ a.created_at|dmy }}</td>
+    <td>{% if a.confirmed_at %}<span class="badge ok">Confirmed</span>{% elif a.new_customer %}<span class="badge info">New customer</span>{% else %}<span class="badge warn">On file before, not confirmed</span>{% endif %}</td>
+    <td><a class="btn sm secondary" href="/customers/{{ a.customer_id }}">Open</a></td></tr>
+  {% else %}<tr><td colspan="7" class="empty">Nobody has signed up yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+<div class="card" id="bookings">
+  <h3>Bookings</h3>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Customer</th><th>For</th><th>Shop</th><th>Status</th><th></th></tr></thead><tbody>
+  {% for b in booked %}
+  <tr><td class="nowrap">{{ b.slot|dmy_hm }}</td><td>{{ custs[b.customer_id].name if b.customer_id in custs else '—' }}</td><td>{{ purposes.get(b.purpose, b.purpose) }}</td>
+    <td>{{ shops[b.shop_id].name if b.shop_id in shops else '—' }}</td><td><span class="badge {{ 'info' if b.status == 'booked' else 'muted' }}">{{ b.status.replace('_', ' ') }}</span></td>
+    <td><a class="btn sm secondary" href="/appointments/day?date={{ b.slot.strftime('%Y-%m-%d') }}">Diary</a></td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No bookings from the app yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+{% if on_main and user.role == 'admin' and not user.shop_id %}
+<div class="grid cols-2" id="settings">
+  <form class="card" method="post" action="/customer-app/settings" autocomplete="off">
+    <h3>Settings</h3>
+    <div class="field"><label class="row"><input type="checkbox" name="enabled" {{ 'checked' if s.enabled }} style="width:auto"> The app is open to customers</label></div>
+    <div class="field"><label for="caName">Name customers see</label><input id="caName" name="name" value="{{ s.name }}" maxlength="40" required></div>
+    <div class="field"><label for="caUrl">Address on the internet</label><input id="caUrl" name="url" value="{{ s.url }}" placeholder="https://…/app" inputmode="url">
+      <p class="hint">See CUSTOMER-APP.md for how to get one.</p></div>
+    <div class="field"><label>Shops customers can pick</label>
+      {% for x in shops.values() if x.active and not x.is_head_office %}<label class="row"><input type="checkbox" name="shop" value="{{ x.id }}" {{ 'checked' if x.id not in s.hidden_shops }} style="width:auto"> {{ x.name }}</label>{% endfor %}</div>
+    <button class="btn">Save</button>
+  </form>
+  <form class="card" method="post" action="/customer-app/key" id="hostkey"{% if s.host_key %} onsubmit="return confirm('The app on Vercel stops working until its ERP_KEY is changed too. Make a new key?')"{% endif %}>
+    <h3>Web app on Vercel</h3>
+    <p class="muted small">Vercel needs this key as ERP_KEY, to pass on what customers do. Keep it private.</p>
+    {% if s.host_key %}<div class="field"><label for="caKey">Key</label><input id="caKey" class="mono" value="{{ s.host_key }}" readonly onclick="this.select()"></div>{% endif %}
+    <button class="btn secondary">{{ 'Make a new key' if s.host_key else 'Make a key' }}</button>
+  </form>
+  <div class="card ph-card">
+    <h3>Open the app</h3>
+    {% for link in ([s.url] if s.url else here) %}
+    <div class="ph-qr" data-url="{{ link }}" role="img" aria-label="QR code for {{ link }}"></div>
+    <p><b class="mono">{{ link }}</b></p>
+    {% else %}<p>This computer is not on a network.</p>{% endfor %}
+    <p class="muted small">{{ 'Print this code for the counter. iPhone: open it in Safari, then Share, Add to Home Screen.' if s.url else 'This address works on the shop’s own Wi-Fi only, to try the app. Customers need the address on the internet.' }}</p>
+  </div>
+</div>
+<script src="/static/vendor/zxing.min.js"></script>
+<script>
+document.querySelectorAll('.ph-qr').forEach(function (box) {
+  try { box.appendChild(new ZXing.BrowserQRCodeSvgWriter().write(box.dataset.url, 200, 200)); }
+  catch (e) { box.textContent = 'Type the address below on the phone.'; }
+});
+</script>
+{% endif %}
+{% endblock %}

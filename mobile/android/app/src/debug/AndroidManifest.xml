@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- trying the app against an ERP on this computer or the shop's Wi-Fi -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

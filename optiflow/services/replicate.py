@@ -37,7 +37,8 @@ from . import node
 SPAN = 1_000_000_000
 
 # never leave the computer they were made on
-LOCAL_ONLY = {"change_log", "sync_state", "merge_log", "user_sessions", "sync_id_map", "field_versions"}
+LOCAL_ONLY = {"change_log", "sync_state", "merge_log", "user_sessions", "sync_id_map", "field_versions",
+              "app_sessions", "product_photos"}
 # only the main computer may change these
 MAIN_OWNED = {"products", "brands", "categories", "accounts", "shops", "users", "suppliers", "tax_rates"}
 # columns a shop computer may still change locally (sign-in housekeeping); not sent
@@ -369,6 +370,7 @@ def snapshot(db_file: str) -> tuple[str, int]:
         seq = dst.execute("SELECT coalesce(max(seq), 0) FROM change_log").fetchone()[0]
         dst.execute("DELETE FROM change_log")
         dst.execute("DELETE FROM user_sessions")
+        dst.execute("DELETE FROM app_sessions")
         dst.execute("DELETE FROM merge_log")
         dst.execute("DELETE FROM sync_id_map")
         for k in SYNC_KEYS:

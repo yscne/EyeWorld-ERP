@@ -93,6 +93,11 @@ compatible with the 2.0.x line used during development.
 - configuration: `data/config.yaml` (copied from the mode template at install
   time; also editable live in the app under System → Settings & Company)
 
+## Customer app
+
+Customers sign up, order and book eye tests from their phone at `/app/`, on the web or in the Android app.
+See [CUSTOMER-APP.md](CUSTOMER-APP.md).
+
 ## Upgrades
 
 Copy the new `optiflow/` folder over the old one and re-run `install.py` —

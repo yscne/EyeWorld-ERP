@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import auth, config
 from ..db import get_main_session, session_scope
-from ..models import (ChangeLog, MergeLog, PriceChange, Product, Shop, SyncState,
+from ..models import (ChangeLog, MergeLog, PriceChange, Product, ProductPhoto, Shop, SyncState,
                       Brand, Category)
 from ..services import access, numbering, shop_supply, sync_client, tax_categories
 from ..services.shops import may_manage
@@ -436,6 +436,8 @@ def product_edit(pid: int, request: Request, user=Depends(auth.require_perm("inv
     return render(request, "product_edit.html", {
         "user": user, "p": p, "brands": brands, "cats": cats,
         "lots": [{"p": x, "po": po_no.get(x.lot_po_id, "")} for x in lots] if len(lots) > 1 else [],
+        "photos": db.execute(select(ProductPhoto).where(ProductPhoto.product_id == pid)
+                             .order_by(ProductPhoto.id)).scalars().all(),
         "cat_tax": {c.id: look.tax(c) for c in cats}, "cat_hsn": {c.id: c.hsn_code for c in cats},
         "page_title": f"Edit {p.sku}"})
 
@@ -487,6 +489,8 @@ async def product_edit_save(pid: int, request: Request, user=Depends(auth.requir
     p.description = str(form.get("description", "") or "")
     p.track_serial = form.get("track_serial") in ("on", "true", "1")
     p.active = form.get("active") in ("on", "true", "1")
+    if form.get("asks_in_app"):          # sent by the page that has the box
+        p.in_app = form.get("in_app") in ("on", "true", "1")
     cat_id = int(form.get("category_id", 0) or 0)
     p.brand_id = _brand_for(db, form.get("brand", ""))
     p.category_id = cat_id or None

@@ -32,6 +32,11 @@
     <option value="yes" {{ 'selected' if f_paid == 'yes' }}>Advance paid (part payment)</option>
     <option value="no" {{ 'selected' if f_paid == 'no' }}>No payment yet</option>
   </select>
+  <select name="app" aria-label="Where it was ordered">
+    <option value="">Shop and app orders</option>
+    <option value="all" {{ 'selected' if f_app == 'all' }}>App orders</option>
+    <option value="new" {{ 'selected' if f_app == 'new' }}>App orders to confirm</option>
+  </select>
   <button class="btn sm">Filter</button>
   <a class="btn sm secondary" href="/orders">Reset</a>
 </form>
@@ -42,7 +47,7 @@
   <tbody>
   {% for o in rows %}
     <tr>
-      <td><a href="/orders/{{ o.id }}"><b>{{ o.number }}</b></a>{% if (o.note or '').startswith('POS sale ') %} <span class="badge muted" title="{{ o.note }}">POS</span>{% endif %}{% if o.shop_id in shops %}<div class="muted small">{{ shops[o.shop_id].name }}</div>{% endif %}</td>
+      <td><a href="/orders/{{ o.id }}"><b>{{ o.number }}</b></a>{% if (o.note or '').startswith('POS sale ') %} <span class="badge muted" title="{{ o.note }}">POS</span>{% endif %}{% if o.app_account_id %} <span class="badge {{ 'warn' if o.status == 'open' and not o.app_confirmed_at else 'muted' }}">{{ 'App, to confirm' if o.status == 'open' and not o.app_confirmed_at else 'App' }}</span>{% endif %}{% if o.shop_id in shops %}<div class="muted small">{{ shops[o.shop_id].name }}</div>{% endif %}</td>
       <td>{{ custs.get(o.customer_id).name if custs.get(o.customer_id) else '—' }}</td>
       <td>{{ o.order_date.strftime('%d/%m/%Y') if o.order_date else '' }}</td>
       <td>{{ o.expected_date.strftime('%d/%m/%Y') if o.expected_date else '—' }}</td>
