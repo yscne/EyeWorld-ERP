@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import auth
 from ..db import get_main_session
@@ -194,7 +195,7 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
             copies[pid] = qty
     elif source == "stock":
         copies = {pid: q for pid, q in stock.items() if (q or 0) > 0}
-    q = select(Product).order_by(Product.sku)
+    q = select(Product).options(joinedload(Product.brand), joinedload(Product.category)).order_by(Product.sku)
     if source != "po":
         q = q.where(Product.active)
     if source != "all":
@@ -249,7 +250,8 @@ def _chosen(form, user, db: Session, layout: str) -> tuple[list[tuple], dict, st
     s = _dpi(form.get("dpi"), s)
     shop = db.get(Shop, shop_id)
     company = _company()
-    products = {p.id: p for p in db.execute(select(Product).where(Product.id.in_(list(wanted) or [0]))).scalars()}
+    query = select(Product).options(joinedload(Product.brand), joinedload(Product.category)).where(Product.id.in_(wanted.keys()))
+    products = {p.id: p for p in db.scalars(query)}
     items = []
     draw = labels.label
     if s["layout"] == "tag":
@@ -267,16 +269,42 @@ def _chosen(form, user, db: Session, layout: str) -> tuple[list[tuple], dict, st
     return items, s, f"Barcode labels — {shop.name if shop else ''}"
 
 
+def _calibrated(s, params):
+    """Only browser pages use these offsets. The Windows app has its own calibration."""
+    def shift(key):
+        try:
+            return max(-3, min(3, int(params.get(key, 0)))) / 4
+        except (TypeError, ValueError):
+            return 0
+    return s | {"browser_shift": (shift("tx"), shift("ty"))}
+
+
+def _tag_pdf(pictures, s, title):
+    return Response(tags.pages_pdf(pictures, s, title), media_type="application/pdf",
+                    headers={"Content-Disposition": 'inline; filename="stickers.pdf"', "Cache-Control": "no-store"})
+
+
+def _browser_tags(items, s, title, page):
+    if page:
+        return HTMLResponse(tags.preview_html(items, s, page))
+    if not items:
+        raise HTTPException(400, "Select at least one sticker to print.")
+    return _tag_pdf(((tags.picture(tag, s), n) for tag, n in items), s, title)
+
+
 @router.post("/inventory/labels/sheets")
 async def sheets(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     """The labels as a page: the preview, A4 label sheets, or tags printed from a web browser."""
-    form = await request.form()
+    # Large print batches should not hold up other requests on the event loop.
+    return await run_in_threadpool(_sheets, await request.form(), user, db)
+
+
+def _sheets(form, user, db):
     items, s, title = _chosen(form, user, db, form.get("layout") or "setting")
     preview = form.get("preview") == "1"
     page = _page(form.get("page")) if preview else 0
     if s["layout"] == "tag":
-        return HTMLResponse(tags.preview_html(items, s, page) if preview
-                            else tags.print_html(items, s, auto_print=True, title=title))
+        return _browser_tags(items, _calibrated(s, form), title, page)
     start = min(_page(form.get("start")), labels.fit(s)["per_sheet"])
     return HTMLResponse(labels.sheets_html(items, s, start=start, auto_print=not preview, only_page=page, title=title))
 
@@ -284,7 +312,11 @@ async def sheets(request: Request, user=Depends(_require_stock), db: Session = D
 @router.post("/inventory/labels/tags")
 async def tag_job(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
     """The same tags as dots. The Windows app puts them on the label printer (static/js/tag-print.js)."""
-    items, s, title = _chosen(await request.form(), user, db, "tag")
+    return await run_in_threadpool(_tag_job, await request.form(), user, db)
+
+
+def _tag_job(form, user, db):
+    items, s, title = _chosen(form, user, db, "tag")
     return tags.job([(tags.picture(tag, s), n) for tag, n in items], s, title)
 
 
@@ -293,10 +325,10 @@ def trial_tag(request: Request, user=Depends(_require_stock), db: Session = Depe
     """One sticker with a frame, to see where the label printer puts the print. out=print: for a web browser."""
     shop_id = _shop_arg(request.query_params.get("shop"), stock_shops(db, user))
     s = _dpi(request.query_params.get("dpi"), labels.load(db, shop_id)[0])
-    pictures = [(tags.trial_picture(s), 1)]
     if request.query_params.get("out") == "print":
-        return HTMLResponse(tags.pages_html(pictures, s, auto_print=True, title="Test sticker"))
-    return tags.job(pictures, s, "Test sticker")
+        s = _calibrated(s, request.query_params)
+        return _tag_pdf([(tags.trial_picture(s), 1)], s, "Test sticker")
+    return tags.job([(tags.trial_picture(s), 1)], s, "Test sticker")
 
 
 # ------------------------------------------------------------ custom lenses
@@ -364,5 +396,5 @@ def lens_labels(request: Request, user=Depends(_require_stock), db: Session = De
         return tags.job([(tags.picture(t, s), n) for t, n in items], s, title)
     page = _page(qp.get("page")) if out == "preview" else 0
     if tag:
-        return HTMLResponse(tags.preview_html(items, s, page) if page else tags.print_html(items, s, auto_print=True, title=title))
+        return _browser_tags(items, _calibrated(s, qp), title, page)
     return HTMLResponse(labels.sheets_html(items, s, auto_print=not page, only_page=page, title=title))

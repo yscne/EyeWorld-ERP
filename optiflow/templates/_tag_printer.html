@@ -55,22 +55,35 @@
     </div>
   </div>
   <div data-where="web">
-    <p>Tags print from this browser, one per sticker, once the label printer's paper is set to <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b> in Windows. That is done once on the computer with the label printer.</p>
+    <p>Each PDF page is one <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b> sticker. Choose matching paper and <b>Actual size (100%)</b>. If the print dialog doesn't open, press <b>Ctrl+P</b>. Test one sticker before printing a batch.</p>
+    <p style="margin-top:6px">For direct printing without the browser dialog, open this page in the Silvan Eye World Windows app.</p>
     <details style="margin-top:8px"><summary>How to set it (2 minutes)</summary>
       <ol style="margin:8px 0 0;padding-left:20px;font-size:12.5px;line-height:1.55">
         <li>In Windows open <b>Printers &amp; scanners</b>, choose the label printer, then <b>Printing preferences</b>.</li>
         <li>On the <b>Stock</b> tab press <b>New</b>: name <b>Frame tag</b>, width <b>{{ '%g' % s.tag_w }} mm</b>, height <b>{{ '%g' % s.tag_h }} mm</b> (in inches {{ '%.2f' % (s.tag_w / 25.4) }} × {{ '%.2f' % (s.tag_h / 25.4) }}). Press OK.</li>
         <li>On the <b>Page Setup</b> tab choose <b>Frame tag</b>. Press OK.</li>
         <li>Press the printer's <b>feed</b> button once, then print a test sticker below.</li>
-        <li>If the print window shows instructions instead of the sticker, open <b>More settings</b> there and choose <b>Frame tag</b> under <b>Paper size</b>.</li>
+        <li>In the print dialog, open <b>More settings</b> and choose <b>Frame tag</b> under <b>Paper size</b>.</li>
       </ol>
     </details>
     <div class="tp-row" style="margin-top:12px">
-      <a class="btn sm secondary" target="_blank" href="/inventory/labels/trial?shop={{ shop_id or 0 }}&amp;out=print">🖨 Print a test sticker</a>
+      <a class="btn sm secondary" data-tp="trial" target="_blank" href="/inventory/labels/trial?shop={{ shop_id or 0 }}&amp;out=print">🖨 Print a test sticker</a>
     </div>
+    <details>
+      <summary>Adjust print position</summary>
+      <p>Each arrow moves the print 0.25 mm, up to 0.75 mm. Changes apply to this browser, shop and paper size. If the bottom is cut off, try ↑ and print another test.</p>
+      <div class="tp-arrows">
+        {% for x, y, arrow, direction in [(-1,0,'←','left'), (1,0,'→','right'), (0,-1,'↑','up'), (0,1,'↓','down')] %}
+        <button class="btn secondary" type="button" data-shift="{{ x }},{{ y }}" aria-label="Move print {{ direction }}">{{ arrow }}</button>
+        {% endfor %}
+        <button class="btn sm secondary" type="button" data-shift="0,0">Reset</button>
+      </div>
+      <p data-tp="offset" role="status"></p>
+    </details>
   </div>
+  <p style="margin-top:10px">On the test sticker, check for an even 1 mm border, a solid black strip and a barcode that scans as <b>12345678</b>. If a sticker is skipped or the border is far off, check the paper size and calibrate the printer for the gaps between stickers. If the strip has holes, compare with the printer’s own test print.</p>
   <p data-where="old">The Silvan Eye World app on this computer is an older version that cannot place tags on the stickers. <b>Update the app</b>, then open this page again.</p>
   <div data-tp="spot"></div>
   <div data-tp="message" class="alert" role="status" hidden></div>
 </div>
-<script src="/static/js/tag-print.js?v=3"></script>
+<script src="/static/js/tag-print.js?v=4"></script>

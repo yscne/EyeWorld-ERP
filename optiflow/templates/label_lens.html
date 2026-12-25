@@ -50,7 +50,7 @@
   const $ = id => document.getElementById(id);
   const ticks = [...document.querySelectorAll('[name=code]')];
   const picked = () => ticks.filter(t => t.checked).map(t => t.value);
-  const address = (out, more) => `/inventory/labels/lens?${QUERY}&out=${out}&only=${picked().join(',')}${more || ''}`;
+  const address = (out, more) => `/inventory/labels/lens?${QUERY}&out=${out}&only=${picked().join(',')}${TAG ? '&' + new URLSearchParams(TagPrinter.offset) : ''}${more || ''}`;
   let page = 1, seq = 0;
 
   function fit() {

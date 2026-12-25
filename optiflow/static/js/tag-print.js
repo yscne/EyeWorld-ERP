@@ -1,7 +1,6 @@
 /* Frame tags on the label printer, through the Silvan Eye World app for Windows.
 
-   A web browser cannot print them reliably: it turns a page that is wider than high on its
-   side and takes whatever paper the printer is set to, so tags land across two stickers.
+   Browsers print a fixed-size PDF and keep calibration locally for this shop and stock.
    The app (windows/app/LabelPrinter.cs) asks the printer for a page of exactly one sticker,
    checks that it got one, and puts the server's dots on it. Nothing is chosen in a print window.
 
@@ -145,7 +144,7 @@
   /* ------------------------------------------------ printing */
   async function print(job) {
     if (busy) return;
-    if (!app) { job.browser(); return; }                // on the wrong paper its page prints how to set it, not tags
+    if (!app) { job.browser(); return; }
     if (!now) { say('error', 'Choose the label printer first.'); el('printer').focus(); return; }
     if (!now.ok) {                                      // the reason is under its name already
       say('error', 'Nothing was printed. Choose the label printer, or set this one up for the stickers first.');
@@ -170,7 +169,37 @@
     } finally { busy = false; }
   }
 
+  // Quarter-millimetre steps, separate from the Windows driver's printer settings.
+  const offset = {tx: 0, ty: 0};
+  if (!app) {
+    const key = 'tag-position:' + SHOP + ':' + SIZE;
+    const limit = n => Number.isInteger(n) ? Math.min(3, Math.max(-3, n)) : 0;
+    const trial = new URL(el('trial').href);
+    function update(x, y) {
+      offset.tx = limit(x);
+      offset.ty = limit(y);
+      trial.searchParams.set('tx', offset.tx);
+      trial.searchParams.set('ty', offset.ty);
+      el('trial').href = trial.href;
+      const parts = [];
+      if (offset.tx) parts.push(Math.abs(offset.tx) / 4 + ' mm ' + (offset.tx > 0 ? 'right' : 'left'));
+      if (offset.ty) parts.push(Math.abs(offset.ty) / 4 + ' mm ' + (offset.ty > 0 ? 'down' : 'up'));
+      el('offset').textContent = parts.join(', ') || 'No adjustment';
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(key)) || {};
+      update(saved.tx, saved.ty);
+    } catch { update(0, 0); }
+    box.querySelectorAll('[data-shift]').forEach(button => button.addEventListener('click', () => {
+      const [x, y] = button.dataset.shift.split(',').map(Number);
+      if (x || y) update(offset.tx + x, offset.ty + y);
+      else update(0, 0);
+      try { localStorage.setItem(key, JSON.stringify(offset)); }
+      catch { say('info', 'This adjustment only applies until the page closes.'); }
+      box.dispatchEvent(new CustomEvent('printer'));
+    }));
+  }
   box.dataset.where = where;
   if (app) start();
-  window.TagPrinter = {print: print, box: box, dpi: function () { return now ? now.dpi : 0; }};
+  window.TagPrinter = {offset, print: print, box: box, dpi: function () { return now ? now.dpi : 0; }};
 })();

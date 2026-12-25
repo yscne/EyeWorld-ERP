@@ -13,16 +13,20 @@ Both halves read the same way up and the front is always the left one.
 A tag is laid out in the printer's own dots (services/dots.py) and drawn once, as a
 picture of the whole paper width and one sticker high. The preview shows that picture,
 and the Windows app puts the same dots on a page of exactly that size
-(windows/app/LabelPrinter.cs). A web browser cannot be trusted with it: it turns a page
-that is wider than high on its side, and takes whatever paper the printer is set to.
+(windows/app/LabelPrinter.cs). Browsers receive one fixed-size PDF page per sticker.
 """
 from __future__ import annotations
 
 import base64
 import zlib
 from html import escape
+from io import BytesIO
 
-from .dots import bars, blank, cap_height, cut, fit, per_mm, png, width, write
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfdoc import PDFDictionary, PDFName
+from reportlab.pdfgen.canvas import Canvas
+
+from .dots import bars, blank, cap_height, cut, descent, fit, per_mm, png, width, write
 from .labels import encode, values_of
 
 PAD_X, PAD_Y = 1.6, 1.1         # kept clear at the edges of each half, mm: how far a roll may sit off and nothing is lost
@@ -125,7 +129,8 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
     value = value.strip()
     d = per_mm(s["tag_dpi"])
     w, pad = round(half(s) * d), round(PAD_X * d)
-    room, top, tall = w - 2 * pad, round(PAD_Y * d), round((s["tag_h"] - 2 * PAD_Y) * d)
+    room, top = w - 2 * pad, round(PAD_Y * d)
+    tall = round(s["tag_h"] * d) - 2 * top
     gap, bar_gap, low = max(1, round(GAP * d)), max(1, round(BAR_GAP * d)), cap_height(MIN_PT, d)
     notes = []
 
@@ -153,7 +158,9 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
             left = room - (width(*foot[0]) + round(d) if price else 0)
             foot.insert(0, fit(number, cap_height(size, d), left, low))
         used_up = sum(c for _, c in rows) + gap * max(0, len(rows) - 1) + (bar_gap if rows else 0)
-        return rows, foot, tall - used_up - (max(c for _, c in foot) + bar_gap if foot else 0)
+        if foot:
+            used_up += bar_gap + max(c for _, c in foot) + max(descent(*part) for part in foot)
+        return rows, foot, tall - used_up
 
     size = s["tag_text"]
     while size > MIN_PT and front(size)[2] < BARS * d:
@@ -193,7 +200,7 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
 
     def back(size):
         rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1), d), room, low) for k, parts in names]
-        return rows, sum(c for _, c in rows) + gap * max(0, len(rows) - 1)
+        return rows, sum(c for _, c in rows) + gap * max(0, len(rows) - 1) + (descent(*rows[-1]) if rows else 0)
     size = s["tag_text"]
     while size > MIN_PT and back(size)[1] > tall:
         size = round(size - 0.25, 2)
@@ -230,6 +237,13 @@ def _paper(front, back, s: dict):
     x = round(body_left(s) * d)
     im.paste(front, (x, 0))
     im.paste(back, (x + front.width, 0))
+    # Browser-only calibration. Never crop ink or wrap dots onto the opposite edge.
+    dx, dy = (round(v * d) for v in s.get("browser_shift", (0, 0)))
+    if (dx or dy) and (bounds := im.getbbox()):
+        left, top, right, bottom = bounds
+        moved = blank(*im.size)
+        moved.paste(im, (max(-left, min(dx, im.width - right)), max(-top, min(dy, im.height - bottom))))
+        return moved
     return im
 
 
@@ -250,11 +264,20 @@ def trial_picture(s: dict):
         im.paste(1, (in_, in_, in_ + thick, h - in_) if left else (w - in_ - thick, in_, w - in_, h - in_))
         for y in range(in_ + 2 * thick, h - in_ - 2 * thick, 2 * thick):        # the fold
             im.paste(1, (w - 1, y, w, y + thick) if left else (0, y, 1, y + thick))
-        big, small = cap_height(9, d), cap_height(5.5, d)
-        y = (h - big - small - round(0.8 * d)) // 2 + big
-        for text, cap, line in ((name, big, y), (more, small, y + round(0.8 * d) + small)):
-            text, cap = fit(text, cap, w - 4 * in_, 5)
-            write(im, (w - width(text, cap)) // 2, line, text, cap)
+        # Exercise both the scanner and uniform ink coverage at the actual print size.
+        code = "12345678"
+        modules = encode(code, "code128")[0]
+        dot = max(1, (w - 2 * (in_ + thick)) // (len(modules) + 2 * QUIET))
+        y = in_ + thick + round(.45 * d)
+        high = min(round(3.5 * d), (h - 2 * y) // 2)
+        if left and dot * len(modules) <= w - 2 * (in_ + thick):
+            bars(im, (w - dot * len(modules)) // 2, y, modules, dot, high)
+            label = "TEST " + code
+        else:
+            im.paste(1, (2 * in_, y, w - 2 * in_, y + high))
+            label = "SOLID BLACK"
+        text, cap = fit(label, min(cap_height(7, d), h - 2 * y - high - thick), w - 4 * in_, 5)
+        write(im, (w - width(text, cap)) // 2, h - y, text, cap)
         faces.append(im)
     return _paper(*faces, s)
 
@@ -278,41 +301,26 @@ def _img(im, d: float, cls: str = "") -> str:
             f"src='data:image/png;base64,{base64.b64encode(png(im, 4 if cls else 1)).decode()}'>")
 
 
-def print_html(items: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
-    """The tags for a web browser. items: [(tag, copies)]"""
-    return pages_html([(picture(tag, s), copies) for tag, copies in items], s, auto_print=auto_print, title=title)
-
-
-def pages_html(pictures: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
-    """For a web browser, where the Windows app is not there to print: one page per sticker.
-    pictures: [(picture, copies)]. A browser prints on the paper the printer is set to in Windows, and a page
-    cannot change that: asked for one that is wider than high, it turns it on its side. So on any paper that is
-    not one sticker high nothing is printed but how to set it, and no tag can land across two stickers.
-    A page a little higher or lower than the sticker (sizes in inches, rounding) still takes one tag."""
-    d, w, h = per_mm(s["tag_dpi"]), f"{s['tag_w']:g}", f"{s['tag_h']:g}"
-    out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>"
-           "@page{margin:0}html,body{margin:0;padding:0}"
-           ".tag{display:flex;justify-content:center;align-items:center;overflow:hidden;break-after:page;break-inside:avoid}"
-           ".tag:last-of-type{break-after:auto}.ink{display:block;flex:none;image-rendering:pixelated}"
-           "@media print{.tag{height:calc(100vh - .1mm)}}"
-           ".wrong{display:none;box-sizing:border-box;max-height:99vh;overflow:hidden;padding:min(8mm,5vw);"       # one page at most
-           "font:12pt/1.35 Arial,sans-serif;font-size:clamp(5pt,3.6vw,12pt)}.wrong ol{margin:.5em 0;padding-left:1.4em}.wrong li{margin:.35em 0}"
-           f"@media print and (min-height:{s['tag_h'] + 8:g}mm){{.tag{{display:none}}.wrong{{display:block}}}}"
-           f"@media print and (max-width:{s['tag_body'] + 6:g}mm){{.tag{{display:none}}.wrong{{display:block}}}}"
-           "@media screen{body{background:#e9e6e0;padding:6mm}.tag{background:#fff;margin:0 auto 3mm;"
-           f"width:{w}mm;height:{h}mm}}}}</style></head><body>"]
-    for im, copies in pictures:
-        out += [f"<div class='tag'>{_img(im, d)}</div>"] * max(0, int(copies))
-    out.append(f"<div class='wrong'><b>Press Cancel: the printer's paper is not set to the stickers ({w} × {h} mm) yet.</b><br>"
-               "Set it once in Windows on this computer:<ol>"
-               "<li>Open <b>Printers &amp; scanners</b>, choose the label printer and open <b>Printing preferences</b>.</li>"
-               f"<li><b>Stock</b> tab, <b>New</b>: name <b>Frame tag</b>, width <b>{w} mm</b>, height <b>{h} mm</b>. OK.</li>"
-               "<li><b>Page Setup</b> tab: choose <b>Frame tag</b>. OK.</li>"
-               "<li>Print the tags again.</li></ol>"
-               "Still this text? In this print window open <b>More settings</b> and choose <b>Frame tag</b> under <b>Paper size</b>.</div>")
-    if auto_print:
-        out.append("<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300))</script>")
-    return "".join(out) + "</body></html>"
+def pages_pdf(pictures, s: dict, title: str) -> bytes:
+    """One physical page per copy, independent of Chrome's print viewport."""
+    output = BytesIO()
+    w, h = s["tag_w"] * mm, s["tag_h"] * mm
+    pdf = Canvas(output, pagesize=(w, h), pageCompression=1, pdfVersion=(1, 6))
+    pdf.setTitle(title)
+    pdf.setViewerPreference("PrintScaling", "None")
+    pdf._doc.Catalog.OpenAction = PDFDictionary({"S": PDFName("Named"), "N": PDFName("Print")})
+    for index, (im, copies) in enumerate(pictures):
+        # Keep the thermal printer's one-bit dots, including text, at their native pitch.
+        # A form lets all copies reuse one image. PDF uses 0 for ink.
+        name = f"Sticker{index}"
+        pdf.beginForm(name, 0, 0, w, h)
+        pdf.drawInlineImage(im.point(lambda v: 0 if v else 255), 0, 0, width=w, height=h)
+        pdf.endForm()
+        for _ in range(copies):
+            pdf.doForm(name)
+            pdf.showPage()
+    pdf.save()
+    return output.getvalue()
 
 
 def at(items: list[tuple], n: int):

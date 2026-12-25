@@ -136,6 +136,16 @@ def width(text: str, cap: int) -> int:
     return round(sum(_letter(c, cap)[3] + SPACING for c in text) - (SPACING if text else 0))
 
 
+def descent(text: str, cap: int) -> int:
+    """Printed dots below the baseline, e.g. the comma in a price."""
+    below = 0
+    for char in text:
+        dots, _, above, _ = _letter(char, cap)
+        if dots is not None and (bounds := dots.getbbox()):
+            below = max(below, bounds[3] - above)
+    return below
+
+
 def write(im: Image.Image, x: float, line: int, text: str, cap: int) -> None:
     """Text from x on, standing on the given row of dots."""
     for char in text:

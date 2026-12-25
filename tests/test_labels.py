@@ -205,15 +205,48 @@ def test_letters_the_font_lacks_and_strange_text_do_not_stop_a_tag(font):
     assert tags.picture(tag, s).getbbox()
 
 
-def test_a_browser_prints_tags_only_on_paper_of_their_size():
+def _check_pdf(data, copies, w=85, h=11.8):
+    assert data.startswith(b"%PDF-")
+    assert b"/PrintScaling /None" in data and b"/N /Print" in data
+    boxes = re.findall(rb"/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)", data)
+    assert len(boxes) == copies
+    for width, height in boxes:
+        assert float(width) * 25.4 / 72 == pytest.approx(w, abs=.001)
+        assert float(height) * 25.4 / 72 == pytest.approx(h, abs=.001)
+
+
+def test_browser_stickers_keep_their_size_and_reuse_the_image_for_copies():
+    tag, s = _tag({"tag_w": 90, "tag_h": 12})
+    data = tags.pages_pdf([(tags.picture(tag, s), 3)], s, "Test")
+    _check_pdf(data, 3, 90, 12)
+    assert data.count(b"/Subtype /Form") == 1
+
+
+@pytest.mark.parametrize("dpi", [203, 300, 600])
+@pytest.mark.parametrize("shift", [(-.75, -.75), (.75, .75)])
+def test_browser_calibration_preserves_every_dot(dpi, shift):
+    tag, s = _tag(dpi=dpi)
+    moved = s | {"browser_shift": shift}
+    for draw in (tags.trial_picture, lambda settings: tags.picture(tag, settings)):
+        original, result = draw(s), draw(moved)
+        x, y = (round(mm * dots.per_mm(dpi)) for mm in shift)
+        left, top, right, bottom = original.getbbox()
+        assert result.getbbox() == (left + x, top + y, right + x, bottom + y)
+        assert result.crop(result.getbbox()).tobytes() == original.crop(original.getbbox()).tobytes()
+
+
+def test_test_sticker_and_product_pdf_match_printer_dots():
     tag, s = _tag()
-    html = tags.print_html([(tag, 3)], s, auto_print=True)
-    assert html.count("<div class='tag'>") == 3 and "window.print" in html
-    # a size of its own that is wider than high is turned on its side by the browser: 24 Dec 2026, a roll spoiled
-    assert re.findall(r"@page[^{]*\{([^}]*)\}", html) == ["margin:0"]
-    assert "85 × 11.8 mm" in html and "<b>Stock</b> tab" in html and "<b>Paper size</b>" in html
-    # as high as the paper: a page set a little too low printed every second sticker blank
-    assert "@media print{.tag{height:calc(100vh - .1mm)}}" in html
+    for im in (tags.trial_picture(s), tags.picture(tag, s)):
+        data = tags.pages_pdf([(im, 1)], s, "Test")
+        # Decode the first ReportLab form and its one-bit inline image.
+        stream = re.search(rb"stream\n(.*?)endstream", data, re.S).group(1)
+        form = zlib.decompress(base64.a85decode(stream.strip(), adobe=True))
+        assert b"/BPC 1 " in form
+        payload = form.split(b" ID\n", 1)[1].split(b"\nEI", 1)[0]
+        pixels = zlib.decompress(base64.a85decode(payload.strip(), adobe=True))
+        paper = Image.frombytes("1", im.size, pixels)
+        assert paper.convert("L").tobytes() == im.convert("L").point(lambda v: 255 - v).tobytes()
 
 
 def test_the_app_gets_the_same_dots_as_the_preview():
@@ -264,7 +297,9 @@ def test_preview_pages_through_tags_and_sheets():
     assert page(99)                                             # past the end: nothing breaks
     assert page(1, "3x10").count("<svg") == 3 and page(2, "3x10").count("class='sheet'") == 1
     r = c.post("/inventory/labels/sheets", data={"shop_id": sid, "items": items, "layout": "tag"})
-    assert r.text.count("<div class='tag'>") == 3 and "window.print" in r.text
+    assert r.headers["content-type"] == "application/pdf"
+    _check_pdf(r.content, 3)
+    assert r.content.count(b"/Subtype /Form") == 2
 
 
 def test_the_app_is_given_a_job_in_its_printers_dots():
@@ -279,8 +314,8 @@ def test_the_app_is_given_a_job_in_its_printers_dots():
     assert c.post("/inventory/labels/tags", data={"shop_id": sid, "items": items, "dpi": "2400"}).json()["dpi"] == 203
     assert c.post("/inventory/labels/tags", data={"shop_id": sid, "items": "nonsense"}).status_code == 400
     trial = c.get("/inventory/labels/trial", params={"shop": sid, "dpi": 203}).json()
-    page = c.get("/inventory/labels/trial", params={"shop": sid, "out": "print"}).text        # from a web browser
-    assert page.count("<div class='tag'>") == 1 and "window.print" in page
+    page = c.get("/inventory/labels/trial", params={"shop": sid, "out": "print"}).content
+    _check_pdf(page, 1)
     x0, y0, x1, y1 = _unpack(trial).getbbox()
     assert (x0, x1) == (round(1.6 * 8), round(53.6 * 8)) and (y0, y1) == (8, 86)      # 1 mm inside the sticker's edges
     cashier = _client("cashier", "Counter#Sale7")

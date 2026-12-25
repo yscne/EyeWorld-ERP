@@ -214,9 +214,11 @@ def test_scanning_a_lens_code_opens_its_order_and_its_labels_print():
     assert f'id="lens-{code}"' in page and f"/inventory/labels/lens?order={o.id}" in page
     sheet = client.get("/inventory/labels/lens", params={"order": o.id}).text       # a page to print from, not a print
     assert code in sheet and o.number in sheet and "window.print()" not in sheet
-    for out in ("preview", "print"):
-        drawn = client.get("/inventory/labels/lens", params={"order": o.id, "out": out}).text
-        assert ("window.print()" in drawn) == (out == "print")
+    preview = client.get("/inventory/labels/lens", params={"order": o.id, "out": "preview"})
+    assert "class='tag now'" in preview.text and "window.print()" not in preview.text
+    printed = client.get("/inventory/labels/lens", params={"order": o.id, "out": "print"})
+    assert printed.headers["content-type"] == "application/pdf"
+    assert printed.content.startswith(b"%PDF-") and printed.content.count(b"/MediaBox") == len(_codes(o.id))
     job = client.get("/inventory/labels/lens", params={"order": o.id, "out": "tags", "dpi": "300"}).json()
     assert job["dpi"] == 300 and len(job["tags"]) == len(_codes(o.id))
     some = client.get("/inventory/labels/lens", params={"order": o.id, "out": "tags", "only": str(_codes(o.id)[0].id)}).json()

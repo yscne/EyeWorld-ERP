@@ -112,7 +112,7 @@
     <div class="lp-listhead">
       <b id="lpCount">{{ rows|length }} products · 0 selected · 0 labels</b>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <input type="search" id="lpSearch" placeholder="Search code, name, brand…" style="width:220px">
+        <input type="search" id="lpSearch" placeholder="Scan barcode + Enter or search…" aria-label="Search products or scan an exact barcode and press Enter to select" style="width:260px">
         <button class="btn sm secondary" type="button" id="lpAll">Select all</button>
         <button class="btn sm secondary" type="button" id="lpClear">Clear</button>
       </div>
@@ -166,6 +166,7 @@
 
 <form method="post" action="/inventory/labels/sheets" target="_blank" id="lpOut">
   <input type="hidden" name="shop_id" value="{{ shop_id }}">
+  <input type="hidden" name="tx"><input type="hidden" name="ty">
   <input type="hidden" name="items"><input type="hidden" name="layout"><input type="hidden" name="start">
 </form>
 
@@ -202,14 +203,27 @@
     return null;
   }
 
-  function draw() {
-    if (!tbody) return;
-    tbody.innerHTML = shown.slice(0, 1500).map(r => {
+  // Keep searches cheap even when the branch has thousands of products.
+  const scroller = tbody?.closest('.lp-scroll');
+  function appendRows(limit = 100) {
+    const start = tbody.rows.length;
+    if (start >= shown.length) return;
+    tbody.insertAdjacentHTML('beforeend', shown.slice(start, start + limit).map(r => {
       const on = picked.has(r.id);
       return `<tr data-id="${r.id}" class="${on ? 'on' : ''}"><td><input type="checkbox" class="lpChk"${on ? ' checked' : ''} aria-label="Select ${esc(r.code)}"></td>`
         + `<td class="mono">${esc(r.barcode)}</td><td>${esc(r.name)}</td><td>${esc(r.brand)}</td><td>${esc(r.cat)}</td>`
         + `<td class="num">${r.stock}</td><td class="num"><input type="number" class="lp-copies" min="1" max="${MAX}" value="${on ? picked.get(r.id) : r.copies}"></td></tr>`;
-    }).join('') + (shown.length > 1500 ? `<tr><td colspan="7" class="muted">Showing 1,500 of ${shown.length}: search to narrow the list.</td></tr>` : '');
+    }).join(''));
+  }
+  scroller?.addEventListener('scroll', () => {
+    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 500) appendRows();
+  });
+  function draw(reset = false) {
+    if (!tbody) return;
+    const limit = reset ? 100 : Math.max(100, tbody.rows.length);
+    if (reset) scroller.scrollTop = 0;
+    tbody.replaceChildren();
+    appendRows(limit);
     count();
   }
   function total() { let n = 0; picked.forEach(c => n += c); return n; }
@@ -247,19 +261,50 @@
   $('lpSearch').addEventListener('input', e => {
     const q = e.target.value.trim().toLowerCase();
     shown = !q ? ROWS : ROWS.filter(r => (r.code + ' ' + r.barcode + ' ' + r.name + ' ' + r.brand + ' ' + r.cat).toLowerCase().includes(q));
-    draw();
+    draw(true);
+  });
+  $('lpSearch').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const q = e.target.value.trim().toLowerCase();
+    if (!q) return;
+    const matches = shown.filter(r => [r.barcode, r.code].some(code => String(code).toLowerCase() === q));
+    if (matches.length !== 1) return;
+    const r = matches[0];
+    if (!picked.has(r.id)) picked.set(r.id, 1);
+    shown = [r];
+    draw(true);
+    showProduct(r.id);
+    preview(0);
+    e.target.select();
   });
   document.querySelectorAll('[name=lpLayout]').forEach(r => r.addEventListener('change', () => { page = 1; mode(); preview(); }));
   $('lpStart').addEventListener('input', preview);
 
   function payload(isPreview) {
     const fd = new FormData($('lpOut'));
-    const items = ROWS.filter(r => picked.has(r.id)).map(r => ({id: r.id, copies: picked.get(r.id)}));
+    let previewPage = page;
+    let items = ROWS.filter(r => picked.has(r.id)).map(r => ({id: r.id, copies: picked.get(r.id)}));
+    if (isPreview && isTag()) {
+      // The roll shows just this sticker and its two neighbours.
+      const windowItems = [];
+      let first = 1;
+      for (const item of items) {
+        const end = first + item.copies;
+        const copies = Math.min(end, page + 2) - Math.max(first, page - 1);
+        if (copies > 0) windowItems.push({id: item.id, copies});
+        first = end;
+        if (first > page + 1) break;
+      }
+      items = windowItems;
+      previewPage = Math.min(page, 2);
+    }
     const layout = layoutNow();
     fd.set('items', JSON.stringify(items)); fd.set('layout', layout);
     fd.set('start', startNow());
+    if (isTag()) { fd.set("tx", TagPrinter.offset.tx); fd.set("ty", TagPrinter.offset.ty); }
     if (isTag() && TagPrinter.dpi()) fd.set('dpi', TagPrinter.dpi());
-    if (isPreview) { fd.set('preview', '1'); fd.set('page', page); }
+    if (isPreview) { fd.set('preview', '1'); fd.set('page', previewPage); }
     return fd;
   }
   function scale() {
@@ -310,35 +355,40 @@
     if (e.key === 'ArrowRight') go(page + 1);
   });
   $('lpFrame').addEventListener('load', scale);
-  let timer = null, seq = 0;
+  let timer = null, pending = null;
   function preview(wait) {
     clearTimeout(timer);
+    pending?.abort();
     const all = total();
     pages = all ? Math.ceil((all + startNow() - 1) / (PER[layoutNow()] || 1)) : 1;
     page = Math.max(1, Math.min(pages, page));
     nav();
     timer = setTimeout(async () => {
-      const mine = ++seq, n = total();
+      const n = total();
       $('lpEmpty').hidden = !!n;
       $('lpWhat').textContent = !n ? 'nothing selected' : isTag()
         ? `${n} tag${n === 1 ? '' : 's'} · ${picked.size} product${picked.size === 1 ? '' : 's'}`
         : `${n} labels · ${pages} sheet${pages === 1 ? '' : 's'}`;
       if (n > MAX) { $('lpWhat').textContent = `Too many: print at most ${MAX} labels at a time`; return; }
       if (!n) return;
+      pending = new AbortController();
+      const {signal} = pending;
       try {
-        const r = await fetch('/inventory/labels/sheets', {method: 'POST', body: payload(true)});
+        const r = await fetch('/inventory/labels/sheets', {method: 'POST', body: payload(true), signal});
         const html = await r.text();
-        if (mine !== seq) return;
+        if (signal.aborted) return;
         if (!r.ok) { $('lpWhat').textContent = 'Could not draw the sheet'; return; }
         $('lpFrame').srcdoc = html;
-      } catch (e) { /* offline for a moment: keep the last preview */ }
-    }, typeof wait === 'number' ? wait : 250);
+      } catch (e) {
+        if (!signal.aborted) $('lpWhat').textContent = 'Preview unavailable. Check your connection.';
+      }
+    }, typeof wait === 'number' ? wait : 80);
   }
   function print(only) {
     const fd = payload(false), out = $('lpOut');
     if (only) fd.set('items', JSON.stringify([{id: only.id, copies: 1}]));
     const open = () => {                  // a page of its own, printed by the browser
-      ['items', 'layout', 'start'].forEach(k => out.querySelector(`[name=${k}]`).value = fd.get(k));
+      ['items', 'layout', 'start', 'tx', 'ty'].forEach(k => out.querySelector(`[name=${k}]`).value = fd.get(k));
       out.submit();
     };
     if (!isTag()) { open(); return; }
