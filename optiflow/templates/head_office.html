@@ -242,7 +242,7 @@
 </section>
 
 <section id="stock" class="ho-pane" data-n="0">
-<p class="muted small ho-lead">What head office holds. <b>Free</b> can be sent to a shop or franchise; the rest waits for its check or is set aside for a shop's order.</p>
+<p class="muted small ho-lead">What head office holds. <b>Free</b> can be sent to a shop or franchise; the rest waits for its check or is set aside for a shop's order. Goods sent to a shop are taken off as soon as they are sent; see them under <b>On the way</b>.</p>
 <div class="card"><div class="tbl-wrap"><table class="tbl">
   <thead><tr><th>Product</th><th class="num">In the warehouse</th><th class="num">Waiting for check</th><th class="num">Set aside for shops</th><th class="num">Free</th></tr></thead><tbody>
   {% for g in goods %}<tr><td>{{ g.p.name }} <span class="muted small mono">{{ g.p.sku }}</span></td><td class="num">{{ '%g' % g.on }}</td>
@@ -395,20 +395,23 @@
 (function () {
   const tabs = [...document.querySelectorAll('.ho-tab[data-tab]')];
   const panes = [...document.querySelectorAll('.ho-pane')];
+  let open = '', first = '';
   const show = (id, push) => {
     if (!panes.some(p => p.id === id)) return false;
     panes.forEach(p => p.hidden = p.id !== id);
     tabs.forEach(t => { const on = t.dataset.tab === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
-    if (push) history.replaceState(null, '', '#' + id);
+    if (push && id !== open) { if (window.OF && OF.openTab) OF.openTab(id); else history.replaceState(null, '', '#' + id); }
+    open = id;
     return true;
   };
   tabs.forEach(t => t.addEventListener('click', () => show(t.dataset.tab, true)));
   const fromHash = () => show(location.hash.slice(1), false);
   if (!fromHash()) {
     const busy = panes.find(p => +p.dataset.n > 0);
-    show(busy ? busy.id : 'requests', false);
+    show(first = busy ? busy.id : 'requests', false);
   }
   window.addEventListener('hashchange', fromHash);
+  window.addEventListener('popstate', () => { if (!fromHash() && first) show(first, false); });     // back to the tab before
   document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
     catch (e) { prompt('Copy the tracking link', b.dataset.copy); }

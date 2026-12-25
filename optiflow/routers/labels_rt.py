@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 from .. import auth
 from ..db import get_main_session
 from ..models import GRN, GRNLine, Product, Shop, StockMove, Supplier, Transfer, TransferLine
-from ..services import labels, tags, purchase_entry
+from ..services import dots, labels, tags, purchase_entry
 from ..services.barcodes import code_for
 from ..web import current_shop_id, redirect, render, stock_shops
 
@@ -100,7 +100,7 @@ def settings_page(request: Request, user=Depends(_require_stock), db: Session = 
     return render(request, "label_settings.html", {
         "user": user, "shops": shops, "shop_id": shop_id or 0, "s": s, "source": source,
         "can_edit": _may_edit(user, shop_id), "fields": labels.FIELDS, "tag_fields": tags.FIELDS, "presets": labels.PRESETS,
-        "sticker": labels.STICKER,
+        "sticker": labels.STICKER, "fonts": dots.fonts(),
         "prefixes": labels.PRICE_PREFIXES, "sample_code": sample.sku if sample else "",
         "saved": request.query_params.get("saved") == "1",
         "page_title": "Barcode & Label Settings"})
@@ -165,8 +165,8 @@ def print_page(request: Request, user=Depends(_require_stock), db: Session = Dep
     shop_id = _shop_arg(qp.get("shop") or current_shop_id(request, shops), shops) or shops[0].id
     source = qp.get("source") if qp.get("source") in ("stock", "all", "grn", "transfer", "po") else "stock"
     here = db.get(Shop, shop_id)
-    stock = dict(db.execute(select(StockMove.product_id, func.sum(StockMove.qty))
-                            .where(StockMove.shop_id == shop_id).group_by(StockMove.product_id)).all())
+    from ..services.common import on_shelf
+    stock = on_shelf(db, shop_id)
     grns = db.execute(select(GRN.id, GRN.number, GRN.received_date, Supplier.name)
                       .join(Supplier, Supplier.id == GRN.supplier_id, isouter=True)
                       .where(GRN.shop_id == shop_id).order_by(GRN.id.desc()).limit(100)).all()

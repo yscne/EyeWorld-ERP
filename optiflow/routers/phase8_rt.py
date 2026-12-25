@@ -131,10 +131,14 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
     qtys = form.getlist("qty")
     prices = form.getlist("price")
     descs = form.getlist("description")
+    discs = form.getlist("discount")
     incls = form.getlist("incl_tax")      # "0": quoted before the price became the MRP
+    from ..services import discounts
+    quoted: dict[int, set] = {}           # prices this quotation already gave
     if q.id:
         for old in db.execute(select(QuotationLine).where(
                 QuotationLine.quotation_id == q.id)).scalars().all():
+            quoted.setdefault(old.product_id or 0, set()).add(old.price)
             db.delete(old)
     sub = disc_total = tax_total = 0.0
     for i in range(len(pids)):
@@ -152,7 +156,15 @@ async def quotation_save(request: Request, user=Depends(auth.require_user),
             prod = db.get(Product, pid)
         line_desc = str(descs[i] if i < len(descs) else "") or (prod.name if prod else "Item")
         rate = (prod.tax_rate if prod else 0.0) or 0.0
-        line_disc = 0.0
+        try:
+            if prod:
+                price = discounts.fixed_rate(prod, price, quoted.get(prod.id, ()))
+            line_disc = round(float((discs[i] if i < len(discs) else 0) or 0), 2)
+            if not 0 <= line_disc <= round(qty * price, 2) + 0.005:
+                raise ValueError(f"the discount on {line_desc} must be between 0 and {qty * price:.2f}")
+        except ValueError as e:
+            db.rollback()
+            raise HTTPException(409, str(e)[:1].upper() + str(e)[1:])
         incl = not (i < len(incls) and incls[i] == "0")
         amt = pricing.amounts(qty, price, line_disc, rate, incl)
         def _rxval(f):

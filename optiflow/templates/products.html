@@ -27,14 +27,14 @@ for quick price/cost changes (both are captured to the sync ledger).</p>
 <div class="card">
 <div class="lbl-row"><h3 class="mb0">Products already added <span class="sub muted" id="pCount">{{ rows|length }}</span></h3>
   <input id="pFind" type="search" autocomplete="off" placeholder="Find by name, SKU, item no. or category" aria-label="Find a product" style="max-width:320px"></div>
-<table class="tbl mt" id="pList"><thead><tr><th></th><th>Item no.</th><th>SKU</th><th>Product name</th><th>Category</th><th>HSN</th><th class="num">On hand</th><th class="num">Cost</th><th class="num">MRP</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
+<table class="tbl mt" id="pList"><thead><tr><th></th><th>Item no.</th><th>SKU</th><th>Product name</th><th>Category</th><th>HSN</th><th class="num" title="In this shop, without goods sent to another shop. Pick the shop in the top bar.">{{ here.name }}</th><th class="num" title="Every shop and goods on the way">All shops</th><th class="num">Cost</th><th class="num">MRP</th><th class="num">Tax %</th><th>Serial?</th><th>Update price</th><th></th></tr></thead><tbody>
 {% for p in rows %}
 <tr>
   <td><img class="pimg-thumb" src="{{ pimg(p.sku, p.kind) }}" alt="{{ p.name }}"></td>
   <td class="mono">{{ p.item_no }}</td><td class="mono">{{ p.sku }}</td><td>{{ p.name }}
     {% if not p.active %}<span class="badge muted">inactive</span>{% endif %}</td>
   <td>{% if p.category %}<span class="badge muted">{{ p.category.name }}</span>{% else %}<span class="badge warn">no category</span>{% endif %}</td><td class="mono">{{ look.hsn(p) or '—' }}</td>
-  <td class="num">{{ qty.get(p.id, 0) }}</td>
+  <td class="num"><b>{{ here_qty.get(p.id, 0)|qty }}</b></td><td class="num muted">{{ qty.get(p.id, 0)|qty }}</td>
   <td class="num">{{ p.cost|money }}</td><td class="num">{{ p.price|money }}</td>
   <td class="num">{{ (p.tax_rate * 100)|round(0)|int }}%</td>
   <td>{{ 'yes' if p.track_serial else '—' }}</td>
@@ -50,7 +50,7 @@ for quick price/cost changes (both are captured to the sync ledger).</p>
     <button class="btn sm ghost" onclick='open3d({{ p.id }}, {{ p.name | tojson }})'>◈ 3D</button>
     {% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="13" class="empty">No products yet. Add the first one above.</td></tr>
+{% else %}<tr><td colspan="14" class="empty">No products yet. Add the first one above.</td></tr>
 {% endfor %}
 </tbody></table>
 </div>

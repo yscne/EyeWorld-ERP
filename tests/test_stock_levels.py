@@ -8,7 +8,7 @@ import re
 from test_counter_workflows import _admin, _order, _post_order, _stocked_product
 from test_head_office import _head_office, _shop_user
 from test_ho_supply_flow import _checked_stock, _db
-from test_shop_rates import _move, _rates  # noqa: F401  (shop 2 at 10 %, shop 3 at 25 %)
+from test_shop_rates import _ho_id, _move, _rates  # noqa: F401  (shop 2 at 10 %, shop 3 at 25 %)
 
 from optiflow.models import Product, StockMove
 from optiflow.services.common import free_stock
@@ -94,3 +94,57 @@ def test_payables_show_what_a_shop_owes_head_office_once_it_receives_a_parcel():
     with _db() as db:
         assert {r["shop"].id for r in _owed_to_ho(db, SimpleNamespace(shop_id=2))} == {2}
         assert not [r for r in _owed_to_ho(db, SimpleNamespace(shop_id=3)) if r["shop"].id != 3]
+
+
+def test_goods_sent_to_a_shop_leave_head_office_stock_at_once():
+    from optiflow.services.common import on_shelf, stock_by_shop, stock_map
+    ho, hid = _head_office(), _ho_id()
+    pid = _checked_stock(ho, "LVL-SENT", 5)
+    code, client = _code(pid), _admin()
+    tr = _move(ho, pid, 2, 4)                       # sent, not received yet
+    with _db() as db:
+        assert stock_map(db, hid).get(pid) == 5      # still on head office's books
+        assert on_shelf(db, hid).get(pid) == 1 and free_stock(db, hid).get(pid) == 1
+        assert stock_by_shop(db, [hid, 2])[hid].get(pid) == 1
+    assert _row(client.get("/inventory", params={"shop": hid}).text, code)[3:6] == ["1", "", "1"]
+    there = _row(client.get("/inventory", params={"shop": 2}).text, code)
+    assert there[3] == "0" and there[6] == "4"      # on the way to the shop
+    every = _row(client.get("/inventory", params={"shop": "all"}).text, code)
+    assert every[-4:-2] == ["4", "5"]               # on the way, total
+    page = client.get("/head-office").text
+    row = re.search(r"<tr><td>[^<]*<span class=\"muted small mono\">LVL-SENT</span>(.*?)</tr>", page, re.S).group(1)
+    assert [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)] == ["1", "—", "—", "1"]
+    client.cookies.set("of_shop", str(hid))
+    labels = client.get("/inventory/labels", params={"shop": hid}).text
+    assert re.search(r'"code": "LVL-SENT"[^}]*"stock": 1\b', labels)
+    # Products & Prices: this shop's own stock, and every shop's beside it
+    line = re.search(r'<td class="mono">LVL-SENT</td>(.*?)</tr>', client.get("/products").text, re.S).group(1)
+    assert "<b>1</b>" in line and '<td class="num muted">5</td>' in line
+    with _shop_user(2) as shop:
+        assert shop.post(f"/transfers/{tr.id}/receive", follow_redirects=False).status_code == 303
+    assert _row(client.get("/inventory", params={"shop": hid}).text, code)[3] == "1"
+    assert _row(client.get("/inventory", params={"shop": 2}).text, code)[3] == "4"
+
+
+def test_when_everything_is_sent_the_item_is_gone_from_head_office_and_the_till_cannot_sell_it():
+    ho, hid = _head_office(), _ho_id()
+    pid = _checked_stock(ho, "LVL-ALLSENT", 2)
+    code, client = _code(pid), _admin()
+    _move(ho, pid, 2, 2)
+    assert f">{code}<" not in client.get("/inventory", params={"shop": hid}).text
+    assert "LVL-ALLSENT" not in client.get("/head-office").text.split('id="stock"')[1].split('id="franchises"')[0]
+    # a shop that sent its piece to another shop cannot sell it as well
+    from fastapi import HTTPException
+    from optiflow.models import Transfer, TransferLine
+    from optiflow.routers.pos_rt import _not_held
+    import pytest
+    mine = _stocked_product("LVL-BRANCH", 1, 1)
+    with _db() as db:
+        t = Transfer(number="TRF-LVL-1", from_shop=1, to_shop=3, status="in_transit", created_by=1)
+        db.add(t)
+        db.flush()
+        db.add(TransferLine(transfer_id=t.id, product_id=mine, qty=1, unit_cost=40))
+        db.commit()
+        with pytest.raises(HTTPException) as e:
+            _not_held(db, 1, [{"product_id": mine, "qty": 1}])
+        assert "on the way to another shop" in e.value.detail

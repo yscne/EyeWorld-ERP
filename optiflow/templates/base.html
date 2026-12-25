@@ -3,6 +3,8 @@
 <div class="topbar">
   <button id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation menu"
           aria-expanded="false" aria-controls="sidebar-nav">☰</button>
+  <button type="button" id="backBtn" class="tb-back" data-home="{{ home_for(user) if user is defined and user else '/dashboard' }}" data-user="{{ user.id if user is defined and user else 0 }}" aria-label="Back" title="Back" hidden>
+    <svg class="tb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
   <a class="brand-home" href="{{ home_for(user) if user is defined and user else '/dashboard' }}" aria-label="{{ identity.name }} — Home" title="Back to the first screen">
     <img class="logo" src="{{ identity.logo }}" alt="{{ identity.name }}">
     <span class="brand-lockup">

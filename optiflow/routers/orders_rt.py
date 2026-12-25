@@ -16,9 +16,9 @@ from ..services import discounts
 from ..services import orders as order_svc
 from ..services import sales as sales_svc
 from ..services import tax_categories, special_orders
-from ..services.common import stock_map
+from ..services.common import on_shelf
 from ..web import (render, redirect, parse_date, selling_shops,
-                   current_shop_id, posted_shop_id, require_shop)
+                   current_shop_id, may_use_shop, posted_shop_id, require_shop)
 
 router = APIRouter()
 
@@ -84,8 +84,9 @@ def _xlsx_response(buf, filename: str):
 
 @router.get("/orders/{order_id}/print")
 def order_print(order_id: int, request: Request, user=Depends(auth.require_user),
-                db: Session = Depends(get_main_session)):
-    """The order as a bill: the customer's copy and the shop's work order."""
+                db: Session = Depends(get_main_session), next: str = ""):
+    """The order as a bill: the customer's copy and the shop's work order.
+    next=new prints it at once and goes on to a new sales order."""
     from ..models import Patient, Staff
     from ..services import bill_print
     order = db.get(SalesOrder, order_id)
@@ -96,7 +97,7 @@ def order_print(order_id: int, request: Request, user=Depends(auth.require_user)
         "patient": db.get(Patient, order.patient_id) if order.patient_id else None,
         "seller": _seller_name(db, order),
         "consultant": db.get(Staff, order.consultant_id) if order.consultant_id else None,
-        "page_title": f"Print {order.number}"})
+        "go_new": next == "new", "page_title": f"Print {order.number}"})
 
 
 @router.get("/orders/{order_id}/export.xlsx")
@@ -165,7 +166,8 @@ def orders_list(request: Request, user=Depends(auth.require_user),
 @router.get("/orders/new")
 def order_new(request: Request, user=Depends(auth.require_user),
               db: Session = Depends(get_main_session),
-              quotation_id: int = 0, customer_id: int = 0, prescription_id: int = 0, patient_id: int = 0):
+              quotation_id: int = 0, customer_id: int = 0, prescription_id: int = 0, patient_id: int = 0,
+              done: int = 0, receipt: int = 0):
     shops = selling_shops(db, user)
     prefill, quote = [], None
     if quotation_id:
@@ -174,7 +176,7 @@ def order_new(request: Request, user=Depends(auth.require_user),
         qlines = db.execute(select(QuotationLine).where(
             QuotationLine.quotation_id == quote.id)).scalars().all()
         prefill = [{"product_id": ql.product_id or 0, "description": ql.description,
-                    "qty": ql.qty, "unit_price": ql.price, "tax_rate": ql.tax_rate,
+                    "qty": ql.qty, "unit_price": ql.price, "discount": ql.discount, "tax_rate": ql.tax_rate,
                     "incl_tax": bool(ql.incl_tax),
                     "rx_eye": ql.rx_eye, "rx_sph": ql.rx_sph, "rx_cyl": ql.rx_cyl,
                     "rx_axis": ql.rx_axis, "rx_add": ql.rx_add}
@@ -194,7 +196,17 @@ def order_new(request: Request, user=Depends(auth.require_user),
         else current_shop_id(request, shops)
     return _order_form(request, user, db, shops=shops, quote=quote, prefill=prefill,
                        cust=cust, shop_id=shop_id, rx_pick=prescription_id,
-                       rx_patient=rx_patient)
+                       rx_patient=rx_patient, **_just_done(db, user, done, receipt))
+
+
+def _just_done(db: Session, user, order_id: int, adv_id: int) -> dict:
+    """The order whose paper was just printed, to print again or open from the new one."""
+    order = db.get(SalesOrder, order_id) if order_id else None
+    adv = db.get(CustomerAdvance, adv_id) if adv_id else None
+    order = order if order and may_use_shop(user, order.shop_id) else None
+    adv = adv if adv and may_use_shop(user, adv.shop_id) else None
+    who = (order or adv).customer_id if order or adv else None
+    return {"done": order, "done_receipt": adv.id if adv else 0, "done_cust": db.get(Customer, who) if who else None}
 
 
 def _line_products(db: Session, ids, shop_id: int, order_id: int | None = None) -> dict:
@@ -234,7 +246,7 @@ def _staff_names(db: Session) -> list[str]:
 
 
 def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, cust,
-                shop_id, rx_pick, rx_patient, edit_order=None):
+                shop_id, rx_pick, rx_patient, edit_order=None, done=None, done_receipt=0, done_cust=None):
     """The order form, new or editing a saved order: a bill. Items are found
     by the search box under the last line, not sent with the page."""
     look = tax_categories.Lookup(db)
@@ -244,6 +256,7 @@ def _order_form(request: Request, user, db: Session, *, shops, quote, prefill, c
     fmt = lambda d: d.strftime("%Y-%m-%d") if d else ""  # noqa: E731
     return render(request, "order_new.html",
                   {"user": user, "prods": prods, "quote": quote, "prefill": prefill,
+                   "done": done, "done_receipt": done_receipt, "done_cust": done_cust,
                    "brand_names": list(db.execute(select(Brand.name).where(Brand.active == True)  # noqa: E712
                                                   .order_by(Brand.name)).scalars()),
                    "paid_before": order_svc.order_money(db, edit_order)["paid"] if edit_order else 0,
@@ -340,12 +353,12 @@ async def order_update(order_id: int, request: Request, user=Depends(auth.requir
             own_frame=bool(form.get("own_frame")), own_frame_details=form.get("own_frame_details", ""))
         from ..services import stock_requests as req_svc
         req_svc.request_for_order(db, order, user.id)
-        _take_payments(db, order, form, user)
+        adv = _take_payments(db, order, form, user)
     except ValueError as e:
         db.rollback()
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect(_after_save(db, order))
+    return redirect(_after_save(db, order, adv))
 
 
 def _people(db: Session, form) -> dict:
@@ -357,11 +370,12 @@ def _people(db: Session, form) -> dict:
     return out
 
 
-def _take_payments(db: Session, order: SalesOrder, form, user) -> None:
-    """Money taken on the bill itself: one amount per method (split payment)."""
+def _take_payments(db: Session, order: SalesOrder, form, user):
+    """Money taken on the bill itself: one amount per method (split payment).
+    Returns the advance to print a receipt for, or None."""
     raw = form.get("payments") or ""
     if not raw:
-        return
+        return None
     try:
         pays = json.loads(raw)
     except json.JSONDecodeError:
@@ -384,16 +398,34 @@ def _take_payments(db: Session, order: SalesOrder, form, user) -> None:
         raise ValueError("enter the customer's name and phone to take a payment on the order")
     if round(sum(a for _, a in rows), 2) > round(order.total or 0, 2) + 0.009:
         raise ValueError(f"the payment is more than the bill ({order.total:.2f})")
-    for method, amount in rows:
-        order_svc.collect_on_order(db, order, amount=amount, method=method, user_id=user.id,
-                                   note=f"Paid on {order.number} ({method})")
+    taken = [order_svc.collect_on_order(db, order, amount=amount, method=method, user_id=user.id,
+                                        note=f"{_ON_BILL}{order.number} ({method})") for method, amount in rows]
+    return next((a for a in taken if a), None)
 
 
-def _after_save(db: Session, order: SalesOrder) -> str:
-    """Open the order; on its details form when a special order line needs them."""
+_ON_BILL = "Paid on "
+
+
+def _taken_together(db: Session, adv) -> list:
+    """The advances one receipt is for: a bill paid partly in cash and partly by
+    card is one payment to the customer. Money taken later has its own receipt."""
+    from datetime import timedelta
+    if not adv.order_id or not (adv.note or "").startswith(_ON_BILL):
+        return [adv]
+    near = timedelta(seconds=5)
+    return list(db.execute(select(CustomerAdvance).where(
+        CustomerAdvance.order_id == adv.order_id, CustomerAdvance.note.startswith(_ON_BILL),
+        CustomerAdvance.created_at.between(adv.created_at - near, adv.created_at + near))
+        .order_by(CustomerAdvance.id)).scalars())
+
+
+def _after_save(db: Session, order: SalesOrder, adv=None) -> str:
+    """Open the order, with the receipt to print when money was taken; on its
+    details form when a special order line needs them."""
+    receipt = f"receipt={adv.id}" if adv else ""
     if order_svc.details_to_fill(db, [order.id]):
-        return f"/orders/{order.id}?details=1#special"
-    return f"/orders/{order.id}"
+        return f"/orders/{order.id}?details=1{'&' + receipt if receipt else ''}#special"
+    return f"/orders/{order.id}{'?' + receipt if receipt else ''}"
 
 
 @router.post("/orders/new")
@@ -454,12 +486,12 @@ async def order_create(request: Request, user=Depends(auth.require_user),
         # whatever the shop cannot fill from its shelf goes to the head office
         from ..services import stock_requests as req_svc
         req_svc.request_for_order(db, order, user.id)
-        _take_payments(db, order, form, user)
+        adv = _take_payments(db, order, form, user)
     except ValueError as e:
         db.rollback()  # a rejected order must not leave a new customer behind
         raise HTTPException(409, str(e))
     db.commit()
-    return redirect(_after_save(db, order))
+    return redirect(_after_save(db, order, adv))
 
 
 def _flow_context(db: Session, order: SalesOrder, lab_job) -> dict:
@@ -555,7 +587,9 @@ async def order_special_save(order_id: int, line_id: int, request: Request,
                              user=Depends(auth.require_user), db: Session = Depends(get_main_session)):
     """The special order details, filled after billing."""
     order = _order_to_change(db, user, order_id)
-    form = await request.form()
+    form = dict(await request.form())
+    paid = str(form.pop("receipt", "") or "")
+    paid = f"receipt={paid}" if paid.isdigit() else ""
     try:
         order_svc.complete_special(db, order, line_id, {k: str(v) for k, v in form.items()})
     except ValueError as e:
@@ -564,7 +598,9 @@ async def order_special_save(order_id: int, line_id: int, request: Request,
     db.commit()
     left = any(s["missing"] for s in _specials(db, order, db.execute(select(SalesOrderLine).where(
         SalesOrderLine.order_id == order.id)).scalars().all()))
-    return redirect(f"/orders/{order.id}" + ("?details=1#special" if left else "#special"))
+    if left:
+        return redirect(f"/orders/{order.id}?details=1{'&' + paid if paid else ''}#special")
+    return redirect(f"/orders/{order.id}" + (f"?{paid}" if paid else "#special"))
 
 
 @router.get("/orders/{order_id}")
@@ -582,6 +618,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
     advances = db.execute(select(CustomerAdvance)
                           .where(CustomerAdvance.order_id == order_id)
                           .order_by(CustomerAdvance.id)).scalars().all()
+    just_paid = next((a for a in advances if a.id == receipt), None)
     money = order_svc.order_money(db, order)
     # every payment on this order: advances, and money paid on its invoices
     inv_no = {s.id: s.number for s in deliveries}
@@ -595,7 +632,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                      Payment.sale_id.in_(list(inv_no)), Payment.method != "credit")).scalars()]
     payments.sort(key=lambda p: p["at"] or datetime.min)
     # lines this shop does not hold enough of, so delivering can warn first
-    free_here = stock_map(db, order.shop_id)
+    free_here = on_shelf(db, order.shop_id)
     kinds = dict(db.execute(select(Product.id, Product.kind).where(
         Product.id.in_([l.product_id for l in lines]))).all())
     in_shop = {l.id: round(free_here.get(l.product_id, 0.0), 2) for l in lines
@@ -634,7 +671,7 @@ def order_view(order_id: int, request: Request, user=Depends(auth.require_user),
                    "lens": lens, "lens_active": any(c.status == "active" for cs in lens.values() for c in cs),
                    "shop": db.get(Shop, order.shop_id),
                    "deliveries": deliveries, "quote": quote,
-                   "just_paid": next((a for a in advances if a.id == receipt), None),
+                   "just_paid": just_paid, "paid_now": round(sum(a.amount for a in _taken_together(db, just_paid)), 2) if just_paid else 0,
                    "money": money, "payments": payments, "in_shop": in_shop,
                    "pay_methods": order_svc.COLLECT_METHODS,
                    "po_links": po_links, "shorts": shorts,
@@ -1029,9 +1066,10 @@ async def order_remake(order_id: int, request: Request, user=Depends(auth.requir
 
 @router.get("/advances/{adv_id}/receipt")
 def advance_receipt(adv_id: int, request: Request, user=Depends(auth.require_user),
-                    db: Session = Depends(get_main_session)):
+                    db: Session = Depends(get_main_session), next: str = ""):
     """Receipt for money taken before the final bill. It shows the order as it
-    stood when this money was taken, so a reprint reads the same."""
+    stood when this money was taken, so a reprint reads the same.
+    next=new prints it at once and goes on to a new sales order."""
     from ..models import Patient
     from ..services.india import words_inr
     adv = db.get(CustomerAdvance, adv_id)
@@ -1040,24 +1078,29 @@ def advance_receipt(adv_id: int, request: Request, user=Depends(auth.require_use
     order = db.get(SalesOrder, adv.order_id) if adv.order_id else None
     shop = db.get(Shop, adv.shop_id)
     before, items = 0.0, []
+    parts = _taken_together(db, adv)
+    adv, amount = parts[0], round(sum(a.amount for a in parts), 2)
     if order:
+        from ..services.tax_categories import Lookup
+        look = Lookup(db)
         before = sum(a.amount - a.refunded for a in db.execute(select(CustomerAdvance).where(
             CustomerAdvance.order_id == order.id, CustomerAdvance.id < adv.id)).scalars())
         before += sum(p.amount for p in db.execute(select(Payment).join(Sale, Sale.id == Payment.sale_id).where(
             Sale.order_id == order.id, Sale.ref_sale_id.is_(None), Payment.method != "credit",
             Payment.created_at < adv.created_at)).scalars())
-        items = [(desc or name, qty) for name, desc, qty in db.execute(
-            select(Product.name, SalesOrderLine.description, SalesOrderLine.qty)
-            .outerjoin(Product, Product.id == SalesOrderLine.product_id)
+        items = [{"name": l.description or (p.name if p else ""), "qty": l.qty, "gst": round((l.tax_rate or 0) * 100, 2),
+                  "hsn": l.hsn_code or look.hsn(p)} for l, p in db.execute(
+            select(SalesOrderLine, Product).outerjoin(Product, Product.id == SalesOrderLine.product_id)
             .where(SalesOrderLine.order_id == order.id).order_by(SalesOrderLine.id))]
     return render(request, "advance_receipt.html", {
         "user": user, "adv": adv, "order": order, "shop": shop, "items": items,
+        "parts": parts, "amount": amount, "refunded": round(sum(a.refunded for a in parts), 2), "go_new": next == "new",
         "customer": db.get(Customer, adv.customer_id),
         "patient": db.get(Patient, order.patient_id) if order and order.patient_id else None,
         "number": f"ADV-{shop.code if shop else adv.shop_id}-{adv.id:05d}",
         "before": round(before, 2),
-        "balance": round(max(order.total - before - adv.amount, 0.0), 2) if order else 0.0,
-        "words": words_inr(adv.amount), "page_title": "Advance receipt"})
+        "balance": round(max(order.total - before - amount, 0.0), 2) if order else 0.0,
+        "words": words_inr(amount), "page_title": "Advance receipt"})
 
 
 @router.post("/advances/add")

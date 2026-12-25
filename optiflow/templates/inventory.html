@@ -4,7 +4,7 @@
   <div>
     <h1 class="mb0">{{ page_title }}{% if shop %} · {{ shop.name }}{% elif not shop_id %} · all shops{% endif %}</h1>
     <p class="muted">{{ rows|length }} items · {{ total_qty|qty }} pieces · stock value {{ total_value|money }}
-      {% if shop_id %}<br><span class="small">Free to sell = in the shop less what is held for customers' orders: the stock the POS and the sales order show.</span>{% endif %}</p>
+      {% if shop_id %}<br><span class="small">Free to sell = in the shop less what is held for customers' orders: the stock the POS and the sales order show. Goods sent to another shop are not counted here.</span>{% endif %}</p>
   </div>
 </div>
 <form class="card stock-filter" method="get" action="/inventory" id="stockFilter">
@@ -51,6 +51,7 @@ function pickShop(sel) {
 {% else %}
 <table class="tbl"><thead><tr><th>Barcode</th><th>Product</th><th>Brand</th><th>Category</th>
   {% for s in shops %}<th class="num" title="{{ s.code }}">{{ s.name }}</th>{% endfor %}
+  <th class="num" title="Sent by one shop, not received by the other yet">On the way</th>
   <th class="num">Total</th><th class="num">Value</th><th>Status</th></tr></thead><tbody>
 {% for r in rows %}
 <tr>
@@ -59,11 +60,12 @@ function pickShop(sel) {
   <td>{{ r.product.brand.name if r.product.brand else '' }}</td>
   <td><span class="badge muted">{{ r.cat.name if r.cat else r.product.kind }}</span></td>
   {% for s in shops %}<td class="num">{{ r.per[s.id]|qty if r.per[s.id] else '' }}</td>{% endfor %}
+  <td class="num">{{ r.coming|qty if r.coming else '' }}</td>
   <td class="num"><b>{{ r.qty|qty }}</b></td>
   <td class="num">{{ r.value|money }}</td>
   <td><span class="badge {{ 'bad' if r.state == 'out' else ('warn' if r.state == 'low' else 'ok') }}">{{ r.state }}</span></td>
 </tr>
-{% else %}<tr><td colspan="{{ 7 + shops|length }}" class="muted">No stock{{ ' matching "' ~ q ~ '"' if q }}.</td></tr>
+{% else %}<tr><td colspan="{{ 8 + shops|length }}" class="muted">No stock{{ ' matching "' ~ q ~ '"' if q }}.</td></tr>
 {% endfor %}
 </tbody></table>
 {% endif %}

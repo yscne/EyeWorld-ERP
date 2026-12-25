@@ -7,6 +7,9 @@ sale cannot be checked out, until someone who may give that much approves it.
 The discount is measured per line against the product's own price, so lowering
 the rate counts as a discount too. Promotions the system gives and loyalty
 points the customer redeems do not count.
+
+Nobody types a rate over a product's own price while selling, the admin
+included (fixed_rate): what comes off is a discount, so it is seen and limited.
 """
 from __future__ import annotations
 
@@ -23,6 +26,21 @@ from .sync_capture import capture, txn
 SALES_MAX, MANAGER_MAX = 5.0, 10.0
 SLACK = 0.05          # paise rounding never trips a limit
 TRIGGER = "discount_pct"
+
+
+def fixed_rate(product: Product | None, typed, agreed=()) -> float:
+    """The rate a product is sold at: its own price, or one agreed before on the same
+    order or quotation. Another rate is refused. A product without a price, and an
+    item made to order, have none of their own: those are sold at the rate typed."""
+    rate = round(float(typed or 0), 2)
+    own = round(float(product.price or 0), 2) if product is not None else 0.0
+    if own <= 0 or (product.sku or "").startswith("SO-"):
+        return rate
+    if rate <= 0:
+        return own
+    if abs(rate - own) < 0.006 or any(abs(rate - round(float(a or 0), 2)) < 0.006 for a in agreed):
+        return rate
+    raise ValueError(f"the rate of {product.name} is fixed at {own:.2f}. Add it again at that rate, or give a discount instead")
 
 
 def limit_for(user) -> float:

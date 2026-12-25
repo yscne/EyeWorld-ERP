@@ -1,7 +1,8 @@
 /* OptiFlow shared UI behaviours:
    1. HTML confirmation dialogs (no native confirm()) for forms marked data-confirm
    2. Screen description injected under each page title (body[data-help])
-   3. Inline narration validator shared by entry forms            */
+   3. Inline narration validator shared by entry forms
+   4. The Back button: to the screen, or the tab on it, that was open before */
 (function () {
   'use strict';
 
@@ -135,6 +136,93 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', nameTab);
   } else { nameTab(); }
+
+  /* ------------------------------------------------- the Back button --- */
+  /* It goes back over the screens opened in this browser tab. The browser's own
+     back would land on a form that was already saved, or on the address a save
+     was sent to; this one passes those by. sessionStorage keeps the way here:
+     [{u: address, h: tab on it, n: name}], this screen last.              */
+  (function () {
+    const btn = document.getElementById('backBtn');
+    if (!btn) return;
+    const KEY = 'ofTrail' + btn.dataset.user, SENT = 'ofSent';
+    const here = location.pathname + location.search;
+    const failed = !!document.querySelector('.error-wrap');            // nothing was saved: back to the form as it was
+    const passing = /[?&]next=new(&|$)/.test(location.search);         // prints, then moves on by itself
+    const path = function (u) { return u.split(/[?#]/)[0]; };
+    const isForm = function (u) { return /\/(new|edit)$/.test(path(u)); };
+    let at = -1;
+    function store(key, value) { try { sessionStorage.setItem(key, value); } catch (e) { /* storage is off: plain back */ } }
+    function read() { try { return JSON.parse(sessionStorage.getItem(KEY)) || []; } catch (e) { return []; } }
+    function find(t) { for (let i = t.length - 1; i >= 0; i--) if (t[i].u === here) return i; return -1; }
+
+    function arrive(kind) {
+      let t = read(), sent = null;
+      try { sent = sessionStorage.getItem(SENT); sessionStorage.removeItem(SENT); } catch (e) { /* as above */ }
+      if (failed || passing) { at = t.length; return; }
+      const last = t[t.length - 1], known = kind === 'navigate' ? -1 : find(t);
+      if (known >= 0) t = t.slice(0, known + 1);
+      else if (last && last.u === here) { /* opened again */ }
+      else {
+        if (last && sent === last.u) {
+          if (path(last.u) === path(here)) t.pop();                    // saved something on this same screen
+          else if (isForm(last.u)) last.used = 1;                      // the form is done with
+        }
+        t.push({u: here});
+      }
+      t = t.slice(-40);
+      at = t.length - 1;
+      store(KEY, JSON.stringify(t));
+    }
+    function before() {
+      const t = read();
+      let i = Math.min(at, t.length) - 1;
+      while (i >= 0 && (t[i].used || t[i].u === here)) i--;
+      return i;
+    }
+    function refresh() {
+      const i = before(), step = history.state && history.state.ofTab, to = !step && i >= 0 ? read()[i] : null;
+      const name = to && (path(to.u) === (window.OF_BASE || '') + path(btn.dataset.home) ? 'the first screen' : to.n);
+      btn.hidden = !failed && !step && i < 0 && path(btn.dataset.home) === path(here).replace(window.OF_BASE || '', '');
+      btn.title = name ? 'Back to ' + name : 'Back';
+    }
+    btn.addEventListener('click', function () {
+      if (failed && history.length > 1 || history.state && history.state.ofTab) { history.back(); return; }
+      const t = read(), i = before();
+      if (i < 0) { location.href = (window.OF_BASE || '') + btn.dataset.home; return; }
+      let from = '';
+      try { const r = new URL(document.referrer); if (r.origin === location.origin) from = r.pathname + r.search; } catch (e) { /* no referrer */ }
+      /* the browser's own step back brings the place on the page and what was typed with it */
+      if (i === at - 1 && from === t[i].u && history.length > 1) { history.back(); return; }
+      store(KEY, JSON.stringify(t.slice(0, i + 1)));
+      location.href = t[i].u + (t[i].h || '');
+    });
+    window.addEventListener('submit', function (e) {
+      const f = e.target;
+      if (!e.defaultPrevented && f instanceof HTMLFormElement && f.target !== '_blank'
+          && (f.getAttribute('method') || 'get').toLowerCase() === 'post') store(SENT, here);
+    });
+    window.addEventListener('pagehide', function () {
+      const t = read();
+      if (!t[at] || t[at].u !== here) return;
+      t[at].h = location.hash;
+      t[at].n = document.title.split(' \u00b7 ')[0].slice(0, 60);
+      store(KEY, JSON.stringify(t));
+    });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) { arrive('back_forward'); refresh(); } });
+    window.addEventListener('popstate', refresh);
+    const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    arrive(nav ? nav.type : 'navigate');
+    refresh();
+
+    /* tabs on one screen: opening one is a step that Back undoes */
+    window.OF.openTab = function (id) {
+      const st = Object.assign({}, history.state);
+      st.ofTab = (st.ofTab || 0) + 1;
+      history.pushState(st, '', '#' + id);
+      refresh();
+    };
+  })();
 
   /* ------------------------------------- responsive sidebar drawer ---- */
   /* ≤900px the sidebar becomes an off-canvas drawer: hamburger toggles it,

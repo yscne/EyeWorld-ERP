@@ -171,3 +171,17 @@ def test_branch_one_off_insert_cannot_overwrite_master():
         payload["active"] = True
         assert replicate.apply(db, [change], "SH07")["rejected"] == 1
         db.rollback()
+
+
+def test_the_second_lens_offers_the_frame_sizes_of_the_first():
+    client = _admin()
+    with _db() as db:
+        cat = db.query(Category).filter_by(kind="lens", active=True).first().id
+    rows = [dict(special=dict(category=cat, name="Pair 1.6"), brand="Essilor", qty=1, unit_price=900,
+                 rx_eye=eye, rx_sph=-1) for eye in ("od", "os")]
+    order = _order(_post_order(client, shop_id="1", lines=json.dumps(rows)))
+    page = client.get(f"/orders/{order.id}?details=1").text
+    # offered on the second lens only; the first empty box of the first lens has the cursor
+    assert page.count("data-same hidden></button>") == 1 and page.count(" data-first>") == 1
+    assert page.index(" data-first>") < page.index("data-same hidden>")
+    assert "data-first" not in client.get(f"/orders/{order.id}").text.split("<script>")[0]

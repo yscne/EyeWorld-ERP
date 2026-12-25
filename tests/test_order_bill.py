@@ -36,11 +36,11 @@ def _text(html):
 # --------------------------------------------------------------- GST per line
 def test_gst_can_be_set_on_each_line_and_reaches_the_invoice():
     client = _admin()
-    pid = _stocked_product("GST-LINE", 1, 5)
+    pid, other = _stocked_product("GST-LINE", 1, 5), _stocked_product("GST-LINE-2", 1, 5)
     with _db() as db:
         own = db.get(Product, pid).tax_rate
     rows = [{"product_id": pid, "qty": 1, "unit_price": 1050, "tax_rate": 0.05},
-            {"product_id": pid, "qty": 1, "unit_price": 1120, "tax_rate": 0.12},
+            {"product_id": other, "qty": 1, "unit_price": 1120, "tax_rate": 0.12},
             _custom(tax_rate=0.18), _custom("Plain lens")]
     o = _order(_post_order(client, shop_id="1", lines=json.dumps(rows)))
     got = _lines(o.id)

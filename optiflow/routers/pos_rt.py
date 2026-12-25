@@ -125,6 +125,12 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
                 customer_id = cust.id
     disc_amt = float(payload.get("discount", 0) or 0)
     try:
+        for it in items:
+            it["unit_price"] = discounts.fixed_rate(db.get(Product, int(it.get("product_id") or 0)), it.get("unit_price"))
+    except (ValueError, TypeError) as e:
+        db.rollback()
+        raise HTTPException(409, str(e)[:1].upper() + str(e)[1:] + ".")
+    try:
         # loyalty points are the customer's own money, so they are added after this
         discounts.use_cart_approval(db, shop_id=shop_id, items=items, bill_discount=disc_amt, user=user)
         seller_id = sales_svc.staff_pick(db, payload.get("seller_id"))
@@ -166,11 +172,12 @@ async def checkout(request: Request, user=Depends(auth.require_user), db: Sessio
 
 
 def _not_held(db: Session, shop_id: int, items: list) -> None:
-    """The till cannot sell stock held for a customer's sales order."""
-    from ..services.common import stock_map
+    """The till cannot sell stock held for a customer's sales order, or stock already sent to another shop."""
+    from ..services.common import on_shelf
     from ..services.reservations import held, holders
-    holds = held(db, shop_id)
-    if not holds:
+    from ..services.stock_requests import in_transit_out
+    holds, away = held(db, shop_id), in_transit_out(db, shop_id)
+    if not holds and not away:
         return
     want: dict[int, float] = {}
     for it in items:
@@ -179,9 +186,13 @@ def _not_held(db: Session, shop_id: int, items: list) -> None:
         except (TypeError, ValueError, AttributeError):
             continue
         want[pid] = want.get(pid, 0.0) + q
-    have = stock_map(db, shop_id=shop_id)
+    have = on_shelf(db, shop_id)
     for pid, q in want.items():
-        h = holds.get(pid, 0.0)
+        h, sent = holds.get(pid, 0.0), away.get(pid, 0.0)
+        if h <= 1e-9 and sent > 1e-9 and q > have.get(pid, 0.0) + 1e-6:
+            p = db.get(Product, pid)
+            raise HTTPException(409, f"{p.name if p else pid}: {sent:g} from this shop {'is' if sent == 1 else 'are'} already on the "
+                                     f"way to another shop, so only {max(have.get(pid, 0.0), 0.0):g} can be sold here.")
         if h > 1e-9 and q > have.get(pid, 0.0) - h + 1e-6:
             p = db.get(Product, pid)
             free = max(have.get(pid, 0.0) - h, 0.0)

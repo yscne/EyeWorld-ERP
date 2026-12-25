@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .labels import PT_MM
+from .labels import FONTS, PT_MM
 
 FINE = 8                # a letter is drawn this many times finer, then fitted to the dots
 INK = 128               # a dot is printed when at least half of it is covered
@@ -28,6 +28,17 @@ ELLIPSIS = "…"
 # Arial Bold comes with every Windows and Mac. Squeezed to 0.82 it is as narrow as
 # Arial Narrow Bold, which only comes with Office. The last one is part of reportlab.
 _FONTS = (("arialbd.ttf", 0.82), ("Arial Bold.ttf", 0.82), ("LiberationSans-Bold.ttf", 0.82), ("VeraBd.ttf", 0.68))
+# The other fonts to choose from (labels.FONTS), under their names on Windows and on a Mac, each
+# squeezed so that a line holds about as much as in Arial. Letters one lacks come from Arial.
+_CHOICES = {
+    "tahoma": (("tahomabd.ttf", 0.8), ("Tahoma Bold.ttf", 0.8)),
+    "verdana": (("verdanab.ttf", 0.72), ("Verdana Bold.ttf", 0.72)),
+    "trebuchet": (("trebucbd.ttf", 0.9), ("Trebuchet MS Bold.ttf", 0.9)),
+    "impact": (("impact.ttf", 1.0), ("Impact.ttf", 1.0)),
+    "times": (("timesbd.ttf", 0.88), ("Times New Roman Bold.ttf", 0.88)),
+    "courier": (("courbd.ttf", 0.8), ("Courier New Bold.ttf", 0.8)),
+}
+_INKS = {"times": 84, "courier": 100, "impact": 168}     # thin strokes must not break off, thick ones not close up
 _SPARE = ("arialuni.ttf", "Arial Unicode.ttf", "segoeuib.ttf", "NirmalaB.ttf", "Nirmala.ttc")     # for letters Arial does not have
 
 
@@ -46,11 +57,17 @@ def _folders() -> list[Path]:
             Path("/Library/Fonts"), Path("/usr/share/fonts/truetype/liberation"), Path(reportlab.__file__).parent / "fonts"]
 
 
+def fonts() -> list[tuple[str, str]]:
+    """(key, name) of the fonts this computer can draw tags in."""
+    return [(k, name) for k, (name, _) in FONTS.items()
+            if k == "arial" or any((folder / n).exists() for n, _ in _CHOICES[k] for folder in _folders())]
+
+
 @lru_cache(maxsize=None)
-def _faces() -> list[tuple[str, float, float]]:
-    """(file, squeeze, height of a capital letter at size 1) of the fonts this computer has, best first."""
+def _faces(face: str = "arial") -> list[tuple[str, float, float]]:
+    """(file, squeeze, height of a capital letter at size 1) of the fonts this computer has: the one chosen, then the others."""
     found = []
-    for names in (_FONTS, [(n, 0.82) for n in _SPARE]):
+    for names in (_CHOICES.get(face, ()), _FONTS, [(n, 0.82) for n in _SPARE]):
         for name, squeeze in names:
             for folder in _folders():
                 path = str(folder / name)
@@ -74,18 +91,18 @@ def _has(font, char: str) -> bool:
 
 
 @lru_cache(maxsize=8192)
-def _letter(char: str, cap: int):
+def _letter(char: str, cap: int, face: str = "arial"):
     """(dots, how far left of the pen they start, how far above the line, how far the pen moves on)."""
     if char == "₹":
         return _rupee(cap)
-    faces = _faces()
+    faces = _faces(face)
     for path, squeeze, height in faces:
         font = _font(path, cap / height * FINE)
         if _has(font, char):
             break
     else:
         if char != "?":
-            return _letter("?", cap)
+            return _letter("?", cap, face)
         path, squeeze, height = faces[0]
         font = _font(path, cap / height * FINE)
     step = font.getlength(char) * squeeze / FINE
@@ -94,6 +111,7 @@ def _letter(char: str, cap: int):
     side, below = 2, max(3, cap // 3)
     above = cap + max(3, cap // 3)
     wide, high = math.ceil(step) + 2 * side + 2, above + below
+    ink = _INKS.get(face, INK) if any(path.endswith(n) for n, _ in _CHOICES.get(face, ())) else INK
     best = None
     for shift in range(FINE):       # where on the dots the letter comes out sharpest
         fine = Image.new("L", (round(wide * FINE / squeeze), high * FINE), 0)
@@ -102,7 +120,7 @@ def _letter(char: str, cap: int):
         doubt = sum(min(v, 255 - v) * n for v, n in enumerate(grey.histogram()))
         if best is None or doubt < best[0]:
             best = doubt, grey
-    return best[1].point(lambda v: 255 if v >= INK else 0).convert("1"), side, above, step
+    return best[1].point(lambda v: 255 if v >= ink else 0).convert("1"), side, above, step
 
 
 def _rupee(cap: int):
@@ -131,44 +149,44 @@ def _rupee(cap: int):
     return grey.point(lambda v: 255 if v >= INK else 0).convert("1"), 0, cap, wide + max(1, round(cap * 0.09))
 
 
-def width(text: str, cap: int) -> int:
+def width(text: str, cap: int, face: str = "arial") -> int:
     """Dots the text takes."""
-    return round(sum(_letter(c, cap)[3] + SPACING for c in text) - (SPACING if text else 0))
+    return round(sum(_letter(c, cap, face)[3] + SPACING for c in text) - (SPACING if text else 0))
 
 
-def descent(text: str, cap: int) -> int:
+def descent(text: str, cap: int, face: str = "arial") -> int:
     """Printed dots below the baseline, e.g. the comma in a price."""
     below = 0
     for char in text:
-        dots, _, above, _ = _letter(char, cap)
+        dots, _, above, _ = _letter(char, cap, face)
         if dots is not None and (bounds := dots.getbbox()):
             below = max(below, bounds[3] - above)
     return below
 
 
-def write(im: Image.Image, x: float, line: int, text: str, cap: int) -> None:
+def write(im: Image.Image, x: float, line: int, text: str, cap: int, face: str = "arial") -> None:
     """Text from x on, standing on the given row of dots."""
     for char in text:
-        dots, left, above, step = _letter(char, cap)
+        dots, left, above, step = _letter(char, cap, face)
         if dots is not None:
             im.paste(1, (round(x) - left, line - above), dots)
         x += step + SPACING
 
 
-def cut(text: str, cap: int, room: int) -> str:
+def cut(text: str, cap: int, room: int, face: str = "arial") -> str:
     """As much of the text as fits."""
-    if width(text, cap) <= room:
+    if width(text, cap, face) <= room:
         return text
-    while text and width(text + ELLIPSIS, cap) > room:
+    while text and width(text + ELLIPSIS, cap, face) > room:
         text = text[:-1]
     return text.rstrip() + ELLIPSIS
 
 
-def fit(text: str, cap: int, room: int, smallest: int) -> tuple[str, int]:
+def fit(text: str, cap: int, room: int, smallest: int, face: str = "arial") -> tuple[str, int]:
     """The text, smaller if it has to be, cut only when that is not enough."""
-    while cap > smallest and width(text, cap) > room:
+    while cap > smallest and width(text, cap, face) > room:
         cap -= 1
-    return cut(text, cap, room), cap
+    return cut(text, cap, room, face), cap
 
 
 def bars(im: Image.Image, x: int, y: int, modules: str, dot: int, high: int) -> None:

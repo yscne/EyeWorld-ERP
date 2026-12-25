@@ -13,22 +13,23 @@
       <tr><td>Date</td><td>{{ q.created_at.strftime('%d/%m/%Y') if q.created_at else '' }}</td></tr>
     </table>
   </div>
+  {% set any_disc = lines|selectattr("discount")|list %}
   <table class="tbl mt">
-    <thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th>
+    <thead><tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th>{% if any_disc %}<th class="num">Discount</th>{% endif %}
       <th class="num">Tax %</th><th class="num">Line total</th></tr></thead>
     <tbody>
       {% for l in lines %}
       <tr><td>{{ loop.index }}</td><td>{{ l.description }}</td>
         <td class="num">{{ "%.0f"|format(l.qty) }}</td>
-        <td class="num">{{ "%.2f"|format(l.price) }}</td>
+        <td class="num">{{ "%.2f"|format(l.price) }}</td>{% if any_disc %}<td class="num">{{ "%.2f"|format(l.discount or 0) }}</td>{% endif %}
         <td class="num">{{ "%.0f%%"|format(l.tax_rate * 100) if l.tax_rate and l.tax_rate <= 1 else (l.tax_rate or 0) }}</td>
         <td class="num">{{ "%.2f"|format((l.qty * l.price - (l.discount or 0)) * (1 if l.incl_tax else 1 + (l.tax_rate or 0))) }}</td></tr>
       {% endfor %}
     </tbody>
     <tfoot>
-      <tr><td colspan="5" class="num">Taxable value</td><td class="num">{{ "%.2f"|format(q.subtotal or 0) }}</td></tr>
-      <tr><td colspan="5" class="num">GST</td><td class="num">{{ "%.2f"|format(q.tax or 0) }}</td></tr>
-      <tr class="grand"><td colspan="5" class="num"><b>TOTAL</b></td><td class="num"><b>{{ q.total|inr }}</b></td></tr>
+      <tr><td colspan="{{ 6 if any_disc else 5 }}" class="num">Taxable value</td><td class="num">{{ "%.2f"|format(q.subtotal or 0) }}</td></tr>
+      <tr><td colspan="{{ 6 if any_disc else 5 }}" class="num">GST</td><td class="num">{{ "%.2f"|format(q.tax or 0) }}</td></tr>
+      <tr class="grand"><td colspan="{{ 6 if any_disc else 5 }}" class="num"><b>TOTAL</b></td><td class="num"><b>{{ q.total|inr }}</b></td></tr>
     </tfoot>
   </table>
   {% if lines|selectattr("incl_tax")|list %}<p class="muted small">Rates are MRP and include GST.</p>{% endif %}

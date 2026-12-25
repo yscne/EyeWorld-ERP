@@ -35,16 +35,17 @@
   <div class="rcpt-rule"></div>
   <table class="rcpt-lines">
     <thead><tr><th>Item</th><th class="r">Qty</th></tr></thead>
-    <tbody>{% for name, qty in items %}<tr><td>{{ name }}</td><td class="r">{{ '%g'|format(qty) }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for i in items %}<tr><td>{{ i.name }}<div class="rcpt-rx">HSN {{ i.hsn or '—' }} · GST {{ '%g'|format(i.gst) }}%</div></td><td class="r">{{ '%g'|format(i.qty) }}</td></tr>{% endfor %}</tbody>
   </table>{% endif %}
   <div class="rcpt-rule"></div>
   <table class="rcpt-kv">
     {% if order %}<tr><td>Order total</td><td class="r">{{ '%.2f'|format(order.total) }}</td></tr>
     {% if before > 0.009 %}<tr><td>Paid earlier</td><td class="r">{{ '%.2f'|format(before) }}</td></tr>{% endif %}{% endif %}
-    <tr class="rcpt-grand"><td>Advance received</td><td class="r">{{ '%.2f'|format(adv.amount) }}</td></tr>
-    {% if adv.method %}<tr><td>Paid by</td><td class="r">{{ adv.method|pay_method }}</td></tr>{% endif %}
+    <tr class="rcpt-grand"><td>Advance received</td><td class="r">{{ '%.2f'|format(amount) }}</td></tr>
+    {% if parts|length > 1 %}{% for a in parts %}<tr><td>{{ a.method|pay_method }}</td><td class="r">{{ '%.2f'|format(a.amount) }}</td></tr>{% endfor %}
+    {% elif adv.method %}<tr><td>Paid by</td><td class="r">{{ adv.method|pay_method }}</td></tr>{% endif %}
     {% if order %}<tr><td><b>Balance to pay</b></td><td class="r"><b>{{ '%.2f'|format(balance) }}</b></td></tr>{% endif %}
-    {% if adv.refunded > 0.009 %}<tr><td><b>Refunded since</b></td><td class="r"><b>{{ '%.2f'|format(adv.refunded) }}</b></td></tr>{% endif %}
+    {% if refunded > 0.009 %}<tr><td><b>Refunded since</b></td><td class="r"><b>{{ '%.2f'|format(refunded) }}</b></td></tr>{% endif %}
   </table>
   <div class="rcpt-words">{{ words }}</div>
   <div class="rcpt-rule"></div>
@@ -55,5 +56,8 @@
   <button class="btn" onclick="window.print()">Print</button>
   {% if order %}<a class="btn secondary" href="/orders/{{ order.id }}">← {{ order.number }}</a>
   {% else %}<a class="btn secondary" href="/advances">← Advances</a>{% endif %}
+  {% if can_open(user, '/orders/new') %}<a class="btn secondary" href="/orders/new">+ New sales order</a>{% endif %}
+  {% if go_new %}<p class="muted small">A new sales order opens after printing. <a href="/advances/{{ adv.id }}/receipt">Stay on this receipt</a></p>{% endif %}
 </div>
+{% include "_print_then_new.html" %}
 {% endblock %}

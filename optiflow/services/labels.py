@@ -129,6 +129,15 @@ FIELDS = [  # key, label, hint — printed in this order (barcode goes after pro
     ("colour", "Colour", ""),
 ]
 ABOVE = ("shop_name", "branch_name", "brand", "product_name", "product_type", "product_code")
+FONTS = {  # key: (name, the same for a web page). The files are in services/dots.py; all are used in bold
+    "arial": ("Arial", "Arial,Helvetica,sans-serif"),
+    "tahoma": ("Tahoma", "Tahoma,Arial,sans-serif"),
+    "verdana": ("Verdana", "Verdana,Arial,sans-serif"),
+    "trebuchet": ("Trebuchet MS", "'Trebuchet MS',Arial,sans-serif"),
+    "impact": ("Impact (extra thick)", "Impact,'Arial Black',sans-serif"),
+    "times": ("Times New Roman", "'Times New Roman',Times,serif"),
+    "courier": ("Courier New (typewriter)", "'Courier New',Courier,monospace"),
+}
 PRICE_PREFIXES = ["₹", "Rs.", "INR", "MRP ₹", ""]
 
 PRESETS = {  # standard A4 label sheets
@@ -152,7 +161,7 @@ TAG_DEFAULTS = {
 }
 
 DEFAULTS = {
-    "symbology": "code128", "bar_height": 10.0, "bar_width": 0.33, "show_number": True,
+    "font": "arial", "symbology": "code128", "bar_height": 10.0, "bar_width": 0.33, "show_number": True,
     "fields": ["product_code", "price"], "shop_name": "", "price_prefix": "₹", "extra_line": "",
     "text_size": 8.0, "layout": "tag", **{k: v for k, v in PRESETS["3x10"].items() if k != "name"},
     "offset_x": 0.0, "offset_y": 0.0, **TAG_DEFAULTS,
@@ -168,6 +177,7 @@ def clean(raw: dict) -> dict:
     """Settings from a form (or stored JSON): known keys only, numbers kept in range."""
     out = dict(DEFAULTS)
     get = raw.get
+    out["font"] = get("font") if get("font") in FONTS else DEFAULTS["font"]
     out["symbology"] = get("symbology") if get("symbology") in ("code128", "ean13") else "code128"
     # a key that is missing keeps its default; a form sends both keys explicitly
     sn = get("show_number", DEFAULTS["show_number"])
@@ -340,7 +350,7 @@ def sheets_html(items: list[tuple], s: dict, *, start: int = 1, auto_print: bool
         pages = [pages[only_page - 1]]
     out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>"
            "@page{size:A4;margin:0}html,body{margin:0;padding:0}"
-           "body{font-family:Arial,Helvetica,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}"
+           f"body{{font-family:{FONTS[s['font']][1]};color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}}"
            ".sheet{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;page-break-after:always;break-after:page}"
            ".sheet:last-child{page-break-after:auto;break-after:auto}"
            f".lbl{{position:absolute;width:{g['w']}mm;height:{g['h']}mm;box-sizing:border-box;padding:{PAD}mm;"
@@ -388,7 +398,7 @@ def label_inner(lab: dict) -> str:
 def single_label_html(lab: dict, s: dict, zoom: float = 3.0) -> str:
     """One label at real size, magnified on screen for the settings preview."""
     return ("<!doctype html><html><head><meta charset='utf-8'><style>"
-            "html,body{margin:0;background:transparent;font-family:Arial,Helvetica,sans-serif;color:#000}"
+            f"html,body{{margin:0;background:transparent;font-family:{FONTS[s['font']][1]};color:#000}}"
             f"body{{zoom:{zoom};display:flex;justify-content:center;padding:2mm}}"
             f".lbl{{width:{s['label_w']}mm;height:{s['label_h']}mm;box-sizing:border-box;padding:{PAD}mm;background:#fff;"
             "display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;text-align:center;"

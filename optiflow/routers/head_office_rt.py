@@ -43,12 +43,8 @@ def _active_shops(db: Session) -> list[Shop]:
 
 
 def _free_stock(db: Session, shop_ids: list[int]) -> dict:
-    """Stock each shop can still give: on hand minus what is on its way out."""
-    stock = stock_by_shop(db, shop_ids)
-    for (sid, pid), q in req_svc.in_transit_out(db).items():
-        if sid in stock:
-            stock[sid][pid] = stock[sid].get(pid, 0.0) - q
-    return stock
+    """Stock each shop can still give: on its shelf, so without what is on its way out."""
+    return stock_by_shop(db, shop_ids)
 
 
 def _rows(db: Session, reqs: list[StockRequest], with_buying: bool = False) -> list[dict]:
@@ -667,11 +663,11 @@ def _tracking_base(request: Request) -> str:
 
 
 def _goods_rows(db: Session, ho: Shop) -> list[dict]:
-    """Head office stock: on hand, waiting for its check, set aside for the
+    """Head office stock: in the warehouse, waiting for its check, set aside for the
     shops, and free to give."""
     from ..services import supply
-    from ..services.common import stock_map
-    on = stock_map(db, shop_id=ho.id)
+    from ..services.common import on_shelf
+    on = on_shelf(db, ho.id)        # without the goods already sent to a shop
     free = req_svc.available_map(db, ho.id)
     wait = supply.waiting(db, ho.id)
     out = []

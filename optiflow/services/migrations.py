@@ -199,6 +199,8 @@ ADDITIVE_COLUMNS: list[tuple[str, str, str, str]] = [
     # one barcode per item per purchase order
     ("products", "lot_of_id", "INTEGER", "NULL"),
     ("products", "lot_po_id", "INTEGER", "NULL"),
+    # the customer app
+    ("products", "in_app", "BOOLEAN", "1"),
 ]
 
 # one number, one patient: the database itself refuses a second one

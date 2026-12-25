@@ -80,6 +80,7 @@ function deliverGuard(form) {
       {% if s.locked %}<p class="muted small">These can no longer change: {{ s.locked }}.</p>{% endif %}
     {% else %}
     <form method="post" action="/orders/{{ order.id }}/lines/{{ s.line.id }}/special" class="so-special-form">
+      {% if just_paid %}<input type="hidden" name="receipt" value="{{ just_paid.id }}">{% endif %}
       <div class="form-row">
         <div class="field"><label for="sb{{ s.line.id }}">Brand</label>
           <input id="sb{{ s.line.id }}" name="brand" value="{{ s.brand }}" maxlength="60" list="soBrands"></div>
@@ -87,18 +88,52 @@ function deliverGuard(form) {
         <div class="field"><label for="sf{{ s.line.id }}{{ key }}">{{ label }}</label>
           <input id="sf{{ s.line.id }}{{ key }}" name="{{ key }}" value="{{ val }}" maxlength="160" required
                  {% if numeric %}inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" title="A number above 0"{% endif %}
-                 {% if first_todo and loop.first and details_open %}autofocus{% endif %}></div>
+                 data-sp="{{ key }}"{% if first_todo and loop.first and details_open %} data-first{% endif %}></div>
         {% endfor %}
         <div class="field"><label for="sn{{ s.line.id }}">Notes</label>
           <input id="sn{{ s.line.id }}" name="notes" value="{{ s.notes }}" maxlength="500"></div>
       </div>
       <button class="btn primary">Save details</button>
+      {% if s.missing and not loop.first %}<button type="button" class="btn secondary" data-same hidden></button>{% endif %}
     </form>
     {% endif %}
   </details>
   {% endfor %}
   <datalist id="soBrands">{% for b in brand_names %}<option value="{{ b }}">{% endfor %}</datalist>
 </div>
+<script>
+(function () {
+  // both eyes go into one frame, so its sizes are typed once
+  const forms = [...document.querySelectorAll('.so-special-form')];
+  const boxes = f => [...f.querySelectorAll('[data-sp]')];
+  forms.forEach((form, i) => {
+    const btn = form.querySelector('[data-same]');
+    if (!btn) return;
+    const from = () => forms.slice(0, i).reverse().find(f => boxes(f).every(b => b.value.trim()));
+    const show = () => {
+      const f = from();
+      btn.hidden = !f || boxes(form).every(b => b.value.trim());
+      if (f) btn.textContent = 'Same as ' + f.closest('details').querySelector('summary b').textContent;
+    };
+    btn.addEventListener('click', () => {
+      const f = from();
+      if (!f) return;
+      const have = new Map(boxes(f).map(b => [b.dataset.sp, b.value]));
+      boxes(form).forEach(b => { if (!b.value.trim() && have.has(b.dataset.sp)) b.value = have.get(b.dataset.sp); });
+      show();
+      (boxes(form).find(b => !b.value.trim()) || form.querySelector('.btn.primary')).focus();
+    });
+    document.getElementById('special').addEventListener('input', show);
+    show();
+  });
+  // the browser skips autofocus when the address ends in #special
+  const first = document.querySelector('[data-first]');
+  if (first) addEventListener('load', () => {
+    const same = first.form.querySelector('[data-same]');
+    (same && !same.hidden ? same : first).focus({preventScroll: true});
+  });
+})();
+</script>
 {% endif %}
 {% if order.is_customer_own_frame %}<div class="alert info"><b>Customer's own frame.</b> {{ order.cof_details or 'No details written.' }} <span class="muted small">It is not shop stock: nothing is taken from the shelf for it.</span></div>{% endif %}
 {% if parcels and can_change %}
@@ -137,7 +172,11 @@ function deliverGuard(form) {
   {% else %}<b>The {{ '%g'|format(hold_pct) }}% discount was not approved.</b> Edit the order and lower the discount to go on.{% endif %}</div>
 {% elif order.disc_state == 'approved' %}<div class="alert ok">Discount of up to {{ '%g'|format(order.disc_ok_pct) }}% approved.</div>
 {% endif %}
-{% if just_paid %}<div class="alert ok no-print"><b>{{ just_paid.amount|inr }} received.</b> <a class="btn sm" href="/advances/{{ just_paid.id }}/receipt">🖨 Print advance receipt</a></div>{% endif %}
+{% if just_paid %}{% set go = '?next=new' if can_open(user, '/orders/new') else '' %}<div class="alert ok no-print paid-strip"><b>{{ paid_now|inr }} received.</b>
+  <a class="btn sm primary" id="printNext" href="/advances/{{ just_paid.id }}/receipt{{ go }}">🖨 Print advance receipt</a>
+  <a class="btn sm secondary" href="/orders/{{ order.id }}/print{{ go }}">🖨 Print the bill (A5)</a>
+  {% if go %}<span class="muted small">{% if specials_todo %}Fill the special order details above first. {% endif %}A new sales order opens after printing.</span>{% endif %}</div>
+{% if not details_open %}<script>document.getElementById('printNext').focus();</script>{% endif %}{% endif %}
 <div class="stat-row">
   <div class="stat"><span class="stat-label">Order Value</span><span class="stat-value">{{ order.total|inr_plain }}</span></div>
   <div class="stat"><span class="stat-label">Paid</span><span class="stat-value {{ 'ok' if money.paid > 0 else '' }}">{{ money.paid|inr_plain }}</span></div>

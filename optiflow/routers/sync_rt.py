@@ -349,11 +349,15 @@ def _barcode_clash(db: Session, code: str, pid: int = 0) -> str:
 def products(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session),
              added: int = 0):
     rows = db.execute(select(Product).order_by(Product.sku)).scalars().all()
-    from ..services.common import stock_map
+    from ..services.common import on_shelf, stock_map
+    from ..web import current_shop_id, stock_shops
     qty = stock_map(db)
+    places = stock_shops(db, user)
+    here = next((s for s in places if s.id == current_shop_id(request, places)), places[0])
     brands = db.execute(select(Brand).where(Brand.active == True).order_by(Brand.name)).scalars().all()  # noqa: E712
     look = tax_categories.Lookup(db)
     return render(request, "products.html", {"user": user, "rows": rows, "qty": qty, "look": look,
+                                             "here": here, "here_qty": on_shelf(db, here.id),
                                              "brands": brands,
                                              "added": db.get(Product, added) if added else None,
                                              "page_title": "Products & Prices"})

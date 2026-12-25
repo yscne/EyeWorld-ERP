@@ -11,7 +11,7 @@ from .. import auth
 from ..db import get_main_session
 from ..models import Product, Serial, Shop, StockMove, Damage
 from ..services import damages as dmg_svc
-from ..services.common import stock_by_shop, stock_map
+from ..services.common import on_shelf, stock_by_shop
 from ..services.sync_capture import capture, txn
 from ..web import (render, redirect, bind, stock_shops, current_shop_id,
                    posted_shop_id, require_shop)
@@ -23,15 +23,16 @@ router = APIRouter()
 def levels(request: Request, user=Depends(auth.require_user), db: Session = Depends(get_main_session),
            shop: str = "", q: str = "", every: int = 0):
     """Stock in one shop (the one picked in the top bar, head office too), or
-    in every shop side by side. Free to sell = in the shop less what is held
+    in every shop side by side. Goods sent to another shop are no longer here:
+    they show there as on the way until they are received. Free to sell = in the shop less what is held
     for customers' orders: the number the POS and the sales order show."""
     if not auth.has_perm(user, "inventory") and user.role not in ("admin", "manager", "cashier"):
         raise HTTPException(403)
     from sqlalchemy import func, or_
     from ..models import Brand, Transfer, TransferLine
     from ..services import node
-    from ..services.common import free_stock
     from ..services.reservations import held
+    from ..services.stock_requests import in_transit_out
     from ..services.tax_categories import Lookup
     shops = stock_shops(db, user)
     may_all = not user.shop_id and not node.is_shop() and len(shops) > 1
@@ -51,7 +52,7 @@ def levels(request: Request, user=Depends(auth.require_user), db: Session = Depe
     look = Lookup(db)
     rows = []
     if shop_id:
-        here = stock_map(db, shop_id)
+        here = on_shelf(db, shop_id)
         holds = held(db, shop_id)
         coming = dict(db.execute(select(TransferLine.product_id, func.sum(TransferLine.qty))
                                  .join(Transfer, Transfer.id == TransferLine.transfer_id)
@@ -67,12 +68,16 @@ def levels(request: Request, user=Depends(auth.require_user), db: Session = Depe
                          "state": "out" if free <= 0 else ("low" if free <= (p.min_level or 0) else "ok")})
     else:
         by_shop = stock_by_shop(db, [s.id for s in shops])
+        sent: dict[int, float] = {}
+        for (sid, pid), n in in_transit_out(db).items():
+            if sid in by_shop:
+                sent[pid] = sent.get(pid, 0.0) + n
         for p in products:
             per = {s.id: by_shop[s.id].get(p.id, 0.0) for s in shops}
-            total = round(sum(per.values()), 2)
+            total = round(sum(per.values()) + sent.get(p.id, 0.0), 2)
             if not every and abs(total) < 1e-9:
                 continue
-            rows.append({"product": p, "cat": look.category(p), "per": per, "qty": total,
+            rows.append({"product": p, "cat": look.category(p), "per": per, "coming": round(sent.get(p.id, 0.0), 2), "qty": total,
                          "value": round(total * (p.cost or 0), 2),
                          "state": "out" if total <= 0 else ("low" if total <= (p.min_level or 0) else "ok")})
     return render(request, "inventory.html", {

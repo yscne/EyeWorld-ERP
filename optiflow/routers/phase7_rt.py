@@ -579,12 +579,11 @@ def count_view(cid: int, request: Request, user=Depends(auth.require_user),
         # prefill from system quantities for this shop
         products = db.execute(select(Product).where(Product.active == True)  # noqa: E712
                               .order_by(Product.name)).scalars().all()
+        from ..services.common import on_shelf
+        have = on_shelf(db, sc.shop_id)     # goods already sent to another shop cannot be counted here
         lines = []
         for p in products:
-            sys_qty = float(db.execute(
-                select(func.coalesce(func.sum(StockMove.qty), 0.0)).where(
-                    StockMove.product_id == p.id, StockMove.shop_id == sc.shop_id)
-            ).scalar() or 0.0)
+            sys_qty = float(have.get(p.id, 0.0))
             lines.append({"product_id": p.id, "name": p.name, "sku": p.sku,
                           "system_qty": sys_qty, "counted_qty": sys_qty,
                           "unit_cost": p.cost, "variance": 0.0})
@@ -616,8 +615,8 @@ async def count_save(cid: int, request: Request, user=Depends(auth.require_user)
     else:
         # empty count: build lines from the submitted qty_<product_id> fields
         # (the view prefills from system quantities when lines_json is empty)
-        from ..services.common import stock_map as _stock_map
-        have = _stock_map(db, sc.shop_id)
+        from ..services.common import on_shelf
+        have = on_shelf(db, sc.shop_id)
         lines = []
         for key, raw in form.items():
             if not key.startswith("qty_") or raw in (None, ""):

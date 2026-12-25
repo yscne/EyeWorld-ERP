@@ -8,7 +8,9 @@ body.has-tabs .content { padding-bottom: calc(var(--tabs) + 26px); }
 
 /* ---- top bar ---- */
 .topbar { padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top, 0px)); gap: 8px; }
-.nav-toggle, .tb-icon-btn { width: 42px; height: 42px; flex: 0 0 auto; }
+.nav-toggle, .tb-icon-btn, .tb-back { width: 42px; height: 42px; flex: 0 0 auto; }
+.tb-back { padding: 0; justify-content: center; border-radius: 10px; }
+.tb-back span { display: none; }
 .topbar .user-btn { padding: 4px; }
 .topbar .avatar { width: 34px; height: 34px; }
 .tb-shop { max-width: 46vw; overflow: hidden; }

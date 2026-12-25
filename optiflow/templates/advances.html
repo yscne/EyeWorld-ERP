@@ -9,7 +9,9 @@
 invoices, and the balance stays in the deposit ledger (liability) until fully applied —
 it is never counted as income.</p>
 {% if saved %}<p class="alert ok">{{ saved.amount|inr }} received{% if saved.customer_id in customers %} from {{ customers[saved.customer_id].name }}{% endif %}.
-  <a class="btn sm" href="/advances/{{ saved.id }}/receipt">🖨 Print receipt</a></p>{% endif %}
+  <a class="btn sm" id="printNext" href="/advances/{{ saved.id }}/receipt{{ '?next=new' if can_open(user, '/orders/new') }}">🖨 Print receipt</a>
+  {% if can_open(user, '/orders/new') %}<span class="muted small">A new sales order opens after printing.</span>{% endif %}</p>
+<script>document.getElementById('printNext').focus();</script>{% endif %}
 <div class="card form">
   <h3>Receive advance</h3>
   <form method="post" action="/advances" class="grid2" id="advForm">

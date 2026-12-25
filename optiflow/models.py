@@ -125,6 +125,7 @@ class Product(Base):
     min_level: Mapped[float] = mapped_column(Float, default=2.0)   # reorder point per shop
     description: Mapped[str] = mapped_column(Text, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    in_app: Mapped[bool] = mapped_column(Boolean, default=True)    # shown in the customer app
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 

@@ -61,12 +61,23 @@ def stock_map(session: Session, shop_id: int | None = None) -> dict[int, float]:
     return {pid: qty or 0.0 for pid, qty in session.execute(q).all()}
 
 
+def on_shelf(session: Session, shop_id: int) -> dict[int, float]:
+    """What is really in a shop: goods sent to another shop left the shelf when
+    they were sent, though they leave the books (stock_map) only when the other
+    shop receives them. Every screen that says what a shop has shows this."""
+    from .stock_requests import in_transit_out
+    qty = stock_map(session, shop_id)
+    for pid, q in in_transit_out(session, shop_id).items():
+        qty[pid] = round(qty.get(pid, 0.0) - q, 4)
+    return qty
+
+
 def free_stock(session: Session, shop_id: int | None, except_order: int | None = None) -> dict[int, float]:
-    """What a shop can sell now: its stock less what is held for customers'
+    """What a shop can sell now: what is on its shelf less what is held for customers'
     orders (an order being edited keeps what it holds). The POS, the sales
     order form and Stock Levels all show this number. No shop: every shop's
     stock, nothing held taken off."""
-    qty = stock_map(session, shop_id)
+    qty = on_shelf(session, shop_id) if shop_id else stock_map(session)
     if shop_id:
         from .reservations import held
         for pid, h in held(session, shop_id, except_order=except_order).items():
@@ -75,14 +86,19 @@ def free_stock(session: Session, shop_id: int | None, except_order: int | None =
 
 
 def stock_by_shop(session: Session, shop_ids: list[int]) -> dict[int, dict[int, float]]:
-    """{shop id: {product id: quantity}}, leaving out products with none."""
+    """{shop id: {product id: quantity on its shelf}}, leaving out products with none."""
+    from .stock_requests import in_transit_out
+    qty = {(sid, pid): q or 0.0 for sid, pid, q in session.execute(
+        select(StockMove.shop_id, StockMove.product_id, func.sum(StockMove.qty))
+        .where(StockMove.shop_id.in_(shop_ids))
+        .group_by(StockMove.shop_id, StockMove.product_id))}
     out: dict[int, dict[int, float]] = {sid: {} for sid in shop_ids}
-    for sid, pid, qty in session.execute(
-            select(StockMove.shop_id, StockMove.product_id, func.sum(StockMove.qty))
-            .where(StockMove.shop_id.in_(shop_ids))
-            .group_by(StockMove.shop_id, StockMove.product_id)):
-        if round(qty or 0.0, 2):
-            out[sid][pid] = round(qty, 2)
+    for (sid, pid), q in in_transit_out(session).items():
+        if sid in out:
+            qty[sid, pid] = qty.get((sid, pid), 0.0) - q
+    for (sid, pid), q in qty.items():
+        if round(q, 2):
+            out[sid][pid] = round(q, 2)
     return out
 
 

@@ -57,18 +57,18 @@ def _lines(fields, values: dict) -> list[tuple[str, list[str]]]:
     return [(k, parts) for k, parts in rows if parts]
 
 
-def _fit(parts: list[str], cap: int, room: int, low: int) -> tuple[str, int]:
+def _fit(parts: list[str], cap: int, room: int, low: int, face: str) -> tuple[str, int]:
     """One line of text, smaller if it has to be. If that is not enough its longest part is
     cut, so a supplier's code beside a long product type still prints whole."""
     parts, joined = list(parts), JOIN.join(parts)
-    while cap > low and width(joined, cap) > room:
+    while cap > low and width(joined, cap, face) > room:
         cap -= 1
-    while len(parts) > 1 and width(JOIN.join(parts), cap) > room:
-        n = max(range(len(parts)), key=lambda i: width(parts[i], cap))
+    while len(parts) > 1 and width(JOIN.join(parts), cap, face) > room:
+        n = max(range(len(parts)), key=lambda i: width(parts[i], cap, face))
         if len(parts[n]) < 5:
             break
         parts[n] = parts[n].rstrip("…")[:-1].rstrip() + "…"
-    return cut(JOIN.join(parts), cap, room), cap
+    return cut(JOIN.join(parts), cap, room, face), cap
 
 
 def _values(product, s: dict, company: str, branch: str, vendor: str) -> dict[str, str]:
@@ -103,22 +103,22 @@ def body_left(s: dict) -> float:
     return s["tag_left"] if s["tag_side"] == "right" else s["tag_w"] - s["tag_left"] - s["tag_body"]
 
 
-def _two_lines(text: str, cap: int, room: int) -> list[str]:
+def _two_lines(text: str, cap: int, room: int, face: str) -> list[str]:
     """Break a long name between words, onto two lines at most."""
-    if width(text, cap) <= room:
+    if width(text, cap, face) <= room:
         return [text]
     words, first = text.split(), ""
-    while words and width((first + " " + words[0]).strip(), cap) <= room:
+    while words and width((first + " " + words[0]).strip(), cap, face) <= room:
         first = (first + " " + words.pop(0)).strip()
     return [first, " ".join(words)] if first and words else [text]
 
 
-def _place(rows: list[tuple[str, int]], y: int, gap: int, w: int) -> list[dict]:
+def _place(rows: list[tuple[str, int]], y: int, gap: int, w: int, face: str) -> list[dict]:
     """Lines one under the other from y on, each in the middle."""
     out = []
     for text, cap in rows:
         y += cap
-        out.append({"text": text, "cap": cap, "x": max(0, (w - width(text, cap)) // 2), "line": y})
+        out.append({"text": text, "cap": cap, "x": max(0, (w - width(text, cap, face)) // 2), "line": y})
         y += gap
     return out
 
@@ -126,7 +126,7 @@ def _place(rows: list[tuple[str, int]], y: int, gap: int, w: int) -> list[dict]:
 def build(product, s: dict, *, company: str, branch: str, value: str, vendor: str = "") -> dict:
     """The front and back of one item's tag, every position in dots from the top left of its half."""
     v = _values(product, s, company, branch, vendor)
-    value = value.strip()
+    value, font = value.strip(), s["font"]
     d = per_mm(s["tag_dpi"])
     w, pad = round(half(s) * d), round(PAD_X * d)
     room, top = w - 2 * pad, round(PAD_Y * d)
@@ -150,16 +150,16 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
 
     def front(size):
         """The lines, the foot, and the height left for the bars."""
-        rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1.5), d), room, low) for k, parts in lines]
+        rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1.5), d), room, low, font) for k, parts in lines]
         foot = []
         if price:           # never cut: the number gives way
-            foot.append(fit(price, cap_height(size + 0.5, d), int(room * (0.62 if number else 1)), 5))
+            foot.append(fit(price, cap_height(size + 0.5, d), int(room * (0.62 if number else 1)), 5, font))
         if number:
-            left = room - (width(*foot[0]) + round(d) if price else 0)
-            foot.insert(0, fit(number, cap_height(size, d), left, low))
+            left = room - (width(*foot[0], font) + round(d) if price else 0)
+            foot.insert(0, fit(number, cap_height(size, d), left, low, font))
         used_up = sum(c for _, c in rows) + gap * max(0, len(rows) - 1) + (bar_gap if rows else 0)
         if foot:
-            used_up += bar_gap + max(c for _, c in foot) + max(descent(*part) for part in foot)
+            used_up += bar_gap + max(c for _, c in foot) + max(descent(*part, font) for part in foot)
         return rows, foot, tall - used_up
 
     size = s["tag_text"]
@@ -175,14 +175,14 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
     spare = max(0, bar_h - round(s["bar_height"] * d))
     bar_h = max(1, bar_h - spare)
     y = top + spare // 2
-    placed = _place(rows, y, gap, w)
+    placed = _place(rows, y, gap, w, font)
     y = placed[-1]["line"] + bar_gap if placed else y
     face = {"lines": placed, "number": number, "price": price,
             "bars": {"x": max(0, (w - dot * len(modules)) // 2), "y": y, "h": bar_h, "dot": dot, "modules": modules}}
     if foot:
         line = y + bar_h + bar_gap + max(c for _, c in foot)
         for n, (text, cap) in enumerate(foot):
-            wide = width(text, cap)
+            wide = width(text, cap, font)
             x = (w - wide) // 2 if len(foot) == 1 else pad if n == 0 else w - pad - wide
             placed.append({"text": text, "cap": cap, "x": x, "line": line})
 
@@ -192,15 +192,15 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
     names = []
     for k, parts in texts:
         if k == "product_name" and more > 0:
-            names += [(k, [x]) for x in _two_lines(parts[0], cap_height(max(MIN_PT, s["tag_text"] - 1), d), room)]
+            names += [(k, [x]) for x in _two_lines(parts[0], cap_height(max(MIN_PT, s["tag_text"] - 1), d), room, font)]
         else:
             names.append((k, parts))
     if s["extra_line"]:
         names.append(("extra", [s["extra_line"].upper()]))
 
     def back(size):
-        rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1), d), room, low) for k, parts in names]
-        return rows, sum(c for _, c in rows) + gap * max(0, len(rows) - 1) + (descent(*rows[-1]) if rows else 0)
+        rows = [_fit(parts, cap_height(size if k in HEADS else max(MIN_PT, size - 1), d), room, low, font) for k, parts in names]
+        return rows, sum(c for _, c in rows) + gap * max(0, len(rows) - 1) + (descent(*rows[-1], font) if rows else 0)
     size = s["tag_text"]
     while size > MIN_PT and back(size)[1] > tall:
         size = round(size - 0.25, 2)
@@ -211,7 +211,7 @@ def build(product, s: dict, *, company: str, branch: str, value: str, vendor: st
     rows, high = back(size)
     spread = gap + min(round(0.5 * d), (tall - high) // max(1, len(rows) - 1)) if len(rows) > 1 else gap
     high += (spread - gap) * max(0, len(rows) - 1)
-    reverse = {"lines": _place(rows, top + (tall - high) // 2, spread, w)}
+    reverse = {"lines": _place(rows, top + (tall - high) // 2, spread, w, font)}
     if any("…" in ln["text"] for ln in face["lines"] + reverse["lines"]):
         notes.append("a long line is cut to fit")
     return {"value": value, "symbology": used, "front": face, "back": reverse, "notes": notes}
@@ -223,7 +223,7 @@ def _face(tag: dict, side: str, s: dict):
     d = per_mm(s["tag_dpi"])
     im = blank(round(half(s) * d), round(s["tag_h"] * d))
     for ln in tag[side]["lines"]:
-        write(im, ln["x"], ln["line"], ln["text"], ln["cap"])
+        write(im, ln["x"], ln["line"], ln["text"], ln["cap"], s["font"])
     b = tag[side].get("bars")
     if b:
         bars(im, b["x"], b["y"], b["modules"], b["dot"], b["h"])
@@ -276,8 +276,8 @@ def trial_picture(s: dict):
         else:
             im.paste(1, (2 * in_, y, w - 2 * in_, y + high))
             label = "SOLID BLACK"
-        text, cap = fit(label, min(cap_height(7, d), h - 2 * y - high - thick), w - 4 * in_, 5)
-        write(im, (w - width(text, cap)) // 2, h - y, text, cap)
+        text, cap = fit(label, min(cap_height(7, d), h - 2 * y - high - thick), w - 4 * in_, 5, s["font"])
+        write(im, (w - width(text, cap, s["font"])) // 2, h - y, text, cap, s["font"])
         faces.append(im)
     return _paper(*faces, s)
 

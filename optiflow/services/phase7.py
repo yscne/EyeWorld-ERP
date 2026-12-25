@@ -311,14 +311,14 @@ def post_stock_count(session: Session, count, user_id: int = 0) -> dict:
 
 def reorder_suggestions(session: Session, shop_id: int) -> list[dict]:
     """Products at/below min level with suggested qty (2x min - on hand)."""
-    from ..models import Product, StockMove
+    from ..models import Product
+    from .common import on_shelf
     prods = session.execute(select(Product).where(
         Product.active == True)).scalars().all()  # noqa: E712
+    have = on_shelf(session, shop_id)
     out = []
     for p in prods:
-        on_hand = float(session.execute(
-            select(func.coalesce(func.sum(StockMove.qty), 0.0)).where(
-                StockMove.product_id == p.id, StockMove.shop_id == shop_id)).scalar() or 0.0)
+        on_hand = float(have.get(p.id, 0.0))
         if on_hand <= p.min_level:
             out.append({"product": p, "on_hand": on_hand,
                         "suggest": max(round(2 * p.min_level - on_hand), 1)})

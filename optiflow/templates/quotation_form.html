@@ -18,16 +18,17 @@
   <h3>Items</h3>
   <p class="muted small">For lenses / contact lenses you can record the Rx per line (leave blank for frames &amp; accessories).</p>
   <table class="tbl" id="lines">
-    <thead><tr><th>Product</th><th>Description</th><th class="num">Qty</th><th class="num">Price (MRP)</th>
+    <thead><tr><th>Product</th><th>Description</th><th class="num">Qty</th><th class="num" title="A product's rate is its MRP and cannot be changed: give a discount instead.">Rate (MRP)</th><th class="num" title="In rupees, or type 5% to have it worked out">Discount</th>
       <th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>ADD</th><th>DIA</th><th>BC</th></tr></thead>
     <tbody>
     {% for ln in lines %}
     <tr>
       <td><select name="product_id"><option value="0">—</option>
-        {% for p in products %}<option value="{{ p.id }}" {{ 'selected' if ln.product_id == p.id }}>{{ p.name }}</option>{% endfor %}</select></td>
+        {% for p in products %}<option value="{{ p.id }}" data-price="{{ ln.price if ln.product_id == p.id else p.price }}" {{ 'selected' if ln.product_id == p.id }}>{{ p.name }}</option>{% endfor %}</select></td>
       <td><input name="description" value="{{ ln.description }}"></td>
       <td><input name="qty" type="number" step="0.01" value="{{ ln.qty }}"></td>
       <td><input name="price" type="number" step="0.01" value="{{ ln.price }}"><input type="hidden" name="incl_tax" value="{{ 1 if ln.incl_tax else 0 }}"></td>
+      <td><input name="discount" type="text" inputmode="decimal" autocomplete="off" value="{{ '%.2f'|format(ln.discount) if ln.discount else '' }}" placeholder="₹ or %"></td>
       <td><select name="rx_eye_{{ loop.index0 }}">
         <option value="">—</option>
         {% for e, lbl in [('od','RE'), ('os','LE'), ('ou','BE')] %}
@@ -47,6 +48,7 @@
       <td><input name="description" placeholder=""></td>
       <td><input name="qty" type="number" step="0.01" value="1"></td>
       <td><input name="price" type="number" step="0.01" value="0"><input type="hidden" name="incl_tax" value="1"></td>
+      <td><input name="discount" type="text" inputmode="decimal" autocomplete="off" placeholder="₹ or %"></td>
       <td><select name="rx_eye_{{ lines|length }}"><option value="">—</option>
         <option value="od">RE</option><option value="os">LE</option><option value="ou">BE</option></select></td>
       {% set i = lines|length %}
@@ -65,11 +67,29 @@
   </div>
 </form>
 <script>
-/* picking a product fills in its MRP */
-document.getElementById('lines').addEventListener('change', e => {
-  const price = e.target.name === 'product_id' && e.target.selectedOptions[0].dataset.price;
-  if (price) e.target.closest('tr').querySelector('[name=price]').value = (+price).toFixed(2);
-});
+/* picking a product fills in its MRP, which stays as it is; a discount can be typed in rupees or as 5% */
+(function () {
+  const table = document.getElementById('lines');
+  const own = tr => { const o = tr.querySelector('[name=product_id]').selectedOptions[0]; return o ? +o.dataset.price || 0 : 0; };
+  function lock(tr) {
+    const box = tr.querySelector('[name=price]'), fixed = own(tr) > 0;
+    box.readOnly = fixed; box.tabIndex = fixed ? -1 : 0;
+    box.title = fixed ? 'The rate cannot be changed. Give a discount instead.' : '';
+  }
+  function discount(tr) {
+    const box = tr.querySelector('[name=discount]'), full = (+tr.querySelector('[name=qty]').value || 0) * (+tr.querySelector('[name=price]').value || 0);
+    const m = box.value.trim().match(/^(\d+(?:\.\d+)?)\s*%$/);
+    if (m) box.value = (full * Math.min(+m[1], 100) / 100).toFixed(2);
+    const v = box.value.trim();
+    box.setCustomValidity(v && !/^\d+(\.\d+)?$/.test(v) ? 'Enter an amount, or a percentage like 5%' : +v > full + 0.005 ? 'The discount is more than the item costs' : '');
+  }
+  table.addEventListener('change', e => {
+    const tr = e.target.closest('tr');
+    if (e.target.name === 'product_id' && own(tr) > 0) tr.querySelector('[name=price]').value = own(tr).toFixed(2);
+    lock(tr); discount(tr);
+  });
+  table.querySelectorAll('tbody tr').forEach(lock);
+})();
 </script>
 {% if q %}
 <div class="card">

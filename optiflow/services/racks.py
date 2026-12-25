@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from ..models import Product, ProductRack, Shop, StockCount
 from . import phase7
 from .barcodes import code_for
-from .common import next_number, stock_map
+from .common import next_number, on_shelf
 from .reservations import held
 from .stock_requests import in_transit_out
 
@@ -74,9 +74,7 @@ def set_rack(db: Session, shop_id: int, product_ids, rack: str, user_id: int | N
 
 def shelf_stock(db: Session, shop_id: int) -> tuple[dict[int, float], dict[int, float]]:
     """(what should be on the shelf, what is on its way to another shop)."""
-    away = in_transit_out(db, shop_id)
-    have = stock_map(db, shop_id=shop_id)
-    return {pid: round(have.get(pid, 0.0) - away.get(pid, 0.0), 2) for pid in {*have, *away}}, away
+    return {pid: round(q, 2) for pid, q in on_shelf(db, shop_id).items()}, in_transit_out(db, shop_id)
 
 
 def find(db: Session, shop_id: int, raw) -> str:

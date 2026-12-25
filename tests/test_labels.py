@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from reportlab.graphics.barcode.code128 import Code128
 from reportlab.graphics.barcode.eanbc import Ean13BarcodeWidget
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from test_security_hardening import _login, app  # sets the isolated test env first
 
@@ -188,6 +188,49 @@ def test_the_bars_on_the_tag_read_as_the_code(dpi):
             assert "".join(r[0] * (len(r) // b["dot"]) for r in runs) == labels.code128_modules(value).strip("0")
     assert not _tag(dpi=dpi)[0]["notes"]
     assert any("too long" in n for n in _tag(value="ABCDEFGHIJKLMNOPQRSTUVWXYZ")[0]["notes"])
+
+
+@pytest.mark.parametrize("dpi", [203, 300])
+@pytest.mark.parametrize("face", labels.FONTS)
+def test_every_font_fits_the_tag_and_leaves_the_bars_alone(face, dpi):
+    for more in ({}, LONG):
+        tag, s = _tag({"font": face}, dpi=dpi, **more)
+        plain, p = _tag(dpi=dpi, **more)
+        im, d = tags.picture(tag, s), dots.per_mm(dpi)
+        assert s["font"] == face and {k: tag["front"]["bars"][k] for k in ("x", "dot", "modules")} == {
+            k: plain["front"]["bars"][k] for k in ("x", "dot", "modules")}
+        assert tag["front"]["bars"]["h"] / d >= 2.4
+        for left in (0.6, 27.6):
+            x0, y0, x1, y1 = (v / d for v in im.crop((round(left * d), 0, round((left + 27) * d), im.height)).getbbox())
+            assert x0 >= 1.4 and x1 <= 27 - 1.4 and y0 >= 0.9 and y1 <= 11.2
+        im.paste(0, (round(0.6 * d), 0, round(54.6 * d), im.height))
+        assert im.getbbox() is None
+        if face != "arial" and face in dict(dots.fonts()):          # it really is another font
+            assert tags.picture(tag, s).tobytes() != tags.picture(plain, p).tobytes()
+            assert tags.trial_picture(s).tobytes() != tags.trial_picture(p).tobytes()
+
+
+def test_the_font_is_chosen_in_the_label_settings_and_a_missing_one_prints_in_arial(monkeypatch):
+    client = _client()
+    page = client.get("/inventory/labels/settings").text
+    for key, name in dots.fonts():
+        assert f'<option value="{key}"' in page and name in page
+    form = {"shop": "0", "layout": "tag", "has_tag": "1", "font": "tahoma", "tag_text": "8", "tag_front": ["price"], "tag_back": ["model"]}
+    assert client.post("/inventory/labels/settings", data=form, follow_redirects=False).status_code == 303
+    assert '<option value="tahoma" selected' in client.get("/inventory/labels/settings").text or "tahoma" not in dict(dots.fonts())
+    assert labels.clean({"font": "comic"})["font"] == "arial"
+    sheet = labels.clean({"font": "times", "layout": "3x10"})
+    assert "font-family:'Times New Roman'" in labels.sheets_html([], sheet)
+    with monkeypatch.context() as m:        # settings made on a computer that has more fonts
+        m.setattr(dots, "_CHOICES", {k: () for k in dots._CHOICES})
+        dots._faces.cache_clear(), dots._letter.cache_clear()
+        assert dots.fonts() == [("arial", "Arial")]
+        (tag, s), (plain, p) = _tag({"font": "tahoma"}), _tag()
+        assert tags.picture(tag, s).tobytes() == tags.picture(plain, p).tobytes()
+    dots._faces.cache_clear(), dots._letter.cache_clear()
+    with get_sessionmaker("main")() as db:      # the other tests start from the standard settings
+        db.execute(delete(LabelSetting).where(LabelSetting.shop_id.is_(None)))
+        db.commit()
 
 
 def test_tag_shows_the_ticked_fields_and_never_cuts_the_price(font):

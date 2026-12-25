@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Customer, Prescription, Product, SalesOrder, SalesOrderLine, Shop
 from . import special_orders
+from .tax_categories import Lookup
 
 
 def _power(v) -> str:
@@ -68,7 +69,7 @@ def order_bill(db: Session, order: SalesOrder) -> dict:
     rx = db.get(Prescription, order.prescription_id) if order.prescription_id else None
     cust = db.get(Customer, order.customer_id) if order.customer_id else None
     shop = db.get(Shop, order.shop_id)
-    rows = []
+    rows, look = [], Lookup(db)
     for l in lines:
         p = db.get(Product, l.product_id) if l.product_id else None
         cat = p.category.name if p is not None and p.category else ""
@@ -78,7 +79,7 @@ def order_bill(db: Session, order: SalesOrder) -> dict:
             "l": l, "full": full, "short": " ".join(x for x in (cat, brand) if x) if brand else full,
             "amount": round((l.qty or 0) * (l.unit_price or 0), 2),
             "details": special_orders.summary(l.special_details, brand=False) if l.special_details else "",
-            "gst": round((l.tax_rate or 0) * 100, 2)})
+            "hsn": l.hsn_code or look.hsn(p), "gst": round((l.tax_rate or 0) * 100, 2)})
     money = order_money(db, order)
     seller_state = (shop.state if shop else "") or "Kerala"
     gross = round(sum(r["amount"] for r in rows), 2)

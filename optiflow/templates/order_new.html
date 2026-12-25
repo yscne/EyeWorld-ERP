@@ -3,8 +3,14 @@
 <h1 class="page-title">{{ page_title }}
   {% include "_shop_pick.html" %}
 </h1>
+{% if done or done_receipt %}
+<div class="alert ok no-print paid-strip" role="status"><span>{% if done %}<b>{{ done.number }}</b>{% if done_cust %} for {{ done_cust.name }}{% endif %} is saved.{% else %}The advance{% if done_cust %} from {{ done_cust.name }}{% endif %} is saved.{% endif %} Ready for the next customer.</span>
+  {% if done_receipt %}<a class="btn sm secondary" href="/advances/{{ done_receipt }}/receipt?next=new">🖨 Print the receipt again</a>{% endif %}
+  {% if done %}<a class="btn sm secondary" href="/orders/{{ done.id }}/print?next=new">🖨 Print the bill (A5)</a>
+  <a class="btn sm ghost" href="/orders/{{ done.id }}">Open {{ done.number }}</a>{% endif %}</div>
+{% endif %}
 {% if quote %}
-<div class="callout info">Creating from quotation <b>{{ quote.number }}</b> — lines prefilled; adjust quantities or prices if the order differs.</div>
+<div class="callout info">Creating from quotation <b>{{ quote.number }}</b> — lines prefilled; adjust quantities or discounts if the order differs.</div>
 {% endif %}
 <form method="post" action="{{ '/orders/%d/edit' % edit_order.id if edit_order else '/orders/new' }}" id="orderForm" autocomplete="off">
   <input type="hidden" name="quotation_id" value="{{ quote.id if quote else 0 }}">
@@ -45,6 +51,10 @@
           <select id="consultSel" name="consultant_id"><option value="">None</option>{% for s in consultants %}<option value="{{ s.id }}"{% if s.id == consultant_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
         <div class="field half"><label for="ordDate">Order date</label><input id="ordDate" type="date" name="order_date" value="{{ ord_date or today }}" max="{{ today }}"></div>
         <div class="field half"><label for="expDate">Expected delivery</label><input id="expDate" type="date" name="expected_date" value="{{ exp_date if exp_date is defined and exp_date is not none else today }}"></div>
+        <div class="lens-pow" id="lensCheck" hidden>
+          <table aria-label="Powers of the lenses made to order"><thead><tr><th>Lens powers</th><th class="num">SPH</th><th class="num">CYL</th><th class="num">AXIS</th><th class="num">ADD</th><th class="num">Qty</th></tr></thead>
+            <tbody id="lensCheckBody" title="Click a power to change it"></tbody></table>
+        </div>
       </div>
       <div class="so-cof">
         <label class="check"><input type="checkbox" id="cofBox" name="own_frame" value="1"{% if edit_order and edit_order.is_customer_own_frame %} checked{% endif %}> Customer's own frame</label>
@@ -59,18 +69,12 @@
       </div>
     </div>
 
-    <div class="lens-check" id="lensCheck" hidden>
-      <h4>Custom lenses in this order <span class="muted small">check these with the customer; click one to change it</span></h4>
-      <table><thead><tr><th>Line</th><th>Brand</th><th>Lens</th><th>Eye</th><th class="num">SPH</th><th class="num">CYL</th><th class="num">AXIS</th><th class="num">ADD</th><th class="num">Qty</th><th class="num">Rate</th><th>Special order details</th></tr></thead>
-        <tbody id="lensCheckBody"></tbody></table>
-    </div>
-
     <div class="bill-wrap">
     <table class="bill-tbl" id="billTbl">
       <thead><tr>
         <th class="b-no">#</th><th class="b-code">Barcode</th><th class="b-prod">Particulars</th><th class="b-brand">Brand</th>
         <th class="b-eye">Eye</th><th class="b-rx">SPH</th><th class="b-rx">CYL</th><th class="b-rx">AXIS</th><th class="b-rx">ADD</th>
-        <th class="b-qty num">Qty</th><th class="b-money num" title="The MRP. GST is already in it.">Rate</th>
+        <th class="b-qty num">Qty</th><th class="b-money num" title="The product's own price, GST included. It cannot be changed: give a discount instead.">Rate</th>
         <th class="b-pct num">Disc %</th><th class="b-money num">Disc</th><th class="b-gst num" title="GST is already in the rate: changing it does not change the amount">GST %</th><th class="b-money num">Amount</th><th class="b-act"></th>
       </tr></thead>
       <tbody id="billBody" tabindex="0" aria-label="Bill lines: arrow keys move, Enter edits, Delete removes"></tbody>
@@ -85,6 +89,7 @@
                 <div id="entryList" class="pos-search-grid bill-list" role="listbox"></div>
               </div>
               <div class="bill-custom" role="group" aria-label="Add an item that has no barcode">
+                <button type="button" class="btn sm primary" id="otherEye" hidden></button>
                 {% set lens_t = types | selectattr('kind', 'equalto', 'lens') | first %}
                 {% set cl_t = types | selectattr('kind', 'equalto', 'contact_lens') | first %}
                 {% if lens_t %}<button type="button" class="btn sm secondary" data-custom="{{ lens_t.id }}">+ Lens without barcode</button>{% endif %}
@@ -101,8 +106,8 @@
       </tbody>
     </table>
     </div>
-    <p class="bill-keys muted small">↑ ↓ move between lines · <b>Enter</b> or double-click edits a line · <b>Del</b> removes it · <b>F2</b> back to the search · <b>F10</b> saves.
-      Rates include GST, so changing the GST % does not change the amount. A line the shop has no stock for, and every item without a barcode, is ordered by head office.</p>
+    <p class="bill-keys muted small"><b>Enter</b> goes to the next box, and after the last one the line is kept · ↑ ↓ move between lines, <b>Enter</b> or double-click edits one · <b>Del</b> removes it · <b>F2</b> back to the search · <b>F10</b> saves.
+      The rate is the product's own price and stays as it is: give a discount instead. It includes GST, so changing the GST % does not change the amount. A line the shop has no stock for, and every item without a barcode, is ordered by head office.</p>
 
     <div class="bill-meta">
       <div class="field"><label for="ordRemarks">Note for the whole order</label>
@@ -236,10 +241,20 @@
     if (!r.ok || cid !== +custId.value) return;
     showPatients((await r.json()).patients || [], pick);
   }
-  function pickCustomer(c) {
+  /* a customer on file: Enter goes only to what is left to choose (whose glasses, which
+     prescription, the consultant, the delivery date) and then to the items */
+  const STOPS = [[patientSel, () => patients.length > 1], [$('rxSel'), () => !$('rxSel').disabled && $('rxSel').options.length > 1],
+    [$('consultSel'), () => $('consultSel').options.length > 1], [$('expDate'), () => true], [entry, () => true]];
+  function nextStop(from) { STOPS.slice(STOPS.findIndex(s => s[0] === from) + 1).find(s => s[1]())[0].focus(); }
+  STOPS.slice(0, -1).forEach(([box]) => box.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && +custId.value) { e.preventDefault(); nextStop(box); }
+  }));
+  function afterCustomer(box) { if (document.activeElement === box) nextStop(null); }
+  async function pickCustomer(c) {
     custId.value = c.id; phone.value = c.phone; cname.value = c.name; place.value = c.place || '';
     custState();
-    if (c.patients) showPatients(c.patients, 0); else loadPatients(c.id, 0);
+    if (c.patients) showPatients(c.patients, 0); else await loadPatients(c.id, 0);
+    await rxLoading;
   }
 
   /* a phone number nobody has: offer to add the customer here */
@@ -256,7 +271,7 @@
 
   function modal(title, bodyHtml, onSave) {
     const wrap = el('div', 'of-modal-wrap');
-    wrap.innerHTML = '<div class="of-modal" role="dialog" aria-modal="true"><form class="card of-modal-card so-modal" autocomplete="off">' +
+    wrap.innerHTML = '<div class="of-modal" role="dialog" aria-modal="true"><form class="card of-modal-card so-modal" method="post" autocomplete="off">' +
       '<h3></h3>' + bodyHtml + '<div class="so-err" role="alert" hidden></div>' +
       '<div class="actions mt"><button class="btn primary">Save</button><button type="button" class="btn secondary">Cancel</button></div></form></div>';
     wrap.querySelector('h3').textContent = title;
@@ -283,6 +298,7 @@
   const dobField = '<div class="field"><label for="mDob">Date of birth</label><input id="mDob" name="birth_date" type="date" max="' + TODAY + '"></div>';
   const genderField = '<div class="field"><label for="mGen">Gender *</label><select id="mGen" name="gender" required><option value="">— pick —</option><option value="m">Male</option><option value="f">Female</option><option value="o">Other</option></select></div>';
   function newCustomer() {
+    if (document.querySelector('.of-modal-wrap')) return;
     const f = modal('New customer',
       '<div class="field"><label for="mPhone">Phone number *</label><input id="mPhone" name="phone" type="tel" maxlength="40" required></div>' +
       '<div class="field"><label for="mName">Account name *</label><input id="mName" name="name" maxlength="120" required></div>' +
@@ -324,8 +340,9 @@
 
   /* -------------------------------------------------------- prescription */
   const rxSel = $('rxSel');
-  let rxFor = -1, rxList = [];
-  async function loadRx() {
+  let rxFor = -1, rxList = [], rxLoading = null;
+  function loadRx() { return rxLoading = readRx(); }
+  async function readRx() {
     const cid = +custId.value;
     if (cid === rxFor) return;
     rxFor = cid; rxList = [];
@@ -452,7 +469,15 @@
   [phone, cname].forEach(box => {
     // any edit detaches the picked customer; a known phone re-attaches below
     box.addEventListener('input', () => { custId.value = 0; custState(); });
-    CustFind.attach(box, {pick: c => { phonePicked = true; pickCustomer(c); }, enter: () => box === phone || !adding()});
+    CustFind.attach(box, {pick: c => { phonePicked = true; pickCustomer(c).then(() => afterCustomer(box)); }, enter: () => box === phone || !adding(),
+      noneEnter: () => { if (box === phone) cname.focus(); else if (adding()) newCustomer(); else place.focus(); }});
+  });
+  // the name of someone new is typed: their other details come next
+  cname.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.defaultPrevented || !adding() || !cname.value.trim() || phoneOnFile === digits(phone.value)) return;
+    e.preventDefault();
+    saveAfterAdd = false;
+    newCustomer();
   });
   phone.addEventListener('change', async () => {
     const want = digits(phone.value);
@@ -467,6 +492,10 @@
   const EYES = {od: 'RE', os: 'LE', ou: 'BE'};
   // powers are typed by hand: text boxes, so no arrow key or wheel changes one
   const isNum = v => /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(String(v).trim());
+  // the special order details already filled in, for a saved order opened again
+  const NOT_SIZES = ['category', 'kind', 'name', 'brand', 'incomplete', 'custom', 'original'];
+  const sizesOf = l => Object.entries(l.special || {}).filter(([k, v]) => v && !NOT_SIZES.includes(k))
+    .map(([k, v]) => esc((k.length < 4 ? k.toUpperCase() : k) + ' ' + v)).join(' · ');
   const MORE_LATER = ['lens', 'contact_lens', 'frame', 'solution'];   // custom kinds with details to fill after saving
   let sel = -1, editing = null, snap = null;
 
@@ -479,6 +508,7 @@
     l.power = () => l.p ? !!l.p.power : !!(l.type() && l.type().power);
     l.rate = () => (l.tax !== null && l.tax !== undefined) ? l.tax : (l.p ? l.p.tax : ((l.type() || {}).tax || 0));
     l.gross = () => (+l.qty || 0) * (+l.price || 0);
+    l.fixedRate = () => !l.custom && !!l.p && +l.p.price > 0;      // sold at its own price: only a discount can come off
     l.brandEditable = () => l.custom || ['lens', 'contact_lens'].includes(l.kind());
     return l;
   }
@@ -495,7 +525,7 @@
   function amounts(l) { return Pricing.amounts(l.gross(), +l.disc || 0, l.rate(), l.incl); }
   function stockPill(l) {
     if (l.custom) return l.kind() === 'service' ? '' : '<span class="stock-pill promo-badge">no barcode · head office orders it</span>'
-      + (MORE_LATER.includes(l.kind()) ? ' <span class="muted small">details after saving</span>' : '');
+      + (MORE_LATER.includes(l.kind()) ? ` <span class="muted small">${sizesOf(l) || 'details after saving'}</span>` : '');
     if (!l.p || l.p.kind === 'service' || l.stock === null || l.stock === undefined) return '';
     if (l.force) return '<span class="stock-pill promo-badge">head office orders it</span>';
     const n = +l.stock;
@@ -535,7 +565,7 @@
       box.addEventListener('input', () => box.setCustomValidity(''));
     }
     box.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      if (e.key === 'Enter') { e.preventDefault(); finish(); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
     });
   }
@@ -568,11 +598,11 @@
       `<td class="b-brand">${l.brandEditable() ? `<input data-k="brand" list="brandList" maxlength="60" value="${esc(brandOf(l))}" aria-label="Brand">` : esc(brandOf(l))}</td>` +
       `<td class="b-eye">${pw ? `<select data-k="eye" aria-label="Eye"><option value="">—</option><option value="od">RE</option><option value="os">LE</option><option value="ou">BE</option></select>` : ''}</td>` +
       RX_K.map(rxCell).join('') +
-      `<td>${num('qty', '1', 'min="1"')}</td><td>${num('price', '0.01', 'min="0"')}</td>` +
+      `<td>${num('qty', '1', 'min="1"')}</td><td>${l.fixedRate() ? `<div class="b-fixed num mono" title="The rate cannot be changed. Give a discount instead.">${money(l.price)}</div>` : num('price', '0.01', 'min="0"')}</td>` +
       `<td>${num('pct', '0.01', 'min="0" max="100"')}</td><td>${num('disc', '0.01', 'min="0"')}</td>` +
       `<td class="b-gst">${gstBox(l)}</td>` +
       `<td class="num mono b-amt">${money(amounts(l).total)}</td>` +
-      `<td class="b-act"><button type="button" class="b-btn ok" data-act="ok" title="Keep (Enter)" aria-label="Keep the changes">✓</button>` +
+      `<td class="b-act"><button type="button" class="b-btn ok" data-act="ok" title="Keep this line (Ctrl + Enter)" aria-label="Keep the changes">✓</button>` +
       `<button type="button" class="b-btn" data-act="undo" title="Undo (Esc)" aria-label="Undo the changes">↺</button></td>`;
   }
   function rowNode(l, i) {
@@ -594,6 +624,7 @@
     body.textContent = '';
     lines.forEach((l, i) => body.appendChild(rowNode(l, i)));
     $('entryNo').textContent = lines.length + 1;
+    offerOtherEye();
     totals();
   }
   /* one line again, after the prescription was written into it */
@@ -623,6 +654,8 @@
     sel = lines.indexOf(l);
     draw();
     const tr = body.children[sel];
+    if (key === 'price' && l.fixedRate()) key = 'pct';
+    if (!key && l.custom && l.desc && l.power()) key = 'sph';   // a lens is opened to change its power
     const want = (key === 'gst' && tr.querySelector('[data-gst]')) || tr.querySelector(`[data-k="${key}"]`) || tr.querySelector(l.custom && !l.desc ? '[data-k="desc"]' : '[data-k="qty"]');
     if (want) { want.focus(); if (want.select) want.select(); }
   }
@@ -651,8 +684,39 @@
     draw();
     if (refocus) {
       // a fresh line goes on to the next scan; a line opened from the bill stays selected
-      if (l.fresh && !l.err) { l.fresh = false; entry.focus(); } else select(lines.indexOf(l));
+      if (l.fresh && !l.err) { l.fresh = false; entry.focus(); offerOtherEye(); } else select(lines.indexOf(l));
     }
+  }
+  /* Enter in a line: on to the next box that needs something. AXIS is passed when there
+     is no cylinder, and the discount in rupees when a percentage was given. */
+  function nextBox(tr, l, from) {
+    const boxes = [...tr.querySelectorAll('[data-k]')].filter(b => b.type !== 'checkbox' || b === from);
+    const next = boxes.slice(boxes.indexOf(from) + 1).find(b => !(b.dataset.k === 'axis' && !+l.cyl) && !(b.dataset.k === 'disc' && +l.pct > 0));
+    if (!next) return finish();
+    next.focus();
+    if (next.select) next.select();
+  }
+  /* what is still missing on a line, as the box to fill */
+  function problemBox(l) {
+    if (l.custom && !l.desc.trim()) return 'desc';
+    if (!(+l.qty > 0)) return 'qty';
+    if (l.power()) {
+      const bad = RX_K.find(k => has(l[k]) && !isNum(l[k]));
+      if (bad) return bad;
+      if (l.custom && ['lens', 'contact_lens'].includes(l.kind())) { if (!l.eye) return 'eye'; if (!has(l.sph)) return 'sph'; }
+      if (has(l.axis) && (+l.axis < 0 || +l.axis > 180) || +l.cyl && !has(l.axis)) return 'axis';
+    }
+    return 'price';
+  }
+  /* Enter in the last box: the line is kept, or the box still missing is opened */
+  function finish() {
+    const l = editing;
+    if (!l) return;
+    if (l.gstTyping && l.takeGst && !l.takeGst()) return;
+    const why = lineProblem(l);
+    if (!why || l.needsProduct) { showErr($('formErr'), ''); return commit(); }
+    showErr($('formErr'), 'Line ' + (lines.indexOf(l) + 1) + ': ' + why);
+    startEdit(l, problemBox(l), true);
   }
   function cancel() {
     const l = editing;
@@ -685,6 +749,29 @@
     draw();
     if (lines.length) select(sel); else entry.focus();
   }
+  /* a lens for one eye only: the same lens for the other eye is one Enter away */
+  const OTHER = {od: 'os', os: 'od'};
+  const ENTRY_HINT = entry.placeholder;
+  function loneEye() {
+    return lines.find(l => l.custom && ['lens', 'contact_lens'].includes(l.kind()) && OTHER[l.eye] && l !== editing && !l.err
+      && !l.fresh && !lines.some(x => x !== l && x.custom && x.cat === l.cat && x.eye !== l.eye)) || null;
+  }
+  function offerOtherEye() {
+    const l = loneEye(), b = $('otherEye');
+    b.hidden = !l;
+    if (l) b.textContent = '+ Same lens, ' + EYES[OTHER[l.eye]];
+    entry.placeholder = l ? `Enter adds the same lens for ${EYES[OTHER[l.eye]]}, or scan the next item` : ENTRY_HINT;
+  }
+  function addOtherEye() {
+    const l = loneEye();
+    if (!l) return;
+    const n = newLine({custom: true, cat: l.cat, p: l.p, force: l.force, fresh: true, eye: OTHER[l.eye], desc: l.desc, brand: l.brand,
+      price: l.price, qty: l.qty, pct: l.pct, disc: l.disc, pctMode: l.pctMode, tax: l.tax});
+    lines.splice(lines.indexOf(l) + 1, 0, n);
+    if (rxNow()) fillLine(n, rxNow(), false);
+    offerOtherEye();
+    startEdit(n, 'sph');
+  }
   /* Disc % and Disc are linked: typing one fills the other */
   function relink(l) {
     if (l.pctMode) l.disc = +Pricing.lineDiscount(l.gross(), +l.pct || 0, 0).toFixed(2);
@@ -714,7 +801,7 @@
         totals();
       });
       inp.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        if (e.key === 'Enter') { e.preventDefault(); if (e.ctrlKey || e.metaKey) finish(); else nextBox(tr, l, inp); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
       });
     });
@@ -730,7 +817,7 @@
       e.preventDefault();
       if (act.dataset.act === 'edit') return startEdit(l);
       if (act.dataset.act === 'del') return askRemove(l);
-      if (act.dataset.act === 'ok') return commit();
+      if (act.dataset.act === 'ok') return finish();
       if (act.dataset.act === 'undo') return cancel();
     }
     if (editing !== l) select(i);
@@ -791,6 +878,7 @@
     if (!tr) return;
     tr.classList.remove('flash'); void tr.offsetWidth; tr.classList.add('flash');
   }
+  $('otherEye').addEventListener('click', addOtherEye);
   document.querySelectorAll('[data-custom]').forEach(b => b.addEventListener('click', () => addCustom(b.dataset.custom)));
   $('otherType').addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if (v) addCustom(v); });
 
@@ -841,7 +929,11 @@
   }
   async function enterPressed() {
     const q = entry.value.trim();
-    if (!q) return;
+    if (!q) {       // nothing more to add: the other eye if one is missing, else on to the foot of the bill
+      if (loneEye()) return addOtherEye();
+      if (lines.length) ($('sellerName').value.trim() ? $('payNow').offsetParent ? $('payNow') : document.querySelector('#paySplit input') : $('sellerName')).focus();
+      return;
+    }
     // the list on screen is for what is typed now (a scan replaces it)
     if (found.length && active >= 0 && foundFor === q) return pick(found[active]);
     clearTimeout(timer);
@@ -895,22 +987,25 @@
     limitNote();
     payState();
   }
-  /* every lens made to order, in one place to read back to the customer */
+  /* the powers of every lens made to order, laid out like a prescription under the order date */
+  const EYE_ROWS = {od: 'Right (RE)', os: 'Left (LE)', ou: 'Both (BE)'};
   function lensCheck() {
-    const rows = lines.map((l, i) => [l, i]).filter(([l]) => l.custom && ['lens', 'contact_lens'].includes(l.kind()));
+    const rows = lines.map((l, i) => [l, i]).filter(([l]) => l.custom && l.power() && ['lens', 'contact_lens'].includes(l.kind()));
+    const names = [...new Set(rows.map(([l]) => l.desc.trim().toLowerCase()))];
+    const place = ([l, i]) => [names.indexOf(l.desc.trim().toLowerCase()), Object.keys(EYE_ROWS).indexOf(l.eye), i];
+    rows.sort((x, y) => { const a = place(x), b = place(y); return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; });
     $('lensCheck').hidden = !rows.length;
-    const box = $('lensCheckBody');
+    const box = $('lensCheckBody'), miss = '<span class="lp-miss">missing</span>';
     box.textContent = '';
-    const NOT = ['category', 'kind', 'name', 'brand', 'incomplete', 'custom', 'original'];
     rows.forEach(([l, i]) => {
-      const miss = t => `<span class="lc-miss">${t}</span>`, pow = k => `<td class="num mono lc-pow">${esc(fmtRx(k, l[k])) || (k === 'sph' && l.power() ? miss('missing') : '—')}</td>`;
-      const more = Object.entries(l.special || {}).filter(([k, v]) => v && !NOT.includes(k)).map(([k, v]) => esc((k.length < 4 ? k.toUpperCase() : k) + ' ' + v)).join(' · ');
-      const tr = el('tr');
-      tr.innerHTML = `<td><button type="button" aria-label="Change line ${i + 1}">${i + 1}${l.code ? ' · <span class="mono">' + esc(l.code) + '</span>' : ''}</button></td><td>${esc(brandOf(l)) || miss('no brand')}</td><td>${esc(l.desc) || miss('missing')}</td>` +
-        `<td class="lc-pow">${EYES[l.eye] || (l.power() ? miss('missing') : '')}</td>` + RX_K.map(pow).join('') +
-        `<td class="num mono">${+l.qty || 0}</td><td class="num mono">${+l.price ? money(l.price) : miss('missing')}</td><td class="small">${more || '<span class="muted">after saving</span>'}</td>`;
+      const pow = k => `<td class="num mono lp-pow">${esc(fmtRx(k, l[k])) || (k === 'sph' ? miss : '—')}</td>`, tr = el('tr');
+      // more than one kind of lens in the order: say which is which
+      tr.innerHTML = `<td><button type="button" tabindex="-1" aria-label="Change line ${i + 1}">${EYE_ROWS[l.eye] || miss}</button>` +
+        `${names.length > 1 ? `<span class="lp-name muted small">${esc(l.desc) || 'line ' + (i + 1)}</span>` : ''}</td>` + RX_K.map(pow).join('') + `<td class="num mono">${+l.qty || 0}</td>`;
+      tr.classList.toggle('on', editing === l);
       tr.addEventListener('mousedown', e => e.preventDefault());
-      tr.addEventListener('click', () => startEdit(l));
+      // the box clicked here is the box that opens on the line
+      tr.addEventListener('click', e => startEdit(l, ['eye', 'sph', 'cyl', 'axis', 'add', 'qty'][e.target.closest('td').cellIndex]));
       box.appendChild(tr);
     });
   }
@@ -1042,8 +1137,13 @@
     }));
     $('paymentsField').value = pays.length ? JSON.stringify(pays) : '';
     $('createBtn').disabled = true;   // one click, one order
+    touched = false;
   });
   window.addEventListener('pageshow', () => { $('createBtn').disabled = false; });
+  // a half-made bill is not lost to a wrong click: the browser asks first
+  let touched = false;
+  $('orderForm').addEventListener('input', () => { touched = true; });
+  window.addEventListener('beforeunload', e => { if (touched && (lines.length || cname.value.trim() || phone.value.trim())) { e.preventDefault(); e.returnValue = ''; } });
 
   /* a saved order or a quotation opens with its lines */
   function fromPrefill(pre) {

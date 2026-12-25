@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import (AdvanceAllocation, Customer, CustomerAdvance, LabJob, POLine,
-                      Prescription, Product, Quotation, Receivable, Sale,
+                      Prescription, Product, Quotation, QuotationLine, Receivable, Sale,
                       SaleLine, SalesOrder, SalesOrderLine)
 from . import accounting, discounts, pricing, reservations, special_orders, visits
 from .sync_capture import capture, txn
@@ -264,8 +264,10 @@ def _line_code(p: Product | None) -> str:
     return code_for(None, p)[:40]
 
 
-def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previous=None) -> None:
-    """Write the order's lines and totals. Every discount comes off before GST:
+def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previous=None,
+               agreed: dict[int, set] | None = None) -> None:
+    """Write the order's lines and totals. agreed: given when a person typed the
+    lines; a product then keeps its own price, or one agreed before (by product). Every discount comes off before GST:
     the line's own discount (percent or amount) plus its share of the order
     discount, so the order discount lowers the tax too."""
     rows = []
@@ -280,6 +282,8 @@ def _add_lines(session: Session, order: SalesOrder, lines: list[dict], *, previo
         p = session.get(Product, pid) if pid else None
         if pid and not p:
             raise ValueError("Product not found")
+        if agreed is not None and p is not None and not order.remake_type:
+            ln = dict(ln, unit_price=discounts.fixed_rate(p, ln.get("unit_price"), agreed.get(p.id, ())))
         if ln.get("special") is not None:
             ln, p = special_orders.prepare(session, look, ln, p, order.remake_type, previous)
             pid = p.id
@@ -395,7 +399,12 @@ def create_sales_order(
         )
         session.add(order)
         session.flush()
-        _add_lines(session, order, lines)
+        agreed: dict[int, set] = {}
+        if quotation_id:        # what was quoted holds
+            for pid, price in session.execute(select(QuotationLine.product_id, QuotationLine.price).where(
+                    QuotationLine.quotation_id == quotation_id, QuotationLine.product_id.is_not(None))):
+                agreed.setdefault(pid, set()).add(price)
+        _add_lines(session, order, lines, agreed=agreed if user is not None else None)
         reservations.sync_shop(session, order, t)
         if quotation_id:
             q = session.get(Quotation, quotation_id)
@@ -466,9 +475,10 @@ def update_sales_order(
                 req.handled_by, req.handled_at = user_id, datetime.utcnow()
                 capture(session, req, "update", t)
         reservations.release_order(session, order, t)
-        previous = {}
+        previous, agreed = {}, {}
         for ln in session.execute(select(SalesOrderLine).where(
                 SalesOrderLine.order_id == order.id)).scalars():
+            agreed.setdefault(ln.product_id, set()).add(ln.unit_price)
             if ln.special_details:
                 previous[ln.product_id] = session.get(Product, ln.product_id)
             session.delete(ln)
@@ -498,7 +508,7 @@ def update_sales_order(
         if remarks is not None:
             order.remarks = str(remarks).strip()[:500]
         order.discount = 0.0   # the old order discount now sits in the line discounts
-        _add_lines(session, order, lines, previous=previous)
+        _add_lines(session, order, lines, previous=previous, agreed=agreed if user is not None else None)
         reservations.sync_shop(session, order, t)
         capture(session, order, "update", t)
         if user is not None:

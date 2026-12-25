@@ -104,6 +104,21 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
   </div>
 
   <div class="card">
+    <h3>Font</h3>
+    <div class="form-row">
+      <div class="field"><label for="font">Font of the letters and the price</label>
+        <select name="font" id="font">
+          {% for key, name in fonts %}<option value="{{ key }}"{% if key == s.font %} selected{% endif %}>{{ name }}{{ ' (recommended)' if key == 'arial' }}</option>{% endfor %}
+        </select></div>
+      <div class="field lb-tagonly"><label for="tag_text">Text size (pt)</label>
+        <input type="number" name="tag_text" id="tag_text" min="5" max="12" step="0.5" value="{{ s.tag_text }}"></div>
+      <div class="field lb-sheetonly"><label for="text_size">Text size (pt)</label>
+        <input type="number" name="text_size" id="text_size" min="5" max="16" step="0.5" value="{{ s.text_size }}"></div>
+    </div>
+    <p class="muted small" style="margin:-4px 0 0">The preview shows the letters as the printer makes them. They print in bold, because thin letters break up on a small tag. Larger text that does not fit is made smaller by itself, so the barcode always scans.</p>
+  </div>
+
+  <div class="card">
     <h3>Where you print</h3>
     <div class="lb-seg" role="radiogroup" aria-label="Where you print">
       <label><input type="radio" name="layout" value="tag"{% if s.layout == 'tag' %} checked{% endif %}><span>Label printer, fold-over tag (front + back)</span></label>
@@ -126,7 +141,6 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
       </div>
       <button class="btn sm secondary" type="button" id="lbStandard" style="margin:-2px 0 16px" hidden>Use the standard sizes</button>
       <div class="form-row">
-        <div class="field"><label for="tag_text">Text size (pt)</label><input type="number" name="tag_text" id="tag_text" min="5" max="12" step="0.5" value="{{ s.tag_text }}"></div>
         <div class="field"><label for="tag_dpi" title="The Silvan Eye World app asks the printer itself. This is for the preview and for printing from a web browser.">Printer sharpness ⓘ</label>
           <select name="tag_dpi" id="tag_dpi"><option value="203"{% if s.tag_dpi == 203 %} selected{% endif %}>203 dpi (most label printers)</option><option value="300"{% if s.tag_dpi == 300 %} selected{% endif %}>300 dpi</option></select></div>
       </div>
@@ -154,8 +168,6 @@ fieldset.lb-fs { border:0; padding:0; margin:0; min-width:0; }
         <select name="price_prefix" id="price_prefix">
           {% for p in prefixes %}<option value="{{ p }}"{% if p == s.price_prefix %} selected{% endif %}>{{ (p ~ ' 4,599.00') if p else '4,599.00 (no prefix)' }}</option>{% endfor %}
         </select></div>
-      <div class="field lb-sheetonly"><label for="text_size">Text size (pt)</label>
-        <input type="number" name="text_size" id="text_size" min="5" max="16" step="0.5" value="{{ s.text_size }}"></div>
     </div>
     <div class="field" style="margin:0"><label for="extra_line">Extra line (optional)</label>
       <input name="extra_line" id="extra_line" maxlength="60" value="{{ s.extra_line }}" placeholder="e.g. Exchange within 7 days"></div>

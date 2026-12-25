@@ -7,7 +7,7 @@
   <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
   <a class="btn ghost" href="/orders/{{ order.id }}">← Back to order</a>
 </div>
-<p class="muted small no-print">Prints on A5. In the print window choose paper <b>A5</b>, scale <b>100%</b>.</p>
+<p class="muted small no-print">Prints on A5. In the print window choose paper <b>A5</b>, scale <b>100%</b>.{% if go_new %} A new sales order opens after printing. <a href="/orders/{{ order.id }}/print">Stay on this bill</a>{% endif %}</p>
 {% for copy, bill_title in (('customer', 'WORK ORDER CUSTOMER'), ('work', 'WORK ORDER')) %}
 <section class="wo-sheet" data-sheet="{{ copy }}">
   {% include "_bill_head.html" %}
@@ -25,21 +25,21 @@
       {% if order.status == 'cancelled' %}<tr><th>Status :</th><td class="wo-strong">CANCELLED</td></tr>{% endif %}
     </table>
   </div>
-  <table class="wo-items">
-    <thead><tr><th class="l">Particulars</th><th>Quantity</th><th>Unit Price</th><th>GST %</th><th>Amount</th></tr></thead>
+  <table class="wo-items wo-six">
+    <thead><tr><th class="l">Particulars</th><th>HSN</th><th>Quantity</th><th class="wo-w">Unit Price</th><th>GST %</th><th class="wo-w">Amount</th></tr></thead>
     <tbody>
       {% for r in rows %}
       <tr><td class="l"><div class="wo-item"><span class="wo-code">{{ r.l.barcode }}</span><span>{{ r.short if copy == 'customer' else r.full }}
           {%- if copy == 'work' and r.details %}<small>{{ r.details }}</small>{% endif %}
           {%- if r.l.discount %}<small>Discount {{ '%.2f'|format(r.l.discount) }}</small>{% endif %}</span></div></td>
-        <td class="c">{{ r.l.qty | qty }}</td><td class="n">{{ '%.2f'|format(r.l.unit_price) }}</td>
+        <td class="c">{{ r.hsn }}</td><td class="c">{{ r.l.qty | qty }}</td><td class="n">{{ '%.2f'|format(r.l.unit_price) }}</td>
         <td class="c">{{ '%g'|format(r.gst) }}</td><td class="n">{{ '%.2f'|format(r.amount) }}</td></tr>
       {% endfor %}
       {% if order.is_customer_own_frame %}
       <tr><td class="l"><div class="wo-item"><span class="wo-code"></span><span>Customer's own frame{% if order.cof_details %}<small>{{ order.cof_details }}</small>{% endif %}</span></div></td>
-        <td class="c">1</td><td class="n"></td><td></td><td class="n"></td></tr>
+        <td></td><td class="c">1</td><td class="n"></td><td></td><td class="n"></td></tr>
       {% endif %}
-      <tr class="wo-fill" aria-hidden="true"><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr class="wo-fill" aria-hidden="true"><td></td><td></td><td></td><td></td><td></td><td></td></tr>
     </tbody>
   </table>
   <div class="wo-sum">
@@ -75,4 +75,5 @@ document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click'
   window.print();
 }));
 </script>
+{% include "_print_then_new.html" %}
 {% endblock %}

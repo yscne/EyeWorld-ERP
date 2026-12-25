@@ -8,7 +8,7 @@ import re
 from sqlalchemy import select
 
 from test_backorder_pricing import _lens
-from test_counter_workflows import _admin, _order, _post_order, _sale, _sell, _till_open
+from test_counter_workflows import _admin, _order, _own_prices, _post_order, _sale, _sell, _till_open
 
 from optiflow.db import get_sessionmaker
 from optiflow.models import Account, JournalEntry, JournalLine, Quotation, QuotationLine, Sale, SaleLine, SalesOrder, SalesOrderLine
@@ -99,6 +99,7 @@ def test_the_till_and_quotations_charge_the_mrp():
     pid = _lens("MRP-TILL", 1, 5)
     sale = _sale(_sell(client, pid, qty=1))
     assert sale.total == 100 and sale.tax == 4.76
+    _own_prices([{"product_id": pid, "unit_price": 1000}])
     r = client.post("/quotations", follow_redirects=False, data={
         "shop_id": "1", "product_id": [pid], "qty": ["1"], "price": ["1000"], "description": [""], "incl_tax": ["1"]})
     qid = int(r.headers["location"].rsplit("/", 1)[1])

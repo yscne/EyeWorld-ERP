@@ -30,8 +30,19 @@ def _admin() -> TestClient:
     return client
 
 
+def _own_prices(lines) -> None:
+    """Products sell at their own price only: give each one the price its line is sold at."""
+    with get_sessionmaker("main")() as db:
+        for ln in lines:
+            p = db.get(Product, ln.get("product_id") or 0)
+            if p is not None and ln.get("unit_price") and not (p.sku or "").startswith("SO-"):
+                p.price = ln["unit_price"]
+        db.commit()
+
+
 def _post_order(client, **form):
     form.setdefault("lines", json.dumps([{"product_id": 1, "qty": 1, "unit_price": 100}]))
+    _own_prices(json.loads(form["lines"]))
     if form.get("customer_phone"):  # a new customer typed on the order needs their details
         form = {"customer_birth_date": "01/01/1990", "customer_gender": "f", "customer_place": "Kochi", **form}
     return client.post("/orders/new", data=form, follow_redirects=False)
@@ -53,6 +64,7 @@ def test_day_book_and_cash_book_open_without_dates():
 
 def test_cash_book_includes_the_to_day():
     client = _admin()
+    _own_prices([{"product_id": 1, "unit_price": 321.0}])
     with _till_open(1):
         r = client.post("/pos/checkout", data={"cart": json.dumps({
             "items": [{"product_id": 1, "qty": 1, "unit_price": 321.0}],
@@ -223,6 +235,7 @@ def _sell(client, pid: int, qty: float = 1, till_shop: int | None = None, **cart
     """Sell at the POS. The till must have an open shift, so one is opened for
     the sale's shop when none is (and closed again after), leaving shifts the
     test opened itself alone. till_shop names the shop when the cart doesn't."""
+    _own_prices(cart.get("items") or [{"product_id": pid, "unit_price": 100}])
     with _till_open(int(cart.get("shop_id") or till_shop or 1)):
         return client.post("/pos/checkout", follow_redirects=False, data={"cart": json.dumps({
             "items": [{"product_id": pid, "qty": qty, "unit_price": 100}],

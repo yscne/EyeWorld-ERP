@@ -1,0 +1,16 @@
+{# Opened by "Print receipt" right after money was taken (?next=new): the print window
+   opens by itself, and once it closes the next customer's sales order is on the screen.
+   That page still offers the paper just printed, in case the printer jammed. #}
+{% if go_new and can_open(user, '/orders/new') %}
+<script>
+addEventListener('load', () => {
+  let gone = false;
+  addEventListener('afterprint', () => setTimeout(() => {
+    if (gone) return;
+    gone = true;
+    location.replace((window.OF_BASE || '') + '/orders/new?done={{ order.id if order else 0 }}{% if adv is defined and adv %}&receipt={{ adv.id }}{% endif %}');
+  }, 150));
+  setTimeout(() => window.print(), 250);
+});
+</script>
+{% endif %}
