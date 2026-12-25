@@ -279,26 +279,37 @@ def _img(im, d: float, cls: str = "") -> str:
 
 
 def print_html(items: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
+    """The tags for a web browser. items: [(tag, copies)]"""
+    return pages_html([(picture(tag, s), copies) for tag, copies in items], s, auto_print=auto_print, title=title)
+
+
+def pages_html(pictures: list[tuple], s: dict, *, auto_print: bool = False, title: str = "Barcode tags") -> str:
     """For a web browser, where the Windows app is not there to print: one page per sticker.
-    items: [(tag, copies)]. The page size is left to the printer: asked for one that is wider than
-    high, a browser turns it on its side. On any paper that is not one sticker high nothing is printed
-    but the reason, so no tag can land across two stickers."""
-    d, size = per_mm(s["tag_dpi"]), f"{s['tag_w']:g} × {s['tag_h']:g} mm"
+    pictures: [(picture, copies)]. A browser prints on the paper the printer is set to in Windows, and a page
+    cannot change that: asked for one that is wider than high, it turns it on its side. So on any paper that is
+    not one sticker high nothing is printed but how to set it, and no tag can land across two stickers.
+    A page a little higher or lower than the sticker (sizes in inches, rounding) still takes one tag."""
+    d, w, h = per_mm(s["tag_dpi"]), f"{s['tag_w']:g}", f"{s['tag_h']:g}"
     out = [f"<!doctype html><html><head><meta charset='utf-8'><title>{escape(title)}</title><style>"
            "@page{margin:0}html,body{margin:0;padding:0}"
-           f".tag{{display:flex;justify-content:center;overflow:hidden;height:{s['tag_h'] - 0.1:.2f}mm;break-after:page;break-inside:avoid}}"
+           ".tag{display:flex;justify-content:center;align-items:center;overflow:hidden;break-after:page;break-inside:avoid}"
            ".tag:last-of-type{break-after:auto}.ink{display:block;flex:none;image-rendering:pixelated}"
+           "@media print{.tag{height:calc(100vh - .1mm)}}"
            ".wrong{display:none;box-sizing:border-box;max-height:99vh;overflow:hidden;padding:min(8mm,5vw);"       # one page at most
-           "font:14pt/1.4 Arial,sans-serif;font-size:clamp(5pt,4vw,14pt)}"
+           "font:12pt/1.35 Arial,sans-serif;font-size:clamp(5pt,3.6vw,12pt)}.wrong ol{margin:.5em 0;padding-left:1.4em}.wrong li{margin:.35em 0}"
            f"@media print and (min-height:{s['tag_h'] + 8:g}mm){{.tag{{display:none}}.wrong{{display:block}}}}"
            f"@media print and (max-width:{s['tag_body'] + 6:g}mm){{.tag{{display:none}}.wrong{{display:block}}}}"
            "@media screen{body{background:#e9e6e0;padding:6mm}.tag{background:#fff;margin:0 auto 3mm;"
-           f"width:{s['tag_w']:g}mm}}}}</style></head><body>"]
-    for tag, copies in items:
-        out += [f"<div class='tag'>{_img(picture(tag, s), d)}</div>"] * max(0, int(copies))
-    out.append(f"<div class='wrong'><b>Nothing was printed: this paper is not the size of a tag.</b><br>In Windows, open the label "
-               f"printer's Printing preferences and set its paper (stock) to {size}. Then print again. The Silvan Eye World app "
-               "on the computer with the label printer sets the size by itself.</div>")
+           f"width:{w}mm;height:{h}mm}}}}</style></head><body>"]
+    for im, copies in pictures:
+        out += [f"<div class='tag'>{_img(im, d)}</div>"] * max(0, int(copies))
+    out.append(f"<div class='wrong'><b>Press Cancel: the printer's paper is not set to the stickers ({w} × {h} mm) yet.</b><br>"
+               "Set it once in Windows on this computer:<ol>"
+               "<li>Open <b>Printers &amp; scanners</b>, choose the label printer and open <b>Printing preferences</b>.</li>"
+               f"<li><b>Stock</b> tab, <b>New</b>: name <b>Frame tag</b>, width <b>{w} mm</b>, height <b>{h} mm</b>. OK.</li>"
+               "<li><b>Page Setup</b> tab: choose <b>Frame tag</b>. OK.</li>"
+               "<li>Print the tags again.</li></ol>"
+               "Still this text? In this print window open <b>More settings</b> and choose <b>Frame tag</b> under <b>Paper size</b>.</div>")
     if auto_print:
         out.append("<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300))</script>")
     return "".join(out) + "</body></html>"

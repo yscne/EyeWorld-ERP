@@ -133,8 +133,17 @@ tells the printer the size of the stickers by itself, so nothing has to be set i
 **A roll with other stickers:** set its sizes under **Barcode & Label Settings**. **Use the standard
 sizes** goes back to the usual roll.
 
-**From a web browser**, tags only print if the printer's own paper in Windows is set to
-85 × 11.8 mm. A browser cannot set that size, which is why the app does it.
+**From a web browser** (Chrome or Edge), set the printer's paper in Windows once, on the computer with
+the label printer. A browser prints on whatever paper the printer is set to and cannot change it.
+
+1. Open **Printers & scanners**, choose the label printer, then **Printing preferences**.
+2. On the **Stock** tab press **New**: name **Frame tag**, width **85 mm**, height **11.8 mm** (in inches
+   3.35 × 0.46). Press OK.
+3. On the **Page Setup** tab choose **Frame tag** and press OK.
+4. Press **feed** once, open **Print Barcode Labels** and press **Print a test sticker**.
+
+If the print window shows instructions instead of tags, open **More settings** there and choose
+**Frame tag** under **Paper size**.
 
 ---
 

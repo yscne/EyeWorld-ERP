@@ -54,9 +54,23 @@
       </details>
     </div>
   </div>
-  <p data-where="web">Print tags from the <b>Silvan Eye World app</b>, on the computer with the label printer. The app sets the size of the stickers by itself; a web browser cannot.</p>
+  <div data-where="web">
+    <p>Tags print from this browser, one per sticker, once the label printer's paper is set to <b>{{ '%g' % s.tag_w }} × {{ '%g' % s.tag_h }} mm</b> in Windows. That is done once on the computer with the label printer.</p>
+    <details style="margin-top:8px"><summary>How to set it (2 minutes)</summary>
+      <ol style="margin:8px 0 0;padding-left:20px;font-size:12.5px;line-height:1.55">
+        <li>In Windows open <b>Printers &amp; scanners</b>, choose the label printer, then <b>Printing preferences</b>.</li>
+        <li>On the <b>Stock</b> tab press <b>New</b>: name <b>Frame tag</b>, width <b>{{ '%g' % s.tag_w }} mm</b>, height <b>{{ '%g' % s.tag_h }} mm</b> (in inches {{ '%.2f' % (s.tag_w / 25.4) }} × {{ '%.2f' % (s.tag_h / 25.4) }}). Press OK.</li>
+        <li>On the <b>Page Setup</b> tab choose <b>Frame tag</b>. Press OK.</li>
+        <li>Press the printer's <b>feed</b> button once, then print a test sticker below.</li>
+        <li>If the print window shows instructions instead of the sticker, open <b>More settings</b> there and choose <b>Frame tag</b> under <b>Paper size</b>.</li>
+      </ol>
+    </details>
+    <div class="tp-row" style="margin-top:12px">
+      <a class="btn sm secondary" target="_blank" href="/inventory/labels/trial?shop={{ shop_id or 0 }}&amp;out=print">🖨 Print a test sticker</a>
+    </div>
+  </div>
   <p data-where="old">The Silvan Eye World app on this computer is an older version that cannot place tags on the stickers. <b>Update the app</b>, then open this page again.</p>
   <div data-tp="spot"></div>
   <div data-tp="message" class="alert" role="status" hidden></div>
 </div>
-<script src="/static/js/tag-print.js?v=2"></script>
+<script src="/static/js/tag-print.js?v=3"></script>

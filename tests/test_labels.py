@@ -211,7 +211,9 @@ def test_a_browser_prints_tags_only_on_paper_of_their_size():
     assert html.count("<div class='tag'>") == 3 and "window.print" in html
     # a size of its own that is wider than high is turned on its side by the browser: 24 Dec 2026, a roll spoiled
     assert re.findall(r"@page[^{]*\{([^}]*)\}", html) == ["margin:0"]
-    assert "Nothing was printed" in html and "85 × 11.8 mm" in html
+    assert "85 × 11.8 mm" in html and "<b>Stock</b> tab" in html and "<b>Paper size</b>" in html
+    # as high as the paper: a page set a little too low printed every second sticker blank
+    assert "@media print{.tag{height:calc(100vh - .1mm)}}" in html
 
 
 def test_the_app_gets_the_same_dots_as_the_preview():
@@ -277,6 +279,8 @@ def test_the_app_is_given_a_job_in_its_printers_dots():
     assert c.post("/inventory/labels/tags", data={"shop_id": sid, "items": items, "dpi": "2400"}).json()["dpi"] == 203
     assert c.post("/inventory/labels/tags", data={"shop_id": sid, "items": "nonsense"}).status_code == 400
     trial = c.get("/inventory/labels/trial", params={"shop": sid, "dpi": 203}).json()
+    page = c.get("/inventory/labels/trial", params={"shop": sid, "out": "print"}).text        # from a web browser
+    assert page.count("<div class='tag'>") == 1 and "window.print" in page
     x0, y0, x1, y1 = _unpack(trial).getbbox()
     assert (x0, x1) == (round(1.6 * 8), round(53.6 * 8)) and (y0, y1) == (8, 86)      # 1 mm inside the sticker's edges
     cashier = _client("cashier", "Counter#Sale7")

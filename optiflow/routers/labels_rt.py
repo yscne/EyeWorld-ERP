@@ -290,10 +290,13 @@ async def tag_job(request: Request, user=Depends(_require_stock), db: Session = 
 
 @router.get("/inventory/labels/trial")
 def trial_tag(request: Request, user=Depends(_require_stock), db: Session = Depends(get_main_session)):
-    """One sticker with a frame, to see where the label printer puts the print."""
+    """One sticker with a frame, to see where the label printer puts the print. out=print: for a web browser."""
     shop_id = _shop_arg(request.query_params.get("shop"), stock_shops(db, user))
     s = _dpi(request.query_params.get("dpi"), labels.load(db, shop_id)[0])
-    return tags.job([(tags.trial_picture(s), 1)], s, "Test sticker")
+    pictures = [(tags.trial_picture(s), 1)]
+    if request.query_params.get("out") == "print":
+        return HTMLResponse(tags.pages_html(pictures, s, auto_print=True, title="Test sticker"))
+    return tags.job(pictures, s, "Test sticker")
 
 
 # ------------------------------------------------------------ custom lenses

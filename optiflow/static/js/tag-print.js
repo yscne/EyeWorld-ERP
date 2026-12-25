@@ -145,13 +145,7 @@
   /* ------------------------------------------------ printing */
   async function print(job) {
     if (busy) return;
-    if (!app) {
-      const go = await OF.confirm('A web browser cannot set the size of these stickers, so tags print from the Silvan Eye World app'
-        + (where === 'old' ? ', and the one on this computer has to be updated first' : '') + '. If you go on here, nothing prints '
-        + 'unless the printer\'s own paper in Windows is set to ' + SIZE + '.', {title: 'Print without the app?'});
-      if (go) job.browser();
-      return;
-    }
+    if (!app) { job.browser(); return; }                // on the wrong paper its page prints how to set it, not tags
     if (!now) { say('error', 'Choose the label printer first.'); el('printer').focus(); return; }
     if (!now.ok) {                                      // the reason is under its name already
       say('error', 'Nothing was printed. Choose the label printer, or set this one up for the stickers first.');
