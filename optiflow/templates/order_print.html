@@ -7,6 +7,7 @@
   <a class="btn secondary" href="/orders/{{ order.id }}/export.xlsx">⬇ Excel (.xlsx)</a>
   <a class="btn ghost" href="/orders/{{ order.id }}">← Back to order</a>
 </div>
+<p class="muted small no-print">Prints on A5. In the print window choose paper <b>A5</b>, scale <b>100%</b>.</p>
 {% for copy, bill_title in (('customer', 'WORK ORDER CUSTOMER'), ('work', 'WORK ORDER')) %}
 <section class="wo-sheet" data-sheet="{{ copy }}">
   {% include "_bill_head.html" %}

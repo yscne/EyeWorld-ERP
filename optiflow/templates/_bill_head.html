@@ -1,4 +1,5 @@
 {# Top of a printed bill: logo and name left, the shop right, the ruled title. Expects: shop, bill_title, show_gstin (optional). #}
+<style>@media print { @page { size: A5 portrait; margin: 8mm; } }</style>{# over the app-wide A4 #}
 <div class="wo-head">
   <div class="wo-brand">{% if identity.logo %}<img src="{{ identity.logo }}" alt="">{% endif %}
     <div><div class="wo-co">{{ identity.name }}</div>{% if identity.tagline %}<div class="wo-tag">{{ identity.tagline }}</div>{% endif %}</div></div>

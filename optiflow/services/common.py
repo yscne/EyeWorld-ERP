@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from ..models import StockMove
@@ -26,10 +26,18 @@ def next_number(session: Session, table, prefix: str, field: str = "number",
     if tag and is_shop():
         prefix = f"{prefix}{sep}S{node_number()}"
     col = getattr(table, field)
-    last = session.execute(
-        select(col).where(col.op("GLOB")(f"{prefix}{sep}[0-9]*"))
-        .order_by(func.length(col).desc(), col.desc()).limit(1)
-    ).scalar()
+    series = f"{prefix}{sep}[0-9]*"
+    if session.info.get("only_shop"):
+        # a page of a one-shop account sees its own shop's rows (shop_scope),
+        # but the numbers run across the shops: look at the full table
+        last = session.execute(text(
+            f'SELECT "{field}" FROM main."{table.__tablename__}" WHERE "{field}" GLOB :series '
+            f'ORDER BY length("{field}") DESC, "{field}" DESC LIMIT 1'), {"series": series}).scalar()
+    else:
+        last = session.execute(
+            select(col).where(col.op("GLOB")(series))
+            .order_by(func.length(col).desc(), col.desc()).limit(1)
+        ).scalar()
     n = start
     if last:
         m = re.search(r"(\d+)$", str(last))
